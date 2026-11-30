@@ -55,8 +55,30 @@ Schritte zu `mcsdif.vhdx` verweisen darauf. Jeder Schritt mit Quelle bekommt ein
 **Simulation:** ein Drehbuch-Abschnitt, in dem die Überlaufdatei wächst und das Laufwerk knapp wird, für Tests
 und Demoseite.
 
-## Offene Punkte bis zur Ausgabe aus Stufe 1
+## Ergebnis des Probelaufs (30.11.2026)
 
-- genaue Namen von Kategorie und Indikatoren;
-- ob `mcsdif.vhdx` immer im Stammverzeichnis liegt;
-- ob die Datei bei laufendem Server lesbar ist (Größe), sonst nur der freie Platz des Laufwerks.
+Ein Lauf des Prüfschritts auf einem Server mit MCS I/O (Windows Server 2022, Windows PowerShell 5.1, 4 vCPU, 44 GB RAM,
+VMware):
+
+- **Ort der Datei:** `mcsdif.vhdx` liegt im Stammverzeichnis von `D:`; das Laufwerk trägt die Bezeichnung `MCSWCDisk`
+  (NTFS, 60 GB).
+- **Größe lesbar:** die Größe der Datei war bei laufendem Server lesbar (20,5 GB), ohne Fehler.
+- **Freier Platz:** 19,8 von 60 GB frei (32 %). Neben der Überlaufdatei belegt also noch anderes rund 21 GB auf dem
+  Cache-Laufwerk; der freie Platz des Laufwerks ist deshalb das Maß für die Meldung, nicht die Größe der Datei.
+- **Leistungsindikatoren:** es gibt auf diesem Server keine Kategorie, deren Name mit „Citrix MCS“ beginnt. Kategorien
+  mit „Citrix“: Citrix Printing, CitrixBrokerAgent, Citrix Printing Load Balancer, Citrix Profile Management. Ob der
+  Treiber unter einem Namen ohne „Citrix“ zählt, hat der Lauf nicht gezeigt.
+
+Folgen für Stufe 2:
+
+- Der Cache im Arbeitsspeicher wird nicht gemessen (kein Indikator); die Zeile dazu in der Tabelle der Messung entfällt.
+  Kachel und Kurve zeigen freien Platz des Cache-Laufwerks und Größe der Überlaufdatei.
+- Das Cache-Laufwerk wird über die Datei `mcsdif.vhdx` im Stammverzeichnis erkannt, nicht über Buchstabe oder
+  Bezeichnung.
+- Die Texte der Anleitung, die auf die Indikatoren „Citrix MCS“ verweisen, sagen künftig, dass es sie nicht auf jedem
+  Server gibt.
+
+## Offene Punkte
+
+- ein zweiter Server oder eine andere VDA-Version, um zu sehen, ob das Fehlen der Indikatoren die Regel ist;
+- was neben der Überlaufdatei auf dem Cache-Laufwerk liegt (etwa Auslagerungsdatei, Ereignisprotokolle).

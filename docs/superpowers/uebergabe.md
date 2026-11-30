@@ -1,4 +1,4 @@
-# Übergabe an die nächste Sitzung (Stand 26.11.2026, nach dem Baustein „Größe des Servers“)
+# Übergabe an die nächste Sitzung (Stand 30.11.2026, nach „Kennungen im Katalog“ und Stufe 1 des Schreibcaches)
 
 Diese Datei ersetzt die Historie der bisherigen Sitzung. Die lokalen Arbeitsordner unter `.superpowers/` sind nicht im
 Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan und im Entwurf.
@@ -13,6 +13,20 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
     Katalog `src/sizing.de.json`, fünf neue Messwerte, Einordnung je Vorfall im normalen Bericht, Größenbericht
     `src/New-WorkerPerfSizingReport.ps1` mit eigener Seite, Prüfskript, README, Demo-Seiten;
   - eine Gesamtprüfung durch einen Reviewer und eine Korrekturrunde (sieben Befunde behoben).
+- **Fertig auf dem Entwicklungsbranch (27.–30.11.2026), noch nicht auf `main` (Stand `main`: `fb9ed69`):**
+  - Baustein „Kennungen im Katalog“ (Plan `docs/superpowers/plans/2026-11-26-katalogkennungen.md`): Feld `id` an 213
+    Schritten, Nachweis über Kennungen, ein Reviewer, Korrekturen. Komplette Suite auf `b8a024d`: 2149 bestanden,
+    1 Fehler (zu lange Zeile im Nachweis), behoben in `ccd8977`; danach liefen nur die Tests zum Nachweis.
+  - Baustein „Schreibcache von MCS“, Stufe 1 (Plan `docs/superpowers/plans/2026-11-26-schreibcache-stufe1.md`):
+    Prüfung `mcs.cache` im Prüfskript, ein Reviewer, vier Befunde behoben. Der Probelauf des Benutzers vom 30.11. ist
+    im Entwurf `docs/superpowers/specs/2026-11-26-schreibcache-design.md` ausgewertet (Abschnitt „Ergebnis des
+    Probelaufs“).
+- **Nächster Schritt:** Plan für Stufe 2 des Schreibcaches schreiben (Messwert, Kachel, Kurve, Warnung, Vorfall,
+  Anleitung, Simulation) und dem Benutzer vorlegen. Der Cache im Arbeitsspeicher entfällt: der Server hat keine
+  Indikatoren „Citrix MCS“.
+- **Gesammelte Kleinigkeiten dieser Bausteine:** der Katalogtest übersieht einen falsch geschriebenen Verweis in den
+  älteren Tabellen des Nachweises; `mcs.cache` zeigt ohne MCS I/O „Ok = False“ in der Konsolentabelle, führt Laufwerke
+  ohne Buchstaben nicht auf, schreibt „1 Kategorien“, und `Read-ProbeMcsDrives` hat keinen eigenen Test.
 - **Offen:** Task 13 des Plans, der erste echte Lauf auf dem Test-Server (Schritt des Benutzers). Er klärt die offenen
   Punkte aus Abschnitt 10 des Entwurfs: Instanznamen von „Processor Information“, Werte von `% Processor Performance`
   und `% Processor Utility` in der VMware-VM, Laufzeit des Lesens bei vielen vCPUs.
