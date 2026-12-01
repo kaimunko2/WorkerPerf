@@ -452,6 +452,7 @@ function Import-WorkerPerfRun {
         foreach ($id in @('cpu.host', 'cpu.queue', 'cpu.steal', 'mem.used', 'mem.commit', 'mem.pagesin') + @($script:WorkerPerfSizingSignalIds)) { $signal[$id] = [double[]]@() }
         $measured = @{}
         foreach ($id in $script:WorkerPerfSizingSignalIds) { $measured[$id] = $false }
+        $measured['mcs.cache'] = $false
         $meta['Cores'] = $cores; $meta['RamMB'] = $ramMb; $meta['OffsetMinutes'] = $offsetMinutes
         $meta['FastSec'] = $fastSec; $meta['SnapSec'] = $snapSec
         return @{
@@ -581,6 +582,12 @@ function Import-WorkerPerfRun {
     foreach ($id in $script:WorkerPerfSizingSignalIds) {
         $signal[$id] = $raw[$sizingColumns[$id]]
         $measured[$id] = (($csv.Header -contains $sizingColumns[$id]) -and (-not $sources.ContainsKey($id) -or [bool]$sources[$id].Available))
+    }
+    # the write cache of MCS: measured when the file has its column, no source entry says the cache drive was not found,
+    # and at least one tick has a value
+    $measured['mcs.cache'] = $false
+    if (($csv.Header -contains 'CacheFreeMB') -and (-not $sources.ContainsKey('mcs.cache') -or [bool]$sources['mcs.cache'].Available)) {
+        foreach ($v in $raw['CacheFreeMB']) { if ($v -eq $v) { $measured['mcs.cache'] = $true; break } }
     }
     # host signals per tick, computed as in Get-WorkerPerfHostSignals
     $rCpu = $raw['CpuPct']; $rQueue = $raw['ProcQueue']; $rSteal = $raw['StealPct']; $rAvail = $raw['MemAvailMB']
@@ -1569,6 +1576,29 @@ function Test-WorkerPerfSeriesRateable([double[]]$Value, $Ops, [double]$MinOps) 
         return $true
     }
     return $false
+}
+
+function Get-WorkerPerfCacheSummary([double[]]$FileMB, [double[]]$FreeMB, [double[]]$TotalMB) {
+    # The write cache of MCS over a recording, in GB with one decimal: size of the cache drive, overflow file at the first
+    # and the last measured tick and its growth, free space at the end and at its lowest, share of free space at the end.
+    # overflowGrew: the file grew by at least 100 MB (the cache in memory did not suffice). A value that was never
+    # measured is $null (NaN marks a tick without a value); freePctEnd is $null for a drive without a size.
+    $gb = { param($mb) [Math]::Round($mb / 1024.0, 1) }
+    $out = [ordered]@{ totalGB = $null; fileStartGB = $null; fileEndGB = $null; grewGB = $null; overflowGrew = $false; freeEndGB = $null; freeMinGB = $null; freePctEnd = $null }
+    $fileFirst = [double]::NaN; $fileLast = [double]::NaN; $freeLast = [double]::NaN; $freeMin = [double]::NaN; $totalLast = [double]::NaN
+    foreach ($v in @($FileMB)) { if ($v -eq $v) { if ($fileFirst -ne $fileFirst) { $fileFirst = $v }; $fileLast = $v } }
+    foreach ($v in @($FreeMB)) { if ($v -eq $v) { $freeLast = $v; if ($freeMin -ne $freeMin -or $v -lt $freeMin) { $freeMin = $v } } }
+    foreach ($v in @($TotalMB)) { if ($v -eq $v) { $totalLast = $v } }
+    if ($totalLast -eq $totalLast) { $out.totalGB = & $gb $totalLast }
+    if ($fileFirst -eq $fileFirst) {
+        $out.fileStartGB = & $gb $fileFirst; $out.fileEndGB = & $gb $fileLast
+        $out.grewGB = & $gb ($fileLast - $fileFirst); $out.overflowGrew = (($fileLast - $fileFirst) -ge 100)
+    }
+    if ($freeLast -eq $freeLast) {
+        $out.freeEndGB = & $gb $freeLast; $out.freeMinGB = & $gb $freeMin
+        if ($totalLast -eq $totalLast -and $totalLast -gt 0) { $out.freePctEnd = [Math]::Round(100.0 * $freeLast / $totalLast, 1) }
+    }
+    return $out
 }
 
 function Get-WorkerPerfSeries {

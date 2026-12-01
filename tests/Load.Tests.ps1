@@ -525,5 +525,33 @@ Describe 'Import-WorkerPerfRun: neue Signale' {
         (Get-Content (Join-Path $old 'ticks.csv') -TotalCount 2)[1].Split(',').Count | Should -Be 19
         $m = Import-WorkerPerfRun -Path $old -Thresholds $Th -Roles $Roles
         $m.Tick.N | Should -Be 8; $m.Measured['cpu.coreMax'] | Should -BeFalse; $m.Meta.CoreBusyPct | Should -BeNullOrEmpty; $m.Sources.ContainsKey('cpu.utility') | Should -BeFalse
+        $m.Measured['mcs.cache'] | Should -BeFalse
+    }
+    It 'kennt den Schreibcache als gemessen, wenn Spalte, Quelle und Werte da sind' {
+        $lines = @(0..7 | ForEach-Object { (New-TickLine $_) + ',97.5,1,104,41.6,12,' + (2048 + 40 * $_) + ',' + (40960 - 40 * $_) + ',61440' })
+        $m = Import-WorkerPerfRun -Path (Write-TestRun 'c1' @{ 'ticks.csv' = $lines; 'snapshots.csv' = $SnapLines }) -Thresholds $Th -Roles $Roles
+        $m.Measured['mcs.cache'] | Should -BeTrue; $m.Tick.Raw['CacheFileMB'][7] | Should -Be 2328; $m.Tick.Raw['CacheTotalMB'][0] | Should -Be 61440
+        # the columns without a value in any tick: not measured
+        $empty = @(0..7 | ForEach-Object { (New-TickLine $_) + ',97.5,1,104,41.6,12,,,' })
+        (Import-WorkerPerfRun -Path (Write-TestRun 'c2' @{ 'ticks.csv' = $empty; 'snapshots.csv' = $SnapLines }) -Thresholds $Th -Roles $Roles).Measured['mcs.cache'] | Should -BeFalse
+        # the source says the drive was not found
+        $dir = Write-TestRun 'c3' @{ 'ticks.csv' = $lines; 'snapshots.csv' = $SnapLines }; $mf = Join-Path $dir 'meta.json'
+        [IO.File]::WriteAllText($mf, [IO.File]::ReadAllText($mf).Replace('"Sources":{', '"Sources":{"mcs.cache":{"Available":false,"Detail":"mcsdif.vhdx nicht gefunden"},'))
+        (Import-WorkerPerfRun -Path $dir -Thresholds $Th -Roles $Roles).Measured['mcs.cache'] | Should -BeFalse
+    }
+    It 'fasst den Schreibcache zusammen: <Name>' -TestCases @(
+        @{ Name = 'gewachsen'; File = @(2048, 2100, 2200); Free = @(40960, 40908, 40808); Total = @(61440, 61440, 61440); Grew = 0.1; Over = $true; Pct = 66.4 }
+        @{ Name = 'kaum gewachsen'; File = @(2048, 2050, 2099); Free = @(40960, 40958, 40909); Total = @(61440, 61440, 61440); Grew = 0; Over = $false; Pct = 66.6 }
+        @{ Name = 'Start ohne Werte'; File = @([double]::NaN, 2048, 2348); Free = @([double]::NaN, 40960, 40660); Total = @([double]::NaN, 61440, 61440); Grew = 0.3; Over = $true; Pct = 66.2 }
+    ) {
+        $s = Get-WorkerPerfCacheSummary ([double[]]$File) ([double[]]$Free) ([double[]]$Total)
+        $s.grewGB | Should -Be $Grew; $s.overflowGrew | Should -Be $Over; $s.freePctEnd | Should -Be $Pct; $s.totalGB | Should -Be 60
+        $s.fileStartGB | Should -Be 2; $s.freeMinGB | Should -Be ([Math]::Round($Free[-1] / 1024, 1)); $s.freeEndGB | Should -Be $s.freeMinGB
+    }
+    It 'rechnet ohne Groesse keinen Anteil und ohne Messung nichts' {
+        (Get-WorkerPerfCacheSummary ([double[]]@(1)) ([double[]]@(1)) ([double[]]@(0))).freePctEnd | Should -BeNullOrEmpty
+        $none = Get-WorkerPerfCacheSummary ([double[]]@([double]::NaN)) ([double[]]@([double]::NaN)) ([double[]]@([double]::NaN))
+        $none.totalGB | Should -BeNullOrEmpty; $none.overflowGrew | Should -BeFalse; $none.freeEndGB | Should -BeNullOrEmpty
+        (Get-WorkerPerfCacheSummary ([double[]]@()) ([double[]]@()) ([double[]]@())).fileEndGB | Should -BeNullOrEmpty
     }
 }

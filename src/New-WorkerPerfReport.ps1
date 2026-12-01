@@ -989,6 +989,16 @@ foreach ($s in $sessions) {
     $in = $s.Input
     for ($i = 0; $i -lt $nT; $i++) { if ($in[$i] -gt $inputMax[$i]) { $inputMax[$i] = $in[$i] } }
 }
+# the write cache of MCS (overflow file and free space of its drive, GB): only what a recording with the cache measured
+$cacheMeasured = [bool]$model.Measured['mcs.cache']
+$cacheFileGB = New-Object double[] $nT; $cacheFreeGB = New-Object double[] $nT
+for ($i = 0; $i -lt $nT; $i++) {
+    $cacheFileGB[$i] = [double]::NaN; $cacheFreeGB[$i] = [double]::NaN
+    if ($cacheMeasured) { $cacheFileGB[$i] = $raw['CacheFileMB'][$i] / 1024.0; $cacheFreeGB[$i] = $raw['CacheFreeMB'][$i] / 1024.0 }
+}
+$cacheOut = [ordered]@{ measured = $cacheMeasured }
+if ($cacheMeasured) { $summary = Get-WorkerPerfCacheSummary $raw['CacheFileMB'] $raw['CacheFreeMB'] $raw['CacheTotalMB']; foreach ($k in $summary.Keys) { $cacheOut[$k] = $summary[$k] } }
+else { foreach ($k in (Get-WorkerPerfCacheSummary @() @() @()).Keys) { $cacheOut[$k] = $null } }
 $hostOut = [ordered]@{
     cpu = (New-JsonSeries $sig['cpu.host'] 2); queue = (New-JsonSeries $sig['cpu.queue'] 2); steal = (New-JsonSeries $sig['cpu.steal'] 2)
     memUsedPct = (New-JsonSeries $sig['mem.used'] 1); memUsedGB = (New-JsonSeries $memUsedGB 2)
@@ -999,6 +1009,7 @@ $hostOut = [ordered]@{
     netR = (New-JsonSeries $netR 1); netS = (New-JsonSeries $netS 1); burst = (New-JsonSeries $burst 0)
     coreMax = (New-JsonSeries $sig['cpu.coreMax'] 1); coreBusy = (New-JsonSeries $sig['cpu.coreBusy'] 0)
     perf = (New-JsonSeries $sig['cpu.perf'] 1); utility = (New-JsonSeries $sig['cpu.utility'] 1); pagesOut = (New-JsonSeries $sig['mem.pagesout'] 1)
+    cacheFile = (New-JsonSeries $cacheFileGB 1); cacheFree = (New-JsonSeries $cacheFreeGB 1)
     sessions = (New-JsonSeries ([double[]]$snap.Sessions) 0); active = (New-JsonSeries ([double[]]$snap.ActiveSessions) 0)
     procs = (New-JsonSeries ([double[]]$snap.Processes) 0)
 }
@@ -1483,6 +1494,7 @@ $data = [ordered]@{
     citrix = $citrixOut.ToArray(); sollIst = $sollOut.ToArray(); incidents = $incOut.ToArray()
     unmeasured = [ordered]@{ input = [bool]$unmeasured.Input; worker = [string[]]@($unmeasured.Worker) }
     sizing = $sizingOut
+    cache = $cacheOut
     noFinding = ($incOut.Count -eq 0)
     before = $beforeOut; print = $printOut; eventsOutsideCut = [int]$model.EventsOutsideCut
     # the application list as read (like thresholds): its keys are identifiers, its labels and process patterns are

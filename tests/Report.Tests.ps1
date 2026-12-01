@@ -64,6 +64,12 @@ Describe 'Durchlauf Simulation -> Bericht' {
         ($i.endpoints | Where-Object name -eq 'Oracle-Listener').maxMs | Should -BeGreaterOrEqual 200
         $i.text | Should -Match 'Die Ursache liegt vermutlich außerhalb des Servers'
     }
+    It 'fuehrt den Schreibcache in den Berichtsdaten, ohne die Soll-Ist-Zeilen zu aendern' {
+        $D.cache.measured | Should -BeTrue; $D.cache.totalGB | Should -Be 60; $D.cache.overflowGrew | Should -BeTrue; $D.cache.fileStartGB | Should -Be 2
+        $D.cache.grewGB | Should -BeGreaterThan 2; $D.cache.freePctEnd | Should -BeLessThan 66.7
+        @($D.host.cacheFree).Count | Should -Be @($D.tickT).Count; @($D.host.cacheFile).Count | Should -Be @($D.tickT).Count; $D.host.cacheFree[0] | Should -Be 40
+        @($D.quality.sources | Where-Object { $_.id -eq 'mcs.cache' }).Count | Should -Be 1
+    }
     It 'bewertet alle zwoelf Messwerte gegen das Soll' {
         $D.sollIst.Count | Should -Be 12; @($D.sollIst | Where-Object measured).Count | Should -Be 12
         ($D.sollIst | Where-Object id -eq 'cpu.host').max | Should -BeGreaterOrEqual 90
@@ -1171,6 +1177,7 @@ Describe 'Einordnung im Bericht' {
     It 'entsteht an einer aelteren Aufzeichnung und sagt, was nicht gemessen ist' {                  # Review Focus 2
         $d = Get-ReportData (New-ReportOf (New-OldCaptureCopy $Causes (Join-Path $TestDrive 'old')))
         $d.sizing.measured.coreMax | Should -BeFalse; $d.sizing.coreBusyPct | Should -BeNullOrEmpty
+        $d.cache.measured | Should -BeFalse; $d.cache.totalGB | Should -BeNullOrEmpty; @($d.quality.sources | Where-Object { $_.id -eq 'mcs.cache' }).Count | Should -Be 0
         @($d.incidents | Where-Object { $_.classes.id -contains 'undecidable' })[0].unchecked[0].text | Should -Match 'Stärkster|stärkster'
     }
     It 'lehnt einen fehlerhaften Katalog der Groesse vor dem Lesen ab' { { & $ReportScript -Path $Causes -SizingFile (New-BadSizing) 6>$null } | Should -Throw '*sizing*' }
