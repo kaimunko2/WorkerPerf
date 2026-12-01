@@ -1112,6 +1112,11 @@ Der Bericht kopiert über die Zwischenablage des Browsers, sonst über den älte
   nennt Uhrzeit und Wert, bei Messwerten mit Soll auch den Zustand. Ein Eintrag der Vorfallsspalte unter der Maus
   zeigt sein Zeitfenster in den Diagrammen; die Maus über einem Diagramm hebt die Vorfälle dieser Zeit in der Spalte
   hervor.
+- **Schreibcache (MCS):** Auf Servern aus MCS mit Speicheroptimierung (MCS I/O) steht unter der Größe des Servers ein
+  eigener Abschnitt: eine Kachel mit dem freien Platz des Cache-Laufwerks am Ende der Messung und der Größe der
+  Überlaufdatei `mcsdif.vhdx`, darunter beide als Kurve. Ist die Überlaufdatei während der Messung um mindestens 100 MB
+  gewachsen, sagt die Kachel, dass der Cache im Arbeitsspeicher nicht reichte. Der Abschnitt ist eine Anzeige ohne
+  Bewertung; auf Servern ohne MCS I/O und bei älteren Aufzeichnungen fehlt er.
 - **Reiter** mit den Tabellen:
 
 | Reiter | Inhalt |
@@ -1470,7 +1475,7 @@ Je Lauf ein Ordner mit (Format 3):
 |---|---|---|
 | `meta.json` | – | Formatversion, Name des Servers (`Computer`), Betriebssystem, CPUs, RAM, Takte, Start/Ende, Endegrund (`EndReason`, bei `error` mit `EndMessage`), Collector-PID, Gegenstellen, verfügbare Datenquellen (`Sources`; ein Ereignisprotokoll, das während der Aufzeichnung nicht lesbar war, mit `ReadFailed`, ein abgeschaltetes, das nur der Rückblick las, mit `LookbackRead`), Fehler der Datenquelle je Quelle (`SourceErrors`; ein nicht lesbares Ereignisprotokoll als `events.<Protokoll>` bzw. `eventsbefore.<Protokoll>`), Tage des Rückblicks (`EventLookbackDays`) und die Protokolle, deren Rückblick unvollständig ist (`LookbackCapped`), und je Protokoll die Zähler `EventReadCounts` (`SkippedRecords`: nicht lesbare Datensätze, `UnformattedMessages`: Meldungstexte, die sich nicht formatieren ließen, `DroppedEvents`: Ereignisse über der Obergrenze eines Abrufs, je Abruf bis 1000 gezählt, also mindestens so viele) und dieselben Zähler nach dem Rückblick (`LookbackReadCounts`). Die Felder nach `EventLookbackDays` sind beim Lesen freiwillig; dazu die mit `-Skip` weggelassenen Kategorien (`Skip`, eine Liste von Kategorienamen, ohne `-Skip` leer; fehlt das Feld, gilt die Aufzeichnung als vollständig gemessen) |
 | `thresholds.json` | – | Kopie der Schwellwerte, mit denen aufgezeichnet wurde |
-| `ticks.csv` | je Takt | CPU %, Warteschlange, entzogene CPU-Zeit, Speicher, Commit, Paging, Datenträger, Netzwerk, Verdichtung; am Ende fünf Spalten, die einer älteren Aufzeichnung fehlen dürfen: stärkster logischer Prozessor, Zahl der vollen logischen Prozessoren, Leistungsanteil, geleistete Arbeit, ausgelagerte Seiten |
+| `ticks.csv` | je Takt | CPU %, Warteschlange, entzogene CPU-Zeit, Speicher, Commit, Paging, Datenträger, Netzwerk, Verdichtung; am Ende acht Spalten, die einer älteren Aufzeichnung fehlen dürfen: stärkster logischer Prozessor, Zahl der vollen logischen Prozessoren, Leistungsanteil, geleistete Arbeit, ausgelagerte Seiten; Überlaufdatei des Schreibcaches von MCS, freier Platz und Größe des Cache-Laufwerks (MB) |
 | `volumes.csv` | je Takt × Laufwerk | Antwortzeiten, Operationen und Durchsatz je Laufwerk und Profilcontainer |
 | `shares.csv` | je Takt × Freigabe | Antwortzeiten, Operationen und Durchsatz je SMB-Freigabe |
 | `inputdelay.csv` | je Takt × Sitzung | höchste Eingabeverzögerung der Sitzung |
@@ -1538,6 +1543,7 @@ Zähler der Kategorie `ICA Session` sind Momentanwerte und werden einmal je Schn
 | ICA-Latenz | `ICA Session` / `Latency - Last Recorded` (und weitere Zähler nach `-CitrixMetricFilter`), Instanz `<WinStation> (<Benutzer>)` | vorhanden; ohne verbundene ICA-Sitzung hat die Kategorie keine Instanzen |
 | ICA Round Trip | `root\citrix\euem` / `Citrix_Euem_RoundTrip` (`RoundtripTime`, `NetworkLatency`) | Klasse vorhanden; Werte zeigte das Prüfskript nicht |
 | Profilcontainer | `MSFT_Disk` mit `BusType` 15, Partitionen und Zugriffspfade | vorhanden: Citrix Profile Management, drei Container je Benutzer; Speicherort und Einhängepfad nennen beide den Benutzer |
+| Schreibcache von MCS (`mcs.cache`) | Datei `mcsdif.vhdx` im Stammverzeichnis eines fest eingebauten Laufwerks: Größe aus dem Verzeichniseintrag (die Datei wird nicht geöffnet), freier Platz und Größe des Laufwerks; je Takt | auf einem Server mit MCS I/O geprüft (30.11.2026): Datei auf `D:` (Bezeichnung `MCSWCDisk`), Größe bei laufendem Server lesbar; Leistungsindikatoren „Citrix MCS“ hatte der Server nicht. Ohne die Datei ist die Quelle nicht verfügbar, und der Bericht zeigt nichts dazu |
 | Prozesse, Dienste, Sitzungen | `Win32_Process`, `Win32_Service`, WTS-Schnittstelle | vorhanden; ein Prozess-Schnappschuss von 800 Prozessen dauerte etwa 0,4 s |
 | Ereignisprotokolle | die Protokolle, Quellen und Kennungen aus `events.json` (Tabelle unten) über `EventLogReader` (wie das Prüfskript): je Protokollname eine strukturierte XML-Abfrage, darin je Quelle eine Auswahl mit ihren Kennungen (höchstens 12 je Auswahl, also höchstens 20 Ausdrücke) und, wo der Eintrag sie nennt, ihren Ebenen, und den Zeitgrenzen als UTC-Zeitpunkte (`Get-WinEvent -FilterHashtable` würde die Zeitgrenzen als Ortszeit lesen); die Felder aus `ToXml()`, der Meldungstext aus `FormatDescription()`, der Benutzer aus den Datenfeldern, sonst aus dem Konto im Systemteil des Ereignisses. Ein Protokoll, für das `events.json` keinen Eintrag hat, wird nicht geöffnet | nach Prüfergebnis; auf dem Test-Server mitgelaufen, im Einzelnen nicht nachgeprüft. Ein vorhandenes, aber abgeschaltetes Protokoll ist für die Messzeit „Protokoll abgeschaltet"; der Rückblick liest die Ereignisse, die es noch enthält (dass das bei einem abgeschalteten Protokoll geht, ist nicht auf einem Server geprüft); der Collector schaltet es nicht ein. Scheitert die Abfrage eines vorhandenen Protokolls oder schlagen drei Datensätze in Folge fehl, endet das Lesen dieses Protokolls; das steht einmal je Protokoll mit der Fehlerklasse in `meta.json` (`SourceErrors`) und auf der Konsole. Ein einzelner nicht lesbarer Datensatz wird übersprungen, ein nicht formatierbarer Meldungstext bleibt leer; beides zählt `EventReadCounts` |
 | Rückblick | dieselben Abfragen über `-EventLookbackDays` Tage, ohne Sitzungsprotokoll, die neuesten höchstens 2000 Ereignisse je Protokoll; ein Zeitbudget von 60 s, geprüft vor jedem Protokoll und zwischen seinen Datensätzen. Überschreiten kann es nur, was zwischen zwei Prüfungen liegt: das Öffnen einer Abfrage und das Lesen und Formatieren eines Datensatzes. Ein Protokoll, das die Obergrenze erreicht, nicht lesbar war oder wegen des Budgets nicht zu Ende gelesen wurde, gilt im Bericht als unvollständig | nach Prüfergebnis; auf dem Test-Server mitgelaufen, im Einzelnen nicht nachgeprüft |
@@ -1642,6 +1648,12 @@ sind nach dem dritten Lauf entstanden und auf einem echten Server noch nicht gel
 drei Läufe im Einzelnen schon bestätigt haben, ist hier nicht festgehalten; ein Punkt gilt als offen, bis er hier
 gestrichen ist.
 
+- **Schreibcache von MCS:** Der Bericht zeigt ihn, meldet aber noch nichts. Die Warnung (das Cache-Laufwerk wäre beim
+  Wachstum der letzten 30 Minuten in unter 60 Minuten voll) und der kritische Vorfall (unter 10 % oder unter 2 GB frei)
+  folgen als eigener Schritt. Der Cache im Arbeitsspeicher wird nicht gemessen: der geprüfte Server hatte dafür keinen
+  Leistungsindikator. Die Größe der Überlaufdatei stammt aus dem Verzeichniseintrag und kann der wirklichen Größe kurz
+  nachlaufen; maßgeblich für die spätere Meldung ist deshalb der freie Platz des Laufwerks. Zu bestätigen: ein erster
+  echter Lauf des Collectors auf einem Server mit MCS I/O.
 - **Erster echter Lauf der Größe des Servers:** eine Messung mit dem aktuellen Collector, danach
   `New-WorkerPerfReport.ps1` und, mit mehreren Aufzeichnungen, `New-WorkerPerfSizingReport.ps1`. Vorher einmal das
   Prüfskript (`Test-WorkerPerfSources.ps1`) laufen lassen: es liest die neuen Zähler. Zu klären:

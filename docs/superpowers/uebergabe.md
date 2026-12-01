@@ -21,9 +21,18 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
     Prüfung `mcs.cache` im Prüfskript, ein Reviewer, vier Befunde behoben. Der Probelauf des Benutzers vom 30.11. ist
     im Entwurf `docs/superpowers/specs/2026-11-26-schreibcache-design.md` ausgewertet (Abschnitt „Ergebnis des
     Probelaufs“).
-- **Nächster Schritt:** Plan für Stufe 2 des Schreibcaches schreiben (Messwert, Kachel, Kurve, Warnung, Vorfall,
-  Anleitung, Simulation) und dem Benutzer vorlegen. Der Cache im Arbeitsspeicher entfällt: der Server hat keine
-  Indikatoren „Citrix MCS“.
+- **Stufe 2a des Schreibcaches (01.12.2026, Plan `docs/superpowers/plans/2026-12-01-schreibcache-stufe2a.md`), auf dem
+  Entwicklungsbranch, noch nicht auf `main`:** drei Spalten am Ende von `ticks.csv` (`CacheFileMB`, `CacheFreeMB`,
+  `CacheTotalMB`), Quelle `mcs.cache`, Berichtsdaten `cache` und `host.cacheFile`/`host.cacheFree`, Abschnitt
+  „Schreibcache (MCS)“ in der Expertenansicht. Der Schnelllauf liest und zeigt nichts davon. Die Simulation hat in jedem
+  Drehbuch ein Cache-Laufwerk von 60 GB, dessen Überlaufdatei um 40 MB je Minute wächst.
+- **Nächster Schritt:** Plan für Stufe 2b schreiben (Vorausschau, feste Grenze, Vorfall, Situation im Katalog der
+  Anleitung, Drehbuch-Abschnitt mit knappem Laufwerk). Dafür keine gewöhnliche Schwelle in `thresholds.json` anlegen:
+  sie gäbe jedem Bericht eine Soll-Ist-Zeile „nicht gemessen“ und kennt weder Vorausschau noch „Prozent oder GB“. Offen
+  ist, wie ein Vorfall des Cache-Laufwerks durch `Join-WorkerPerfIncidents`, `Get-WorkerPerfSituation` und das Lagebild
+  läuft (ein voller Cache hält bis zum Neustart an, wäre also meist „chronisch“).
+- Browser-Prüfungen dieser Umgebung: `checkAddress` scheitert um 1 px und bricht einen ganzen Lauf ab; deshalb
+  `--only PER_SCHEME` je Schema und die einmaligen Prüfungen ohne `checkAddress` aufrufen.
 - **Gesammelte Kleinigkeiten dieser Bausteine:** der Katalogtest übersieht einen falsch geschriebenen Verweis in den
   älteren Tabellen des Nachweises; `mcs.cache` zeigt ohne MCS I/O „Ok = False“ in der Konsolentabelle, führt Laufwerke
   ohne Buchstaben nicht auf, schreibt „1 Kategorien“, und `Read-ProbeMcsDrives` hat keinen eigenen Test.
