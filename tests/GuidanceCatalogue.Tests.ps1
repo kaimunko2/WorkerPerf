@@ -1120,7 +1120,8 @@ Describe 'Katalog in src' {
         # receive-side scaling follows the vendor: the catalogue has no word about it
         @($Elements | Where-Object { ($_.Texts -join ' ') -match 'Receive Side Scaling|RSS' }) | Should -Be @()
         # nothing that only holds for Provisioning Services
-        @($Elements | Where-Object { ($_.Texts -join ' ') -match 'Provisioning|PVS|Schreibcache' }) | Should -Be @()
+        # Aussage geaendert (Schreibcache 2a): the name of the report's section „Schreibcache (MCS)“ is allowed, the word alone is not
+        @($Elements | Where-Object { ($_.Texts -join ' ') -match 'Provisioning|PVS|Schreibcache(?! \(MCS\))' }) | Should -Be @()
     }
     It 'gibt jedem Element aus der Praxis eine der zwoelf Quellen mit Titel und nur Bedingungen, die der Lader kennt' {      # round 5 (rulings P3-R68, P3-R69)
         $practice = @($Elements | Where-Object { $_.Source -match 'Empfehlung aus der Praxis' })
