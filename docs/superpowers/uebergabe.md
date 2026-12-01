@@ -26,6 +26,12 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
   `CacheTotalMB`), Quelle `mcs.cache`, Berichtsdaten `cache` und `host.cacheFile`/`host.cacheFree`, Abschnitt
   „Schreibcache (MCS)“ in der Expertenansicht. Der Schnelllauf liest und zeigt nichts davon. Die Simulation hat in jedem
   Drehbuch ein Cache-Laufwerk von 60 GB, dessen Überlaufdatei um 40 MB je Minute wächst.
+  Ein Reviewer, drei Befunde behoben (Druck, „zuletzt gemessen“, Wortlaut des Hinweises). Komplette Suite auf `758296d`:
+  2171 bestanden, 2 Fehler (Wortregel „Schreibcache“ im Katalogtest, Quellenangabe der Simulation), beide behoben;
+  danach liefen nur die betroffenen Testdateien und die Browser-Prüfungen. Gesammelte Kleinigkeiten: Kachel folgt dem
+  Zoom nicht; Hilfetext des Collectors nennt noch fünf Spalten; Warnung sagt „nicht mehr vorhanden“ auch bei
+  Zugriffsfehler; Laufwerk der Größe 0 zeigt „von 0,0 GB“; `-Skip Laufwerke` misst den Schreibcache weiter; einige
+  Grenzfälle ohne eigenen Test.
 - **Nächster Schritt:** Plan für Stufe 2b schreiben (Vorausschau, feste Grenze, Vorfall, Situation im Katalog der
   Anleitung, Drehbuch-Abschnitt mit knappem Laufwerk). Dafür keine gewöhnliche Schwelle in `thresholds.json` anlegen:
   sie gäbe jedem Bericht eine Soll-Ist-Zeile „nicht gemessen“ und kennt weder Vorausschau noch „Prozent oder GB“. Offen

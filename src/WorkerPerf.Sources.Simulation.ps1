@@ -577,7 +577,7 @@ function Initialize-WorkerPerfSource {
     foreach ($id in $ids) { if (-not $leftOutIds.ContainsKey($id)) { $sources[$id] = @{ Available = $true; Detail = 'Simulation' } } }
     if ($sources.Contains('probe.connect')) { $sources['probe.connect'].Detail = 'Simulation, 3 Gegenstellen' }
     # the write cache of MCS: every scenario has a cache drive
-    if (-not $HealthOnly) { $sources['mcs.cache'] = @{ Available = $true; Detail = 'D: (mcsdif.vhdx)' } }
+    if (-not $HealthOnly) { $sources['mcs.cache'] = @{ Available = $true; Detail = 'Simulation, D: (mcsdif.vhdx)' } }
 
     return @{
         Computer = 'SIM-VDA01'; OS = 'Simulated Windows Server 2022'; LogicalProcessors = $script:WorkerPerfSimCores

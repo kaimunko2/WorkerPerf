@@ -392,7 +392,7 @@ Describe 'Simulation: Drehbuecher der Groesse' {
         $q.UtilityPct | Should -Be ([Math]::Round($q.CpuPct * $q.PerfPct / 100, 1)); $q.PagesOutPerSec | Should -BeLessOrEqual 3
         foreach ($id in 'cpu.coreMax', 'cpu.coreBusy', 'cpu.perf', 'cpu.utility', 'mem.pagesout') { $Info.Sources[$id].Available | Should -BeTrue -Because $id }
         # the write cache of MCS: a drive of 60 GB whose overflow file grows by 40 MB a minute, in every scenario
-        $Info.Sources['mcs.cache'].Available | Should -BeTrue; $Info.Sources['mcs.cache'].Detail | Should -Be 'D: (mcsdif.vhdx)'
+        $Info.Sources['mcs.cache'].Available | Should -BeTrue; $Info.Sources['mcs.cache'].Detail | Should -Be 'Simulation, D: (mcsdif.vhdx)'
         foreach ($sc in 'Stunde', 'Ursachen', 'Tag') {
             $first = Get-SimSample $sc 0; $later = Get-SimSample $sc 1800
             $first.CacheTotalMB | Should -Be 61440 -Because $sc; $first.CacheFileMB | Should -Be 2048 -Because $sc; $first.CacheFreeMB | Should -Be 40960 -Because $sc
