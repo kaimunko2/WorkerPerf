@@ -52,6 +52,7 @@
   "source.cpu.coreMax": "Stärkster logischer Prozessor", "source.cpu.coreBusy": "Logische Prozessoren über der Kern-Schwelle",
   "source.cpu.perf": "Leistungsanteil (% Processor Performance)", "source.cpu.utility": "Geleistete Arbeit (% Processor Utility)",
   "source.mem.pagesout": "Ausgelagerte Seiten (Pages Output/sec)",
+  "source.mcs.cache": "Schreibcache von MCS (Überlaufdatei)",
   "sourcecall.fast": "Schneller Takt (Server-Signale, Laufwerke, Freigaben, Eingabeverzögerung)",
   "sourcecall.snapshot": "Prozess-Schnappschuss (Prozesse, Sitzungen, Citrix-Werte)",
   "sourcecall.services": "Dienste und ihre Prozesse", "sourcecall.probes": "Antwortzeit-Proben der Gegenstellen",

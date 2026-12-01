@@ -141,9 +141,10 @@ Describe 'Formatkonstanten' {
         $names.IndexOf('events_before.csv') | Should -Be ($names.IndexOf('events.csv') + 1); $names[14] | Should -Be 'printdrivers.csv'; $names[15] | Should -Be 'printqueues.csv'
         $WorkerPerfHeaders['processes.csv'] | Should -Be 'P,K,CpuMs,WsKB,PrivKB,ReadBytes,WriteBytes,IoOps,Handles,Threads'
     }
-    It 'fuehrt die fuenf neuen Spalten am Ende von ticks.csv' {              # Aussage geaendert (Groesse Task 2): 24 statt 19 Spalten, Entwurf 4.1
-        $h = $WorkerPerfHeaders['ticks.csv'].Split(','); $h.Count | Should -Be 24
-        $h[-5..-1] | Should -Be $WorkerPerfTickOptionalColumns
+    It 'fuehrt die Spalten, die fehlen duerfen, am Ende von ticks.csv' {     # Aussage geaendert (Schreibcache 2a): 27 statt 24 Spalten, die letzten 8 duerfen fehlen
+        $h = $WorkerPerfHeaders['ticks.csv'].Split(','); $h.Count | Should -Be 27
+        $h[-8..-1] | Should -Be $WorkerPerfTickOptionalColumns
+        $WorkerPerfTickOptionalColumns[-3..-1] | Should -Be @('CacheFileMB', 'CacheFreeMB', 'CacheTotalMB')
         $WorkerPerfFormatVersion | Should -Be 3
     }
     It 'leitet die neuen Signale aus dem Takt ab' {

@@ -889,6 +889,43 @@ function Get-WorkerPerfWinInstanceValue($Instances, [string]$Name, [double]$Fact
     return [Math]::Round([double]$Instances[$Name] * $Factor, $Decimals)
 }
 
+function Find-WorkerPerfCacheDrive([object[]]$Drives = $null) {
+    # Root directory ('D:\') of the first ready fixed drive that holds the overflow file of the MCS write cache
+    # (mcsdif.vhdx) in its root, or ''. Looked up once at the start; a drive whose query fails is passed over.
+    # Drives: objects with DriveType, IsReady and RootDirectory.FullName (tests); by default the drives of the machine.
+    if ($null -eq $Drives) { $Drives = @([System.IO.DriveInfo]::GetDrives()) }
+    foreach ($d in $Drives) {
+        try {
+            if ([string]$d.DriveType -ne 'Fixed' -or -not $d.IsReady) { continue }
+            $root = [string]$d.RootDirectory.FullName
+            if ([System.IO.File]::Exists((Join-Path $root 'mcsdif.vhdx'))) { return $root }
+        }
+        catch { continue }
+    }
+    return ''
+}
+
+function Get-WorkerPerfCacheStats([string]$Root) {
+    # Size of the overflow file and free space and size of its drive, in whole MB: @{ FileMB; FreeMB; TotalMB; Error }.
+    # Reads the directory entry and the drive data only; the file is never opened. Without a cache drive (Root '')
+    # nothing is read. A value that cannot be read is $null and Error says why.
+    $out = @{ FileMB = $null; FreeMB = $null; TotalMB = $null; Error = '' }
+    if ([string]::IsNullOrEmpty($Root)) { return $out }
+    try {
+        $info = New-Object System.IO.FileInfo (Join-Path $Root 'mcsdif.vhdx')
+        if (-not $info.Exists) { throw 'mcsdif.vhdx nicht mehr vorhanden' }
+        $out.FileMB = [Math]::Round($info.Length / 1048576.0)
+    }
+    catch { $out.Error = [string]$_.Exception.Message }
+    try {
+        $drive = New-Object System.IO.DriveInfo $Root
+        $total = [Math]::Round($drive.TotalSize / 1048576.0); $free = [Math]::Round($drive.TotalFreeSpace / 1048576.0)
+        $out.TotalMB = $total; $out.FreeMB = $free
+    }
+    catch { if (-not $out.Error) { $out.Error = [string]$_.Exception.Message } }
+    return $out
+}
+
 function ConvertTo-WorkerPerfWinFastSample {
     # The fast sample (capture format, Task 6) from calculated counter values. Values: group -> counter -> instance ->
     # value as CounterSample.Calculate returns it ($null for a group that was not read). Response times come in
@@ -901,7 +938,7 @@ function ConvertTo-WorkerPerfWinFastSample {
     # is a Citrix UPM mount path; its session comes from the "<user>_UPM_local" folder when that user has exactly one
     # session in Sessions. Every other volume is 'disk'.
     # CoreBusyPct: from this load a logical processor counts as busy (CoresBusy; the value of the sizing catalogue).
-    param($Values, [double]$ElapsedSec, [datetime]$Time, $ProfileMap, [int]$LogicalProcessors = 1, [object[]]$Sessions = @(), [double]$CoreBusyPct = 90)
+    param($Values, [double]$ElapsedSec, [datetime]$Time, $ProfileMap, [int]$LogicalProcessors = 1, [object[]]$Sessions = @(), [double]$CoreBusyPct = 90, $Cache = $null)
 
     $mb = 1048576.0
     $coreStats = Get-WorkerPerfCoreStats (Get-WorkerPerfWinGroup $Values 'cpu' '% Processor Time') $CoreBusyPct
@@ -1018,6 +1055,9 @@ function ConvertTo-WorkerPerfWinFastSample {
         PerfPct          = Get-WorkerPerfWinHostValue $Values 'cpu' '% Processor Performance' 'total'
         UtilityPct       = Get-WorkerPerfWinHostValue $Values 'cpu' '% Processor Utility' 'total'
         PagesOutPerSec   = Get-WorkerPerfWinHostValue $Values 'memory' 'Pages Output/sec' 'first'
+        CacheFileMB      = $(if ($null -ne $Cache) { $Cache['FileMB'] })
+        CacheFreeMB      = $(if ($null -ne $Cache) { $Cache['FreeMB'] })
+        CacheTotalMB     = $(if ($null -ne $Cache) { $Cache['TotalMB'] })
     }
 }
 
@@ -2473,6 +2513,15 @@ function Initialize-WorkerPerfSource {
     # ---- health picture: read once at the start (Get-WorkerPerfHealth) ----
     if ($leftOut -notcontains 'Zustand') { $sources['health'] = @{ Available = $true; Detail = 'einmal beim Start gelesen' } }
 
+    # ---- write cache of MCS (MCS I/O): the drive with the overflow file, looked up once ----
+    # (not in a quick run, which measures nothing)
+    $state.CacheRoot = ''
+    if (-not $HealthOnly) {
+        try { $state.CacheRoot = Find-WorkerPerfCacheDrive } catch { $state.CacheRoot = '' }
+        if ($state.CacheRoot) { $sources['mcs.cache'] = @{ Available = $true; Detail = ('{0} (mcsdif.vhdx)' -f $state.CacheRoot.TrimEnd('\')) } }
+        else { $sources['mcs.cache'] = @{ Available = $false; Detail = 'mcsdif.vhdx nicht gefunden' } }
+    }
+
     $state.LogicalProcessors = [Math]::Max(1, [int]$cs.NumberOfLogicalProcessors)
     $script:WinState = $state
     $script:WinProbe = $null
@@ -2555,7 +2604,14 @@ function Get-WorkerPerfFastSample {
         }
     }
 
-    return ConvertTo-WorkerPerfWinFastSample -Values $values -ElapsedSec $elapsed -Time $time -ProfileMap $st.Map -LogicalProcessors $st.LogicalProcessors -Sessions $sessions -CoreBusyPct $st.CoreBusyPct
+    # the write cache of MCS: two directory values per tick; a failed reading costs the values of this tick only
+    $cache = $null
+    if ($st.ContainsKey('CacheRoot') -and $st.CacheRoot) {
+        $cache = Get-WorkerPerfCacheStats $st.CacheRoot
+        if ($cache.Error) { Write-WarningOnce 'mcs.cache' "Schreibcache von MCS nicht lesbar; seine Werte fehlen, die Aufzeichnung laeuft weiter: $($cache.Error)" }
+    }
+
+    return ConvertTo-WorkerPerfWinFastSample -Values $values -ElapsedSec $elapsed -Time $time -ProfileMap $st.Map -LogicalProcessors $st.LogicalProcessors -Sessions $sessions -CoreBusyPct $st.CoreBusyPct -Cache $cache
 }
 
 function Get-WorkerPerfSnapshot {

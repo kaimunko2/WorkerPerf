@@ -18,7 +18,7 @@ Describe 'Start-WorkerPerfCapture -Simulate' {
     }
     It 'schreibt Zahlen mit Dezimalpunkt trotz deutscher Kultur' {              # Review Focus 2
         $lines = Get-Content (Join-Path $Run 'ticks.csv') | Select-Object -Skip 1 -First 50
-        foreach ($line in $lines) { $line.Split(',').Count | Should -Be 24 }      # Aussage geaendert (Groesse Task 2): fuenf Spalten mehr
+        foreach ($line in $lines) { $line.Split(',').Count | Should -Be 27 }      # Aussage geaendert (Schreibcache 2a): drei Spalten mehr
         $lines[0] | Should -Match '^0,[^,]+,2,\d+(\.\d+)?,'
     }
     It 'schreibt die Kern-Schwelle in meta.json und die neue Kopfzeile' {

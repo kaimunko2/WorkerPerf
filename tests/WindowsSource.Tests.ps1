@@ -374,6 +374,37 @@ Describe 'Windows-Datenquelle: Citrix, Dienste, Ereignisse, Warten' {
         $sw.ElapsedMilliseconds | Should -BeLessThan 1000
     }
     It 'meldet den freien Platz des Laufwerks' { Get-WorkerPerfFreeSpaceMB -Path $TestDrive | Should -BeGreaterThan 0 }
+    It 'findet das Cache-Laufwerk ueber die Ueberlaufdatei im Stammverzeichnis' {
+        $root = Join-Path $TestDrive 'd'; $null = New-Item $root -ItemType Directory; Set-Content (Join-Path $root 'mcsdif.vhdx') 'x'
+        $other = Join-Path $TestDrive 'c'; $null = New-Item $other -ItemType Directory
+        $drive = { param($p, $type, $ready) [pscustomobject]@{ DriveType = $type; IsReady = $ready; RootDirectory = [pscustomobject]@{ FullName = $p } } }
+        Find-WorkerPerfCacheDrive @((& $drive $other 'Fixed' $true), (& $drive $root 'Fixed' $true)) | Should -Be $root
+        Find-WorkerPerfCacheDrive @((& $drive $root 'Network' $true), (& $drive $root 'Fixed' $false)) | Should -Be ''
+        Find-WorkerPerfCacheDrive @((& $drive $other 'Fixed' $true)) | Should -Be ''
+        # a drive whose query fails is passed over
+        $broken = [pscustomobject]@{ DriveType = 'Fixed' }; $broken | Add-Member ScriptProperty IsReady { throw 'kaputt' }
+        Find-WorkerPerfCacheDrive @($broken, (& $drive $root 'Fixed' $true)) | Should -Be $root
+    }
+    It 'liest ohne Cache-Laufwerk nichts und meldet keinen Fehler' {
+        $s = Get-WorkerPerfCacheStats ''
+        $s.FileMB | Should -BeNullOrEmpty; $s.FreeMB | Should -BeNullOrEmpty; $s.TotalMB | Should -BeNullOrEmpty; $s.Error | Should -Be ''
+    }
+    It 'liest Groesse der Ueberlaufdatei und Platz des Laufwerks' {
+        $root = Join-Path $TestDrive 'e'; $null = New-Item $root -ItemType Directory; [IO.File]::WriteAllBytes((Join-Path $root 'mcsdif.vhdx'), (New-Object byte[] (3MB)))
+        $s = Get-WorkerPerfCacheStats $root
+        $s.FileMB | Should -Be 3; $s.Error | Should -Be ''; $s.TotalMB | Should -BeGreaterThan 0; $s.FreeMB | Should -BeGreaterThan 0; $s.FreeMB | Should -BeLessOrEqual $s.TotalMB
+    }
+    It 'liefert leere Werte und einen Grund, wenn die Datei nicht mehr da ist' {
+        $s = Get-WorkerPerfCacheStats (Join-Path $TestDrive 'gibt-es-nicht')
+        $s.FileMB | Should -BeNullOrEmpty; $s.Error | Should -Not -BeNullOrEmpty
+    }
+    It 'gibt die Werte des Schreibcaches in die Probe und laesst sie ohne Cache leer' {
+        $v = @{ cpu = @{ '% Processor Time' = @{ '_Total' = 40.0 } } }
+        $s = ConvertTo-WorkerPerfWinFastSample -Values $v -ElapsedSec 2 -Time ([datetime]'2026-01-15 08:00') -ProfileMap $null -LogicalProcessors 8 -Cache @{ FileMB = 20499; FreeMB = 19816; TotalMB = 61439; Error = '' }
+        $s.CacheFileMB | Should -Be 20499; $s.CacheFreeMB | Should -Be 19816; $s.CacheTotalMB | Should -Be 61439
+        $o = ConvertTo-WorkerPerfWinFastSample -Values $v -ElapsedSec 2 -Time ([datetime]'2026-01-15 08:00') -ProfileMap $null -LogicalProcessors 8
+        $o.CacheFileMB | Should -BeNullOrEmpty; $o.CacheFreeMB | Should -BeNullOrEmpty; $o.CacheTotalMB | Should -BeNullOrEmpty
+    }
     It 'liefert die Zeit des Servers als Ortszeit' { (Get-WorkerPerfNow).Kind | Should -Be 'Local' }
 }
 

@@ -4,8 +4,9 @@
 
 $script:WorkerPerfFormatVersion = 3
 # Columns at the end of ticks.csv that a recording may lack (older collector): the loader reads them as empty. They stay
-# the last columns, so an older WorkerPerf still reads a new recording. Their signals (size of the server):
-$script:WorkerPerfTickOptionalColumns = @('CoreMaxPct', 'CoresBusy', 'PerfPct', 'UtilityPct', 'PagesOutPerSec')
+# the last columns, so an older WorkerPerf still reads a new recording. The first five are the signals of the size of
+# the server, the last three the write cache of MCS (overflow file, free space and size of its drive, in MB):
+$script:WorkerPerfTickOptionalColumns = @('CoreMaxPct', 'CoresBusy', 'PerfPct', 'UtilityPct', 'PagesOutPerSec', 'CacheFileMB', 'CacheFreeMB', 'CacheTotalMB')
 $script:WorkerPerfSizingSignalIds = @('cpu.coreMax', 'cpu.coreBusy', 'cpu.perf', 'cpu.utility', 'mem.pagesout')
 # Formats the report reads. Format 2 has the short events.csv (Timestamp,Source,EventId,Kind,Text) and none of the files
 # events_before.csv, printdrivers.csv and printqueues.csv; the loader reads each file by its own header line.
@@ -13,7 +14,7 @@ $script:WorkerPerfReadableFormats = @(2, 3)
 
 # File name -> header line of the capture format. The only source for file names and headers.
 $script:WorkerPerfHeaders = [ordered]@{
-    'ticks.csv'           = 'T,Timestamp,ElapsedSec,CpuPct,ProcQueue,StealPct,MemAvailMB,MemCommittedMB,MemCommitLimitMB,PagesInPerSec,DiskReadBps,DiskWriteBps,DiskReadIops,DiskWriteIops,DiskQueue,NetRecvBps,NetSentBps,Burst,CollectMs,CoreMaxPct,CoresBusy,PerfPct,UtilityPct,PagesOutPerSec'
+    'ticks.csv'           = 'T,Timestamp,ElapsedSec,CpuPct,ProcQueue,StealPct,MemAvailMB,MemCommittedMB,MemCommitLimitMB,PagesInPerSec,DiskReadBps,DiskWriteBps,DiskReadIops,DiskWriteIops,DiskQueue,NetRecvBps,NetSentBps,Burst,CollectMs,CoreMaxPct,CoresBusy,PerfPct,UtilityPct,PagesOutPerSec,CacheFileMB,CacheFreeMB,CacheTotalMB'
     'volumes.csv'         = 'T,Volume,Kind,SessionId,Backing,ReadLatMs,WriteLatMs,ReadOps,WriteOps,ReadBps,WriteBps,Queue'
     'shares.csv'          = 'T,Share,ReadLatMs,WriteLatMs,ReadOps,WriteOps,ReadBps,WriteBps'
     'inputdelay.csv'      = 'T,SessionId,DelayMs'

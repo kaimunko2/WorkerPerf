@@ -576,6 +576,8 @@ function Initialize-WorkerPerfSource {
     if ($HealthOnly) { $ids = @($logIds) + @('print.drivers', 'health') }
     foreach ($id in $ids) { if (-not $leftOutIds.ContainsKey($id)) { $sources[$id] = @{ Available = $true; Detail = 'Simulation' } } }
     if ($sources.Contains('probe.connect')) { $sources['probe.connect'].Detail = 'Simulation, 3 Gegenstellen' }
+    # the write cache of MCS: every scenario has a cache drive
+    if (-not $HealthOnly) { $sources['mcs.cache'] = @{ Available = $true; Detail = 'D: (mcsdif.vhdx)' } }
 
     return @{
         Computer = 'SIM-VDA01'; OS = 'Simulated Windows Server 2022'; LogicalProcessors = $script:WorkerPerfSimCores
@@ -737,6 +739,7 @@ function Get-WorkerPerfFastSample {
         Add-WorkerPerfSimRead 'volumes'; Add-WorkerPerfSimRead 'shares'
     }
 
+    $cacheGrown = [int][Math]::Round(40.0 * [Math]::Max(0.0, $e) / 60.0)
     return [pscustomobject]@{
         Time = $script:WorkerPerfSimNow
         CpuPct = [Math]::Round($cpuPct, 2); ProcQueue = $queue; StealPct = [Math]::Round($steal, 2)
@@ -748,6 +751,8 @@ function Get-WorkerPerfFastSample {
         Volumes = $volumeRows; Shares = $shareRows; InputSessions = $inSessions.ToArray(); InputProcesses = $inProcs.ToArray()
         CoreMaxPct = [Math]::Round($coreMax, 1); CoresBusy = $coresBusy; PerfPct = $perfPct
         UtilityPct = [Math]::Round([Math]::Round($cpuPct, 2) * $perfPct / 100, 1); PagesOutPerSec = [Math]::Round($pagesOut, 1)
+        # write cache of MCS: a drive of 60 GB; the overflow file starts at 2 GB and grows by 40 MB a minute
+        CacheFileMB = 2048 + $cacheGrown; CacheFreeMB = 40960 - $cacheGrown; CacheTotalMB = 61440
     }
 }
 

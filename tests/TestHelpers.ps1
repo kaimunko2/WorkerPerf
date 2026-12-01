@@ -142,12 +142,12 @@ function New-OldCaptureCopy([string]$Run, [string]$OutDir) {
     $dir = Copy-SimRun $Run $OutDir
     $tf = Join-Path $dir 'ticks.csv'
     $lines = [IO.File]::ReadAllLines($tf)
-    $keep = $lines[0].Split(',').Count - 5
+    $keep = [array]::IndexOf($lines[0].Split(','), 'CoreMaxPct')      # ohne die Spalten der Groesse und des Schreibcaches
     [IO.File]::WriteAllLines($tf, [string[]]@($lines | ForEach-Object { ($_.Split(',') | Select-Object -First $keep) -join ',' }))
     $mf = Join-Path $dir 'meta.json'
     $meta = [IO.File]::ReadAllText($mf, [Text.Encoding]::UTF8) | ConvertFrom-Json
     $meta.PSObject.Properties.Remove('CoreBusyPct')
-    foreach ($id in 'cpu.coreMax', 'cpu.coreBusy', 'cpu.perf', 'cpu.utility', 'mem.pagesout') { $meta.Sources.PSObject.Properties.Remove($id) }
+    foreach ($id in 'cpu.coreMax', 'cpu.coreBusy', 'cpu.perf', 'cpu.utility', 'mem.pagesout', 'mcs.cache') { $meta.Sources.PSObject.Properties.Remove($id) }
     [IO.File]::WriteAllText($mf, ($meta | ConvertTo-Json -Depth 12 -Compress), (New-Object Text.UTF8Encoding $false))
     $dir
 }
