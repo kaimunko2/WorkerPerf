@@ -137,6 +137,12 @@ section[hidden] { display: none; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--gap); margin-bottom: var(--gap); }
 #xsize { margin-top: var(--gap); }
 #xsize .sizehead { margin: 0 0 8px; }
+#xcache { margin-top: var(--gap); }
+#xcache .sizehead { margin: 0 0 8px; }
+#xcache .card { margin-top: 8px; }
+/* one tile with whole sentences: as wide as two tiles, and its lines wrap */
+#cacheTiles .tile { grid-column: span 2; }
+#cacheTiles .tile.info .extra { white-space: normal; overflow: visible; text-overflow: clip; }
 .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; min-width: 0; }
 .tile .label { color: var(--text2); font-size: 12px; overflow-wrap: anywhere; }
 .tile .value { font-size: 20px; line-height: 1.25; font-weight: 600; margin: 1px 0; font-variant-numeric: tabular-nums; }
@@ -827,6 +833,8 @@ details#healthRaw[open] > summary { margin-bottom: 8px; }
       </div>
     </section>
     <section id="xsize" aria-label="Größe des Servers im Zeitraum"><h3 class="sizehead">Größe des Servers: Kerne und Leistungsanteil</h3><div class="tiles" id="sizeTiles"></div></section>
+    <section id="xcache" aria-label="Schreibcache von MCS im Zeitraum" hidden><h3 class="sizehead">Schreibcache (MCS)</h3><div class="tiles" id="cacheTiles"></div>
+      <div class="card"><div class="cardhead"><h3>Cache-Laufwerk: freier Platz und Überlaufdatei</h3></div><div id="chCache"></div></div></section>
     <div id="xtables">
       <div id="xtabs" role="tablist" aria-label="Tabellen der Expertenansicht">
         <button type="button" role="tab" id="xtab-sollist" data-tab="sollist" aria-selected="true" aria-controls="xt-sollist">Soll-Ist</button>
@@ -1784,6 +1792,19 @@ function sizingTiles(z) {
       `<div class="value">${fmt(perf.max, 1)}<small> % Max</small></div><div class="extra">P95 ${fmt(perf.p95, 1)} % · ohne Bewertung</div>` +
       `<div class="extra">${util ? `${esc(sig("cpu.utility").label || "Geleistete Arbeit")}: P95 ${fmt(util.p95, 1)} %` : "geleistete Arbeit: nicht gemessen"}</div></div>`);
 }
+// the write cache of MCS (storage optimisation): one tile from the summary of the recording; "" when it was not measured
+const CACHE_NOTE = "Server aus MCS mit Speicheroptimierung schreiben Änderungen zuerst in einen Cache im Arbeitsspeicher und, wenn der nicht reicht, in die Überlaufdatei mcsdif.vhdx auf dem Cache-Laufwerk. " +
+  "Ist dieses Laufwerk voll, werden die Sitzungen unbenutzbar. Die Überlaufdatei wird bis zum Neustart des Servers nicht kleiner.";
+function cacheTile() {
+  const c = D.cache; if (!c || !c.measured || c.freeEndGB == null) return "";
+  const pct = c.freePctEnd != null ? ` (${fmt(c.freePctEnd, 0)} %)` : "";
+  const file = c.fileEndGB != null ? `Überlaufdatei ${fmt(c.fileEndGB, 1)} GB` : "Überlaufdatei: Größe nicht lesbar";
+  return `<div class="tile info" data-info="cache" title="${esc(CACHE_NOTE)}"><div class="label">Cache-Laufwerk am Ende der Messung</div>` +
+    `<div class="value">${fmt(c.freeEndGB, 1)}<small> GB frei${pct}</small></div>` +
+    `<div class="extra">${file}${c.totalGB != null ? ` von ${fmt(c.totalGB, 1)} GB Laufwerk` : ""}</div>` +
+    (c.freeMinGB != null && c.freeMinGB < c.freeEndGB ? `<div class="extra">geringster freier Platz: ${fmt(c.freeMinGB, 1)} GB</div>` : "") +
+    (c.overflowGrew ? `<div class="extra">Überlaufdatei seit Beginn der Messung um ${fmt(c.grewGB, 1)} GB gewachsen: Der Cache im Arbeitsspeicher reichte nicht.</div>` : "") + `</div>`;
+}
 // rows: the rows of the target comparison for the range in force
 function renderTiles(rows) {
   const z = window.WP.zoom;
@@ -1791,6 +1812,9 @@ function renderTiles(rows) {
   // the tiles of the size of the server stand in a row of their own under the charts: the first screen keeps its two rows of tiles
   const size = sizingTiles(z);
   document.getElementById("sizeTiles").innerHTML = size; document.getElementById("xsize").hidden = !size;
+  // the write cache of MCS: its own section under the size of the server, only where the recording measured it
+  const cache = cacheTile();
+  document.getElementById("cacheTiles").innerHTML = cache; document.getElementById("xcache").hidden = !cache;
 }
 
 // ---------- overview: charts ----------
@@ -1841,6 +1865,11 @@ chart("chDisk", { series: [{ name: "Lesen", values: scaleS(H_.diskR, KB2MB) }, {
 chart("chIops", { series: [{ name: "Lesen", values: H_.iopsR }, { name: "Schreiben", color: "--s2", values: H_.iopsW }], decimals: 0 });
 chart("chNet", { series: [{ name: "Empfangen", values: scaleS(H_.netR, KB2MBIT) }, { name: "Gesendet", color: "--s2", values: scaleS(H_.netS, KB2MBIT) }], unit: "Mbit/s", decimals: 1 });
 chart("chSess", { axis: "snap", series: [{ name: "aktiv", color: "--s3", values: H_.active }, { name: "angemeldet", values: H_.sessions, dashed: true }], decimals: 0 });
+// the write cache of MCS: outside #charts, drawn only where it was measured (the section must be visible to be measured)
+if (D.cache && D.cache.measured && H_.cacheFree) {
+  document.getElementById("xcache").hidden = false;
+  chart("chCache", { series: [{ name: "frei", values: H_.cacheFree }, { name: "Überlaufdatei", color: "--s2", values: H_.cacheFile, dashed: true }], unit: "GB", decimals: 1 });
+}
 
 // ---------- sessions ----------
 const anyRtt = D.sessions.some((s) => s.rttAvg != null);

@@ -3129,10 +3129,21 @@ async function checkClasses(browser, dir, scheme) {                // Groesse: E
   // texts of the classes say "Host" only as "VMware-Host", and never "Worker"
   const texts = D.incidents.flatMap((i) => [i.classLine || ''].concat((i.classes || []).flatMap((c) => [c.reason, c.advice])));
   ok(texts.every((t) => !/(?<!VMware-)Host/.test(t) && !/Worker/.test(t)), 'die Texte der Einordnung sagen Server und VMware-Host');
+  // the write cache of MCS: a section of its own under the charts, one tile, one chart with two series
+  ok(D.cache && D.cache.measured && await page.locator('#xcache').isVisible(), 'Schreibcache: Abschnitt sichtbar');
+  ok(await page.locator('#cacheTiles .tile[data-info="cache"]').count() === 1, 'Schreibcache: eine Kachel');
+  const cacheText = await page.locator('#cacheTiles').innerText();
+  ok(/GB frei/.test(cacheText) && /\(\d+(,\d)? %\)/.test(cacheText) && /von 60(,0)? GB Laufwerk/.test(cacheText), 'Schreibcache: freier Platz, Anteil und Laufwerk: ' + cacheText);
+  ok(/um \d+(,\d)? GB gewachsen/.test(cacheText) && cacheText.includes('Cache im Arbeitsspeicher reichte nicht'), 'Schreibcache: Hinweis auf den Überlauf');
+  ok(await page.locator('#chCache svg').count() === 1 && await page.locator('#chCache svg path').count() >= 2, 'Schreibcache: Kurve mit zwei Reihen');
+  ok(await page.locator('#charts .card:visible').count() === 14 && await page.locator('#charts #chCache').count() === 0, 'Schreibcache: die 14 Diagramme bleiben');
+  ok(await page.evaluate(() => { const a = document.getElementById('xsize').getBoundingClientRect(), b = document.getElementById('xcache').getBoundingClientRect(); return b.top >= a.bottom - 1; }), 'Schreibcache: unter der Größe des Servers');
   await page.close();
   const old = await openExpert(browser, path.join(dir, 'report-old.html'), scheme);
   ok((await old.page.locator('#sizeTiles .tile[data-info="coremax"]').innerText()).includes('nicht gemessen'), 'aeltere Aufzeichnung: nicht gemessen');
   ok((await old.page.locator('#sizeTiles .tile[data-info="perf"]').innerText()).includes('nicht gemessen') && old.page.errors.length === 0, 'aeltere Aufzeichnung: Leistungsanteil nicht gemessen');
+  ok(await old.page.locator('#xcache').isHidden() && await old.page.evaluate(() => document.getElementById('cacheTiles').innerHTML === '' && document.getElementById('chCache').innerHTML === ''),
+    'aeltere Aufzeichnung: kein Abschnitt, keine Kachel und keine Kurve zum Schreibcache');
   await old.page.close();
 }
 
