@@ -78,6 +78,16 @@ Folgen für Stufe 2:
 - Die Texte der Anleitung, die auf die Indikatoren „Citrix MCS“ verweisen, sagen künftig, dass es sie nicht auf jedem
   Server gibt.
 
+## Teilung von Stufe 2 (01.12.2026)
+
+Stufe 2 wird in zwei Plänen umgesetzt:
+
+- **2a – messen und zeigen:** Spalten der Aufzeichnung, Abschnitt mit Kachel und Kurve, Hinweis auf den Überlauf
+  (`docs/superpowers/plans/2026-12-01-schreibcache-stufe2a.md`).
+- **2b – melden:** Vorausschau, feste Grenze, Vorfall und Situation im Katalog der Anleitung. Die Meldung braucht eine
+  eigene Regel: ein gewöhnlicher Eintrag in `thresholds.json` gäbe jedem Bericht eine Soll-Ist-Zeile „nicht gemessen“,
+  auch auf Servern ohne MCS, und kennt weder die Vorausschau noch „Prozent oder GB“. Der Plan dazu entsteht nach 2a.
+
 ## Offene Punkte
 
 - ein zweiter Server oder eine andere VDA-Version, um zu sehen, ob das Fehlen der Indikatoren die Regel ist;
