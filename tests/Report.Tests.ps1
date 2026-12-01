@@ -69,6 +69,7 @@ Describe 'Durchlauf Simulation -> Bericht' {
         $D.cache.grewGB | Should -BeGreaterThan 2; $D.cache.freePctEnd | Should -BeLessThan 66.7
         @($D.host.cacheFree).Count | Should -Be @($D.tickT).Count; @($D.host.cacheFile).Count | Should -Be @($D.tickT).Count; $D.host.cacheFree[0] | Should -Be 40
         @($D.quality.sources | Where-Object { $_.id -eq 'mcs.cache' }).Count | Should -Be 1
+        $D.cache.complete | Should -BeTrue; $D.cache.fileCurrent | Should -BeTrue; $D.cache.lastT | Should -Be $D.tickT[-1]                     # Befund I2
     }
     It 'bewertet alle zwoelf Messwerte gegen das Soll' {
         $D.sollIst.Count | Should -Be 12; @($D.sollIst | Where-Object measured).Count | Should -Be 12

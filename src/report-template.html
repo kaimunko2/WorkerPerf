@@ -738,6 +738,8 @@ details#healthRaw[open] > summary { margin-bottom: 8px; }
 @media print {
   #xtabs, .toolbar, #rangeBar .btn, #rangeBar .note, #incToggle, .inc-guided, #viewSwitch, .iv-nav, .iv-actions, .av-nav, .hc-actions, .ivh-open, .term-pop, #copyFallback { display: none; } header, .topbar { position: static; } section[hidden] { display: block; } .tablewrap { max-height: none; }
   #guided > section[hidden] { display: none; }
+  /* the write cache of MCS stays off the paper where it was not measured */
+  #xcache[hidden] { display: none; }
   /* the expert view on paper: one column, the whole incident list, every tab under its name; the range in full */
   #rangeBar { flex-wrap: wrap; height: auto; }
   #rangeInfo, #rangeSnaps { white-space: normal; overflow: visible; }
@@ -1799,11 +1801,15 @@ function cacheTile() {
   const c = D.cache; if (!c || !c.measured || c.freeEndGB == null) return "";
   const pct = c.freePctEnd != null ? ` (${fmt(c.freePctEnd, 0)} %)` : "";
   const file = c.fileEndGB != null ? `Überlaufdatei ${fmt(c.fileEndGB, 1)} GB` : "Überlaufdatei: Größe nicht lesbar";
-  return `<div class="tile info" data-info="cache" title="${esc(CACHE_NOTE)}"><div class="label">Cache-Laufwerk am Ende der Messung</div>` +
+  // the values are those of the last tick that has them: say so where the recording went on without a value
+  const when = c.complete === false && c.lastT != null ? `Cache-Laufwerk, zuletzt gemessen um ${fmtTime(c.lastT)} Uhr` : "Cache-Laufwerk am Ende der Messung";
+  return `<div class="tile info" data-info="cache" title="${esc(CACHE_NOTE)}"><div class="label">${when}</div>` +
     `<div class="value">${fmt(c.freeEndGB, 1)}<small> GB frei${pct}</small></div>` +
     `<div class="extra">${file}${c.totalGB != null ? ` von ${fmt(c.totalGB, 1)} GB Laufwerk` : ""}</div>` +
     (c.freeMinGB != null && c.freeMinGB < c.freeEndGB ? `<div class="extra">geringster freier Platz: ${fmt(c.freeMinGB, 1)} GB</div>` : "") +
-    (c.overflowGrew ? `<div class="extra">Überlaufdatei seit Beginn der Messung um ${fmt(c.grewGB, 1)} GB gewachsen: Der Cache im Arbeitsspeicher reichte nicht.</div>` : "") + `</div>`;
+    (c.complete === false ? `<div class="extra">danach nicht lesbar: Die Werte stehen für den letzten gemessenen Takt.</div>` : "") +
+    (c.complete !== false && c.fileCurrent === false ? `<div class="extra">Größe der Überlaufdatei zuletzt nicht lesbar; der freie Platz ist aktuell.</div>` : "") +
+    (c.overflowGrew ? `<div class="extra">Überlaufdatei seit Beginn der Messung um ${fmt(c.grewGB, 1)} GB gewachsen: Schreibvorgänge gingen auf das Cache-Laufwerk (der Cache im Arbeitsspeicher reichte nicht oder ist nicht eingerichtet).</div>` : "") + `</div>`;
 }
 // rows: the rows of the target comparison for the range in force
 function renderTiles(rows) {

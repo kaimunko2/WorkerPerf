@@ -548,6 +548,17 @@ Describe 'Import-WorkerPerfRun: neue Signale' {
         $s.grewGB | Should -Be $Grew; $s.overflowGrew | Should -Be $Over; $s.freePctEnd | Should -Be $Pct; $s.totalGB | Should -Be 60
         $s.fileStartGB | Should -Be 2; $s.freeMinGB | Should -Be ([Math]::Round($Free[-1] / 1024, 1)); $s.freeEndGB | Should -Be $s.freeMinGB
     }
+    It 'sagt, ob der letzte Takt gemessen ist und welcher der letzte gemessene war' {                 # Befund I2
+        $whole = Get-WorkerPerfCacheSummary ([double[]]@(2048, 2100, 2200)) ([double[]]@(40960, 40908, 40808)) ([double[]]@(61440, 61440, 61440))
+        $whole.complete | Should -BeTrue; $whole.lastIndex | Should -Be 2
+        $n = [double]::NaN
+        $cut = Get-WorkerPerfCacheSummary ([double[]]@(2048, 2100, $n, $n)) ([double[]]@(40960, 40908, $n, $n)) ([double[]]@(61440, 61440, $n, $n))
+        $cut.complete | Should -BeFalse; $cut.lastIndex | Should -Be 1; $cut.freeEndGB | Should -Be 39.9
+        # the file alone became unreadable: the free space is current, the size of the file is not
+        $file = Get-WorkerPerfCacheSummary ([double[]]@(2048, $n, $n)) ([double[]]@(40960, 40908, 40808)) ([double[]]@(61440, 61440, 61440))
+        $file.complete | Should -BeTrue; $file.fileCurrent | Should -BeFalse; $whole.fileCurrent | Should -BeTrue
+        (Get-WorkerPerfCacheSummary ([double[]]@()) ([double[]]@()) ([double[]]@())).lastIndex | Should -BeNullOrEmpty
+    }
     It 'rechnet ohne Groesse keinen Anteil und ohne Messung nichts' {
         (Get-WorkerPerfCacheSummary ([double[]]@(1)) ([double[]]@(1)) ([double[]]@(0))).freePctEnd | Should -BeNullOrEmpty
         $none = Get-WorkerPerfCacheSummary ([double[]]@([double]::NaN)) ([double[]]@([double]::NaN)) ([double[]]@([double]::NaN))

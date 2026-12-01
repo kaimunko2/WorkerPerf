@@ -3134,7 +3134,15 @@ async function checkClasses(browser, dir, scheme) {                // Groesse: E
   ok(await page.locator('#cacheTiles .tile[data-info="cache"]').count() === 1, 'Schreibcache: eine Kachel');
   const cacheText = await page.locator('#cacheTiles').innerText();
   ok(/GB frei/.test(cacheText) && /\(\d+(,\d)? %\)/.test(cacheText) && /von 60(,0)? GB Laufwerk/.test(cacheText), 'Schreibcache: freier Platz, Anteil und Laufwerk: ' + cacheText);
-  ok(/um \d+(,\d)? GB gewachsen/.test(cacheText) && cacheText.includes('Cache im Arbeitsspeicher reichte nicht'), 'Schreibcache: Hinweis auf den Überlauf');
+  ok(/um \d+(,\d)? GB gewachsen: Schreibvorgänge gingen auf das Cache-Laufwerk \(der Cache im Arbeitsspeicher reichte nicht oder ist nicht eingerichtet\)/.test(cacheText), 'Schreibcache: Hinweis auf den Überlauf ohne Behauptung über den Cache im Arbeitsspeicher: ' + cacheText);
+  ok(cacheText.includes('am Ende der Messung') && !cacheText.includes('zuletzt gemessen'), 'Schreibcache: bis zum Ende gemessen');
+  // a recording whose cache drive became unreadable: the tile says when it was last measured, not "am Ende" (Befund I2)
+  const stale = await page.evaluate(() => { const keep = Object.assign({}, D.cache); D.cache.complete = false; D.cache.lastT = D.tickT[10]; const html = cacheTile(); Object.assign(D.cache, keep);
+    const box = document.createElement('div'); box.innerHTML = html; return box.textContent; });
+  ok(/zuletzt gemessen um \d\d:\d\d/.test(stale) && stale.includes('danach nicht lesbar') && !stale.includes('am Ende der Messung'), 'Schreibcache: nicht bis zum Ende gemessen: ' + stale);
+  const staleFile = await page.evaluate(() => { const keep = Object.assign({}, D.cache); D.cache.fileCurrent = false; const html = cacheTile(); Object.assign(D.cache, keep);
+    const box = document.createElement('div'); box.innerHTML = html; return box.textContent; });
+  ok(staleFile.includes('Größe der Überlaufdatei zuletzt nicht lesbar'), 'Schreibcache: Größe der Datei nicht aktuell: ' + staleFile);
   ok(await page.locator('#chCache svg').count() === 1 && await page.locator('#chCache svg path').count() >= 2, 'Schreibcache: Kurve mit zwei Reihen');
   ok(await page.locator('#charts .card:visible').count() === 14 && await page.locator('#charts #chCache').count() === 0, 'Schreibcache: die 14 Diagramme bleiben');
   ok(await page.evaluate(() => { const a = document.getElementById('xsize').getBoundingClientRect(), b = document.getElementById('xcache').getBoundingClientRect(); return b.top >= a.bottom - 1; }), 'Schreibcache: unter der Größe des Servers');
@@ -3144,6 +3152,9 @@ async function checkClasses(browser, dir, scheme) {                // Groesse: E
   ok((await old.page.locator('#sizeTiles .tile[data-info="perf"]').innerText()).includes('nicht gemessen') && old.page.errors.length === 0, 'aeltere Aufzeichnung: Leistungsanteil nicht gemessen');
   ok(await old.page.locator('#xcache').isHidden() && await old.page.evaluate(() => document.getElementById('cacheTiles').innerHTML === '' && document.getElementById('chCache').innerHTML === ''),
     'aeltere Aufzeichnung: kein Abschnitt, keine Kachel und keine Kurve zum Schreibcache');
+  await old.page.emulateMedia({ media: 'print' });                                                    // Befund I1: auch auf Papier nicht
+  ok(await old.page.evaluate(() => getComputedStyle(document.getElementById('xcache')).display === 'none'), 'aeltere Aufzeichnung: im Druck kein Abschnitt zum Schreibcache');
+  await old.page.emulateMedia({ media: 'screen' });
   await old.page.close();
 }
 

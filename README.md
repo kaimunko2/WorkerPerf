@@ -1115,7 +1115,9 @@ Der Bericht kopiert über die Zwischenablage des Browsers, sonst über den älte
 - **Schreibcache (MCS):** Auf Servern aus MCS mit Speicheroptimierung (MCS I/O) steht unter der Größe des Servers ein
   eigener Abschnitt: eine Kachel mit dem freien Platz des Cache-Laufwerks am Ende der Messung und der Größe der
   Überlaufdatei `mcsdif.vhdx`, darunter beide als Kurve. Ist die Überlaufdatei während der Messung um mindestens 100 MB
-  gewachsen, sagt die Kachel, dass der Cache im Arbeitsspeicher nicht reichte. Der Abschnitt ist eine Anzeige ohne
+  gewachsen, sagt die Kachel, dass Schreibvorgänge auf das Cache-Laufwerk gingen (der Cache im Arbeitsspeicher reichte
+  nicht oder ist nicht eingerichtet). Wurde das Laufwerk im Lauf der Messung unlesbar, nennt die Kachel die Uhrzeit des
+  letzten gemessenen Takts statt „am Ende der Messung“. Der Abschnitt ist eine Anzeige ohne
   Bewertung; auf Servern ohne MCS I/O und bei älteren Aufzeichnungen fehlt er.
 - **Reiter** mit den Tabellen:
 

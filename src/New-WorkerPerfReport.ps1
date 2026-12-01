@@ -997,8 +997,12 @@ for ($i = 0; $i -lt $nT; $i++) {
     if ($cacheMeasured) { $cacheFileGB[$i] = $raw['CacheFileMB'][$i] / 1024.0; $cacheFreeGB[$i] = $raw['CacheFreeMB'][$i] / 1024.0 }
 }
 $cacheOut = [ordered]@{ measured = $cacheMeasured }
-if ($cacheMeasured) { $summary = Get-WorkerPerfCacheSummary $raw['CacheFileMB'] $raw['CacheFreeMB'] $raw['CacheTotalMB']; foreach ($k in $summary.Keys) { $cacheOut[$k] = $summary[$k] } }
-else { foreach ($k in (Get-WorkerPerfCacheSummary @() @() @()).Keys) { $cacheOut[$k] = $null } }
+# lastT: the time of the last tick with a value (the page says "zuletzt gemessen" when the recording went on without one)
+$summary = Get-WorkerPerfCacheSummary @() @() @()
+if ($cacheMeasured) { $summary = Get-WorkerPerfCacheSummary $raw['CacheFileMB'] $raw['CacheFreeMB'] $raw['CacheTotalMB'] }
+foreach ($k in $summary.Keys) { if ($k -ne 'lastIndex') { $cacheOut[$k] = $(if ($cacheMeasured) { $summary[$k] } else { $null }) } }
+$cacheOut['lastT'] = $null
+if ($cacheMeasured -and $null -ne $summary.lastIndex) { $cacheOut['lastT'] = [long]$tick.TimeMs[[int]$summary.lastIndex] }
 $hostOut = [ordered]@{
     cpu = (New-JsonSeries $sig['cpu.host'] 2); queue = (New-JsonSeries $sig['cpu.queue'] 2); steal = (New-JsonSeries $sig['cpu.steal'] 2)
     memUsedPct = (New-JsonSeries $sig['mem.used'] 1); memUsedGB = (New-JsonSeries $memUsedGB 2)

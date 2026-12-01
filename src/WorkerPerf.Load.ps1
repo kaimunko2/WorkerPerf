@@ -1581,10 +1581,17 @@ function Test-WorkerPerfSeriesRateable([double[]]$Value, $Ops, [double]$MinOps) 
 function Get-WorkerPerfCacheSummary([double[]]$FileMB, [double[]]$FreeMB, [double[]]$TotalMB) {
     # The write cache of MCS over a recording, in GB with one decimal: size of the cache drive, overflow file at the first
     # and the last measured tick and its growth, free space at the end and at its lowest, share of free space at the end.
-    # overflowGrew: the file grew by at least 100 MB (the cache in memory did not suffice). A value that was never
-    # measured is $null (NaN marks a tick without a value); freePctEnd is $null for a drive without a size.
+    # overflowGrew: the file grew by at least 100 MB (writes went to the cache drive: the cache in memory did not suffice
+    # or there is none). A value that was never measured is $null (NaN marks a tick without a value); freePctEnd is
+    # $null for a drive without a size. complete: the last tick has a free space value; lastIndex: the last tick that
+    # has one (the "end" values are those of that tick); fileCurrent: the last tick has a size of the file.
     $gb = { param($mb) [Math]::Round($mb / 1024.0, 1) }
-    $out = [ordered]@{ totalGB = $null; fileStartGB = $null; fileEndGB = $null; grewGB = $null; overflowGrew = $false; freeEndGB = $null; freeMinGB = $null; freePctEnd = $null }
+    $out = [ordered]@{ totalGB = $null; fileStartGB = $null; fileEndGB = $null; grewGB = $null; overflowGrew = $false; freeEndGB = $null; freeMinGB = $null; freePctEnd = $null
+        complete = $false; lastIndex = $null; fileCurrent = $false }
+    $free = @($FreeMB); $file = @($FileMB)
+    for ($k = $free.Count - 1; $k -ge 0; $k--) { if ($free[$k] -eq $free[$k]) { $out.lastIndex = $k; break } }
+    $out.complete = ($free.Count -gt 0 -and $out.lastIndex -eq ($free.Count - 1))
+    $out.fileCurrent = ($file.Count -gt 0 -and $file[$file.Count - 1] -eq $file[$file.Count - 1])
     $fileFirst = [double]::NaN; $fileLast = [double]::NaN; $freeLast = [double]::NaN; $freeMin = [double]::NaN; $totalLast = [double]::NaN
     foreach ($v in @($FileMB)) { if ($v -eq $v) { if ($fileFirst -ne $fileFirst) { $fileFirst = $v }; $fileLast = $v } }
     foreach ($v in @($FreeMB)) { if ($v -eq $v) { $freeLast = $v; if ($freeMin -ne $freeMin -or $v -lt $freeMin) { $freeMin = $v } } }

@@ -88,6 +88,13 @@ Stufe 2 wird in zwei Plänen umgesetzt:
   eigene Regel: ein gewöhnlicher Eintrag in `thresholds.json` gäbe jedem Bericht eine Soll-Ist-Zeile „nicht gemessen“,
   auch auf Servern ohne MCS, und kennt weder die Vorausschau noch „Prozent oder GB“. Der Plan dazu entsteht nach 2a.
 
+## Wortlaut des Hinweises auf den Überlauf (01.12.2026)
+
+Der Hinweis der Kachel lautet nicht „Cache im Arbeitsspeicher ist übergelaufen“, sondern nennt die Beobachtung und beide
+möglichen Gründe: „Schreibvorgänge gingen auf das Cache-Laufwerk (der Cache im Arbeitsspeicher reichte nicht oder ist
+nicht eingerichtet)“. Ein Maschinenkatalog kann MCS I/O auch nur mit dem Cache-Laufwerk nutzen; dann sagt das Wachstum
+der Datei nichts über einen Cache im Arbeitsspeicher.
+
 ## Offene Punkte
 
 - ein zweiter Server oder eine andere VDA-Version, um zu sehen, ob das Fehlen der Indikatoren die Regel ist;
