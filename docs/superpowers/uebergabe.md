@@ -13,7 +13,7 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
     Katalog `src/sizing.de.json`, fünf neue Messwerte, Einordnung je Vorfall im normalen Bericht, Größenbericht
     `src/New-WorkerPerfSizingReport.ps1` mit eigener Seite, Prüfskript, README, Demo-Seiten;
   - eine Gesamtprüfung durch einen Reviewer und eine Korrekturrunde (sieben Befunde behoben).
-- **Fertig auf dem Entwicklungsbranch (27.–30.11.2026), noch nicht auf `main` (Stand `main`: `fb9ed69`):**
+- **Fertig (27.–30.11.2026), am 01.12.2026 mit OK des Benutzers nach `main` übernommen; beide Branches stehen gleich:**
   - Baustein „Kennungen im Katalog“ (Plan `docs/superpowers/plans/2026-11-26-katalogkennungen.md`): Feld `id` an 213
     Schritten, Nachweis über Kennungen, ein Reviewer, Korrekturen. Komplette Suite auf `b8a024d`: 2149 bestanden,
     1 Fehler (zu lange Zeile im Nachweis), behoben in `ccd8977`; danach liefen nur die Tests zum Nachweis.
