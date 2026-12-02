@@ -37,7 +37,15 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
   sie gäbe jedem Bericht eine Soll-Ist-Zeile „nicht gemessen“ und kennt weder Vorausschau noch „Prozent oder GB“. Offen
   ist, wie ein Vorfall des Cache-Laufwerks durch `Join-WorkerPerfIncidents`, `Get-WorkerPerfSituation` und das Lagebild
   läuft (ein voller Cache hält bis zum Neustart an, wäre also meist „chronisch“).
-- **Zwei Wege für die Meldung in 2b (noch nicht entschieden, Stand 02.12.2026):**
+- **Entschieden am 02.12.2026: Weg 2 (Ereignis-Vorfall).** Der Benutzer hat ihn gewählt. Schon früher festgelegt:
+  Warnung, wenn das Cache-Laufwerk beim Wachstum der letzten 30 Minuten in unter 60 Minuten voll wäre (erst nach
+  10 Minuten Messung und nur bei Wachstum); kritisch unter 10 % oder unter 2 GB frei; Werte änderbar; eigene Situation
+  im Katalog der Anleitung mit Kennungen und Zeilen im Quellennachweis; ein Drehbuch-Abschnitt mit knappem Laufwerk für
+  Tests und Demo. Ablauf der nächsten Sitzung: den Ereignis-Weg am Code nachvollziehen, Kurzentwurf als Ergänzung im
+  Entwurf `docs/superpowers/specs/2026-11-26-schreibcache-design.md`, dem Benutzer vorlegen, dann Plan
+  `docs/superpowers/plans/<Datum>-schreibcache-stufe2b.md`, nach OK umsetzen (selbst, ein Reviewer, eine
+  Korrekturrunde, Suite einmal am Ende).
+- **Die zwei Wege, zum Nachlesen:**
   1. *Leistungsbefund:* ein eigener Befund (Ressource `cache`) läuft durch `Join-WorkerPerfIncidents`. Dafür müssen
      Typ und `lead` (`src/WorkerPerf.Findings.ps1`, um Zeile 364), `Get-WorkerPerfSituation`, das Lagebild, die
      Einordnung der Größe, die Details eines Vorfalls und in der Vorlage `signalSeries`/`RES_WORD` die neue Ressource
