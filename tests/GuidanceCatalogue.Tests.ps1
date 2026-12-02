@@ -1635,6 +1635,8 @@ Describe 'Katalog an der simulierten Stunde: Reihenfolge vor den Quellen aus der
             @{ Id = 10; S = 'crash'; Checks = @('Speichermangel als Ursache prüfen', 'Version der Anwendung und des fehlerhaften Moduls fe', 'Betroffene Benutzer fragen, was sie unmittelbar vor', 'Prüfen, ob derselbe Absturz an weiteren Tagen auftra', 'Der Absturz fiel in den Zeitraum eines Leistungsvorf'); Remedies = @('Speichermangel beheben') }
             @{ Id = 11; S = 'crash'; Checks = @('Mehrere Benutzer sind betroffen', 'Add-ins von OUTLOOK.EXE als Ursache prüfen', 'Feststellen, ob Office als 32-Bit- oder 64-Bit-Versi', 'Version der Anwendung und des fehlerhaften Moduls fe', 'Betroffene Benutzer fragen, was sie unmittelbar vor'); Remedies = @('Änderung zurücknehmen oder die korrigierte Version v', 'Office auf den aktuellen Stand bringen') }
             @{ Id = 12; S = 'print'; Checks = @('Prüfen, ob der Dienst „Druckwarteschlange“ wieder lä', 'Ein fehlerhaftes Modul gehört zu einem installierten', 'Treiberisolierung von HP Universal Printing PCL 6', 'Gruppenrichtlinie zur Treiberisolierung prüfen', 'Stand der Druckertreiber und Druckkomponenten mit de'); Remedies = @('Treiber HP Universal Printing PCL 6', 'Treiber HP Universal Printing PCL 6', 'Richtlinie „Override print driver execution compatib') }
+            # Kleinigkeiten Schreibcache: der Vorfall des Cache-Laufwerks (nach Runde 5 hinzugekommen), festgehalten wie die anderen
+            @{ Id = 13; S = 'cache'; Checks = @('Zuerst einschätzen, wie viel Zeit bleibt', 'Verlauf ansehen: seit wann und wie schnell der freie', 'Feststellen, welche Prozesse und Sitzungen zur Zeit', 'Feststellen, was außer der Überlaufdatei auf dem Cac', 'Größe des Cache-Laufwerks und des Cache im Arbeitssp'); Remedies = @('Server in den Wartungsmodus setzen', 'Vorgang beenden, der die große Datenmenge schreibt', 'Neustartplan der Bereitstellungsgruppe einrichten') }
             @{ Id = 14; S = 'crash'; Checks = @('Dasselbe Modul war bei mehreren Anwendungen die Abst', 'Prüfen, ob der Absturz seit Beginn der Messung wiede', 'Einordnen, wie weit der Rückblick reicht', 'Add-ins von EXCEL.EXE als Ursache prüfen', 'Feststellen, ob Office als 32-Bit- oder 64-Bit-Versi'); Remedies = @('Produkt, zu dem das gemeinsame Modul gehört, aktuali', 'Office auf den aktuellen Stand bringen') }
             @{ Id = 15; S = 'crash'; Checks = @('Dasselbe Modul war bei mehreren Anwendungen die Abst', 'Prüfen, ob der Absturz seit Beginn der Messung wiede', 'Einordnen, wie weit der Rückblick reicht', 'Add-ins von WINWORD.EXE als Ursache prüfen', 'Feststellen, ob Office als 32-Bit- oder 64-Bit-Versi'); Remedies = @('Produkt, zu dem das gemeinsame Modul gehört, aktuali', 'Office auf den aktuellen Stand bringen') }
             @{ Id = 16; S = 'crash'; Checks = @('Nur user004 ist betroffen, und das wiederholt', 'Prüfen, ob der Absturz seit Beginn der Messung wiede', 'Einordnen, wie weit der Rückblick reicht', 'Version der Anwendung und des fehlerhaften Moduls fe', 'Betroffene Benutzer fragen, was sie unmittelbar vor'); Remedies = @('Einstellungen von nexus.exe für user004 zurücksetzen') }
@@ -1643,8 +1645,8 @@ Describe 'Katalog an der simulierten Stunde: Reihenfolge vor den Quellen aus der
     }
     It 'zeigt bei jedem Vorfall der simulierten Stunde die ersten fuenf Pruefschritte und drei Vorschlaege wie vor Runde 5' {
         $all = @(@($PinData.incidents) + @($PinData.before.incidents))
-        # Aussage geaendert (Schreibcache 2b): der Vorfall 13 des Cache-Laufwerks kam nach Runde 5 hinzu und ist nicht festgehalten; die Vorfaelle des Rueckblicks tragen 14 bis 17
-        $all.Count | Should -Be ($Pinned.Count + 1)
+        # Aussage geaendert (Schreibcache 2b): mit dem Vorfall 13 des Cache-Laufwerks; die Vorfaelle des Rueckblicks tragen 14 bis 17
+        $all.Count | Should -Be $Pinned.Count
         foreach ($pin in $Pinned) {
             $inc = @($all | Where-Object { [int]$_.id -eq $pin.Id }); $inc.Count | Should -Be 1 -Because "Vorfall $($pin.Id)"
             $g = $inc[0].guide
@@ -1849,7 +1851,8 @@ Describe 'Nachweis der Druckempfehlungen' {
             if ($row.Vendor -eq 'WorkerPerf') { continue }
             $row.Line | Should -Match 'https://' -Because $row.Title
             # the vendor pages added by the final fix wave were read on 14.11.2026
-            $row.Line | Should -Match '2026-11-1[34]' -Because $row.Title
+            # Aussage geaendert (Kleinigkeiten Schreibcache): „Manage machine catalogs“ wurde am 2.12.2026 gelesen
+            $row.Line | Should -Match '2026-11-1[34]|2026-12-02' -Because $row.Title
         }
     }
     It 'fuehrt die eigenen Hinweise der Auswertung in einem Abschnitt und sagt, was auf dem Zielsystem zu bestaetigen ist' {      # ruling P3-R35, item B5
@@ -2067,7 +2070,7 @@ Describe 'Nachweis der Druckempfehlungen' {
         # (four exclusions, three SMB, two Outlook, two signatures, two machine catalogues, active write back, Teams under
         # hang), one less (the Outlook remedy taken into its check), three carry VMware's
         # Aussage geaendert (Groesse Task 6): je drei Schritte der Einordnung mehr (Leistung je Kern: Microsoft; VMware-Host: VMware)
-        @(Get-Elements $Real | Where-Object { $_.Source -like 'Citrix: *' -or $_.Source -like 'Microsoft: *' }).Count | Should -Be 109  # Aussage geaendert (Schreibcache 2b)
+        @(Get-Elements $Real | Where-Object { $_.Source -like 'Citrix: *' -or $_.Source -like 'Microsoft: *' }).Count | Should -Be 110  # Aussage geaendert (Schreibcache 2b; Kleinigkeiten Schreibcache)
         @(Get-Elements $Real | Where-Object { $_.Source -like 'VMware: *' }).Count | Should -Be 6
     }
     It 'haelt fest, was die Korrekturrunde nicht mehr als Schritt fuehrt, und was auf dem Zielsystem zu bestaetigen ist' {      # round 5, fix round 1, items 1, 2, 5, 7, 9, 11, 13

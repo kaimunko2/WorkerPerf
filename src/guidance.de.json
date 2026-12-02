@@ -3391,9 +3391,15 @@
         },
         {
           "id": "cache.neuer-katalog-groesseres-laufwerk",
-          "text": "Maschinenkatalog mit einem größeren Cache-Laufwerk neu anlegen; laut Citrix lassen sich die Cache-Werte eines Maschinenkatalogs nach dem Anlegen nicht mehr ändern",
+          "text": "Maschinenkatalog mit einem größeren Cache-Laufwerk neu anlegen; in Umgebungen vor Ort, etwa mit VMware, lassen sich die Cache-Werte eines Maschinenkatalogs laut Citrix nach dem Anlegen nicht mehr ändern",
           "precondition": "die Meldung wiederkehrt und Auslagerungsdatei und übliche Schreibmenge zusammen nicht auf das Cache-Laufwerk passen",
           "source": "Citrix: Create machine catalogs"
+        },
+        {
+          "id": "cache.cache-werte-set-provscheme",
+          "text": "Größe des Cache-Laufwerks am vorhandenen Maschinenkatalog mit Set-ProvScheme erhöhen; laut Citrix gilt die Änderung nur für Maschinen, die danach zum Katalog hinzukommen, vorhandene Server sind also neu anzulegen",
+          "precondition": "die Meldung wiederkehrt, der Maschinenkatalog in Microsoft Azure oder Google Cloud liegt und der VDA die Version 2308 oder neuer hat",
+          "source": "Citrix: Manage machine catalogs"
         }
       ],
       "contacts": [
