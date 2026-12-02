@@ -70,7 +70,7 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
   catalogs“; die Seite zum Verwalten von Katalogen wurde nicht gelesen).
 - **Nächster Schritt:** der erste echte Lauf auf einem Server mit MCS I/O.
 - **Stand `main`:** `2dc7090` (Stufe 2a und 2b mit der Vorausschau des letzten Takts, am 02.12.2026 mit OK des
-  Benutzers übernommen). Dieser Vermerk selbst liegt nur auf dem Entwicklungsbranch.
+  Benutzers übernommen); die Übergabe selbst folgte danach mit OK.
 - Browser-Prüfungen dieser Umgebung: `checkAddress` scheitert um 1 px und bricht einen ganzen Lauf ab; deshalb
   `--only PER_SCHEME` je Schema und die einmaligen Prüfungen ohne `checkAddress` aufrufen.
 - **Gesammelte Kleinigkeiten dieser Bausteine:** der Katalogtest übersieht einen falsch geschriebenen Verweis in den
