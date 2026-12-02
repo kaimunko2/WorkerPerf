@@ -47,7 +47,7 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
   - Simulation: Szene `cache` im Drehbuch „Stunde“ (ab Minute 40 wächst die Überlaufdatei um 1,8 GB je Minute); die
     Stunde hat damit 13 Vorfälle der Messung, die Vorfälle des Rückblicks tragen die Nummern 14 bis 17.
   - Abweichungen vom Kurzentwurf stehen im Entwurf, Abschnitt „Umgesetzt am 02.12.2026“.
-  - Ein Reviewer: kein wichtiger Befund, keine Korrekturrunde. Komplette Suite auf `c70a932`: Ergebnis wird nachgetragen (der Lauf war beim Schreiben noch nicht beendet).
+  - Ein Reviewer: kein wichtiger Befund, keine Korrekturrunde. Komplette Suite auf `c70a932`: 2191 bestanden, 0 Fehler, 1 übersprungen.
     Browser-Prüfungen: je Schema hell und dunkel und die einmaligen ohne `checkAddress` bestanden.
 - **Dem Benutzer vorzulegen (aus dem Review, nicht umgesetzt):**
   1. Die Zahlen der Vorausschau (Abnahme, „voll um“) stammen vom ersten Takt der Warnung, also vom langsamsten Moment
