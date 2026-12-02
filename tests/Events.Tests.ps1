@@ -1598,6 +1598,15 @@ Describe 'Vorfall des Cache-Laufwerks (Schreibcache 2b)' {
         [IO.File]::WriteAllText($f, '{"thresholds":[],"cache":{"critFreePct":0}}'); { Read-WorkerPerfCacheSettings $f } | Should -Throw "Schwellwert 'cache': Feld 'critFreePct'*"
         [IO.File]::WriteAllText($f, '{"thresholds":[],"cache":{"groupMinutes":"abc"}}'); { Read-WorkerPerfCacheSettings $f } | Should -Throw "*'groupMinutes'*"
         [IO.File]::WriteAllText($f, '{"thresholds":[],"cache":[1]}'); { Read-WorkerPerfCacheSettings $f } | Should -Throw "Schwellwert 'cache'*Objekt*"
+        # Kleinigkeiten Schreibcache: eine Mindestzeit ueber dem Fenster wuerde die Warnung still abschalten
+        [IO.File]::WriteAllText($f, '{"thresholds":[],"cache":{"forecastMinMinutes":45}}'); { Read-WorkerPerfCacheSettings $f } | Should -Throw "Schwellwert 'cache': Feld 'forecastMinMinutes' (45)*'forecastWindowMinutes' (30)*"
+        [IO.File]::WriteAllText($f, '{"thresholds":[],"cache":{"forecastMinMinutes":30}}'); (Read-WorkerPerfCacheSettings $f).MinMinutes | Should -Be 30
+    }
+    It 'nennt die Grenze im Satz wie eingestellt' {   # Kleinigkeiten Schreibcache
+        Format-WorkerPerfCacheLimit 10 | Should -BeExactly '10'; Format-WorkerPerfCacheLimit 12.5 | Should -BeExactly '12,5'; Format-WorkerPerfCacheLimit 2 | Should -BeExactly '2'; Format-WorkerPerfCacheLimit 0.5 | Should -BeExactly '0,5'
+        $set = @{} + $CSet; $set.CritFreePct = 12.5
+        $i = (Get-CacheInc (New-CacheTicks @(@(0, 7000), @(5, 7000))) $set)[0]
+        Get-Text $i 60 | Should -BeExactly '23:13:20–23:18:20: Das Cache-Laufwerk ist fast voll. Frei am Ende des Vorfalls 6,8 von 60,0 GB (11,4 %). Ab 23:13 unter der Grenze von 12,5 %.'
     }
     It 'meldet nichts ohne Messwert, ohne Abnahme und bei langsamer Abnahme' {
         (Get-CacheInc (New-CacheTicks @(@(0, [double]::NaN), @(60, [double]::NaN)))).Count | Should -Be 0
@@ -1660,20 +1669,20 @@ Describe 'Vorfall des Cache-Laufwerks (Schreibcache 2b)' {
     }
     It 'sagt den Vorfall in einem Satz ohne Sitzungen, Module und Muster' {
         $both = (Get-CacheInc (New-CacheTicks @(@(0, 20480), @(40, 2480))))[0]
-        Get-Text $both 60 | Should -BeExactly ('23:23:20–23:53:20: Das Cache-Laufwerk ist fast voll. Frei zuletzt 2,4 von 60,0 GB (4,0 %). In den 30 Minuten vor 23:53 nahm der freie Platz ' +
-            'um 13,2 GB ab; bei diesem Tempo wäre das Laufwerk um 23:58 voll gewesen. Seit 23:45 unter der Grenze von 10 %.')
+        Get-Text $both 60 | Should -BeExactly ('23:23:20–23:53:20: Das Cache-Laufwerk ist fast voll. Frei am Ende des Vorfalls 2,4 von 60,0 GB (4,0 %). In den 30 Minuten vor 23:53 nahm der freie Platz ' +
+            'um 13,2 GB ab; bei diesem Tempo wäre das Laufwerk um 23:58 voll gewesen. Ab 23:45 unter der Grenze von 10 %.')
         $warn = (Get-CacheInc (New-CacheTicks @(@(0, 20480), @(20, 11480))))[0]
-        Get-Text $warn 60 | Should -BeExactly ('23:23:20–23:33:20: Das Cache-Laufwerk läuft voll. Frei zuletzt 11,2 von 60,0 GB (18,7 %). In den 20 Minuten vor 23:33 nahm der freie Platz ' +
+        Get-Text $warn 60 | Should -BeExactly ('23:23:20–23:33:20: Das Cache-Laufwerk läuft voll. Frei am Ende des Vorfalls 11,2 von 60,0 GB (18,7 %). In den 20 Minuten vor 23:33 nahm der freie Platz ' +
             'um 8,8 GB ab; bei diesem Tempo wäre das Laufwerk um 23:58 voll gewesen.')
         $pct = (Get-CacheInc (New-CacheTicks @(@(0, 5120), @(5, 5120))))[0]
-        Get-Text $pct 60 | Should -BeExactly '23:13:20–23:18:20: Das Cache-Laufwerk ist fast voll. Frei zuletzt 5,0 von 60,0 GB (8,3 %). Seit 23:13 unter der Grenze von 10 %.'
+        Get-Text $pct 60 | Should -BeExactly '23:13:20–23:18:20: Das Cache-Laufwerk ist fast voll. Frei am Ende des Vorfalls 5,0 von 60,0 GB (8,3 %). Ab 23:13 unter der Grenze von 10 %.'
         $gb = (Get-CacheInc (New-CacheTicks @(@(0, 1945), @(5, 1945)) 15360))[0]
-        Get-Text $gb 60 | Should -BeExactly '23:13:20–23:18:20: Das Cache-Laufwerk ist fast voll. Frei zuletzt 1,9 von 15,0 GB (12,7 %). Seit 23:13 unter der Grenze von 2 GB.'
+        Get-Text $gb 60 | Should -BeExactly '23:13:20–23:18:20: Das Cache-Laufwerk ist fast voll. Frei am Ende des Vorfalls 1,9 von 15,0 GB (12,7 %). Ab 23:13 unter der Grenze von 2 GB.'
         $zero = (Get-CacheInc (New-CacheTicks @(@(0, 0), @(5, 0)) 0))[0]
-        Get-Text $zero 60 | Should -BeExactly '23:13:20–23:18:20: Das Cache-Laufwerk ist fast voll. Frei zuletzt 0,0 GB. Seit 23:13 unter der Grenze von 2 GB.'
+        Get-Text $zero 60 | Should -BeExactly '23:13:20–23:18:20: Das Cache-Laufwerk ist fast voll. Frei am Ende des Vorfalls 0,0 GB. Ab 23:13 unter der Grenze von 2 GB.'
         # der Teil nach dem Zeitraum, wie ihn der Kopiertext druckt
         Get-WorkerPerfEventIncidentDetailText -Incident $pct -Model $null -Texts $Texts -Config $Cfg -OffsetMinutes 60 |
-            Should -BeExactly 'Das Cache-Laufwerk ist fast voll. Frei zuletzt 5,0 von 60,0 GB (8,3 %). Seit 23:13 unter der Grenze von 10 %.'
+            Should -BeExactly 'Das Cache-Laufwerk ist fast voll. Frei am Ende des Vorfalls 5,0 von 60,0 GB (8,3 %). Ab 23:13 unter der Grenze von 10 %.'
     }
     It 'gibt die Zahlen des Vorfalls in die Berichtsdaten' {
         $both = (Get-CacheInc (New-CacheTicks @(@(0, 20480), @(40, 2480))))[0]

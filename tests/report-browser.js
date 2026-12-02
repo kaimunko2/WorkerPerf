@@ -1681,7 +1681,7 @@ async function checkCacheIncident(browser, dir, scheme) {          // Schreibcac
   const view = await openIncident(page, inc[0].id), all = await view.innerText(), ev = await view.locator('.iv-evbody').innerText();
   ok(all.includes('Warnung aus Messwerten · Cache-Laufwerk fast voll') && !all.includes('Vorfall aus Ereignissen'), 'technischer Name der Stufe');
   ok(all.includes('Betrifft alle Sitzungen des Servers, sobald das Laufwerk voll ist.'), 'Sicht des Benutzers');
-  ok(ev.includes(inc[0].text) && ev.includes(`Frei zuletzt ${de(c.freeEndGB, 1)} GB von ${de(c.totalGB, 1)} GB (${de(c.freePctEnd, 1)} %)`) && ev.includes(`Abnahme ${de(c.dropGB, 1)} GB in ${c.dropMin} min vor `) && c.forecastAt === inc[0].end, 'Satz und Zahlen des Vorfalls');
+  ok(ev.includes(inc[0].text) && ev.includes(`Frei am Ende des Vorfalls ${de(c.freeEndGB, 1)} GB von ${de(c.totalGB, 1)} GB (${de(c.freePctEnd, 1)} %)`) && ev.includes(`Abnahme ${de(c.dropGB, 1)} GB in ${c.dropMin} min vor `) && c.forecastAt === inc[0].end, 'Satz und Zahlen des Vorfalls');
   ok(ev.includes('Warnung ab ') && ev.includes('Kritisch ab ') && ev.includes(`(unter ${c.limits.critPct} % frei)`) && ev.includes('Bei diesem Tempo voll um '), 'beide Stufen mit Zeit und Grund');
   ok(await view.locator('.cachemarks li').count() === 2 && ev.includes('Warnung: Das Cache-Laufwerk läuft voll') && ev.includes('Kritisch: Das Cache-Laufwerk ist fast voll'), 'Stufen der Meldung');
   ok(ev.includes(`der letzten ${c.limits.windowMin} Minuten in unter ${c.limits.fullMin} Minuten`) && ev.includes('im Block „cache“') && ev.includes('Schreibcache (MCS)'), 'Grenzen und Verweis');

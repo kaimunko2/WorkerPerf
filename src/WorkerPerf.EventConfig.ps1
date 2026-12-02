@@ -529,5 +529,7 @@ function Read-WorkerPerfCacheSettings([string]$Path) {
         if ($v -le 0) { throw "Schwellwert 'cache': Feld '$($f.Field)' muss groesser als 0 sein ('$raw')." }
         $out[$f.Name] = [double]$v
     }
+    # a minimum longer than the window could never be reached: the warning would be switched off without a word
+    if ($out.MinMinutes -gt $out.WindowMinutes) { throw "Schwellwert 'cache': Feld 'forecastMinMinutes' ($($out.MinMinutes)) darf nicht groesser sein als 'forecastWindowMinutes' ($($out.WindowMinutes))." }
     return $out
 }

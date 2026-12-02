@@ -1106,6 +1106,13 @@ function Format-WorkerPerfCacheNumber([double]$Value) {
     return ([Math]::Round($Value, 1, [MidpointRounding]::AwayFromZero)).ToString('0.0', [System.Globalization.CultureInfo]::InvariantCulture).Replace('.', ',')
 }
 
+function Format-WorkerPerfCacheLimit([double]$Value) {
+    # A limit of the rule as the settings give it: one decimal where it has one (12,5), none for a whole number (10).
+    $r = [Math]::Round($Value, 1, [MidpointRounding]::AwayFromZero)
+    if ($r -eq [Math]::Floor($r)) { return $r.ToString('0', [System.Globalization.CultureInfo]::InvariantCulture) }
+    return $r.ToString('0.0', [System.Globalization.CultureInfo]::InvariantCulture).Replace('.', ',')
+}
+
 function Format-WorkerPerfCacheGB([double]$MB) { return (Format-WorkerPerfCacheNumber ($MB / 1024.0)) }
 
 function Get-WorkerPerfEventIncidentTextParts {
@@ -1139,7 +1146,7 @@ function Get-WorkerPerfEventIncidentTextParts {
             [void]$sbc.Append(($Texts['cache.forecast'] -f $minutes, (& $hm $c.ForecastMs), (Format-WorkerPerfCacheGB ([double]$c.DropMB)), (& $hm $c.FullMs)))
         }
         if ($null -ne $c.CritMs) {
-            if ([string]$c.CritReason -eq 'pct') { $limit = Format-WorkerPerfTextNumber ([double]$c.Limits.CritFreePct) } else { $limit = Format-WorkerPerfTextNumber ([double]$c.Limits.CritFreeGB) }
+            if ([string]$c.CritReason -eq 'pct') { $limit = Format-WorkerPerfCacheLimit ([double]$c.Limits.CritFreePct) } else { $limit = Format-WorkerPerfCacheLimit ([double]$c.Limits.CritFreeGB) }
             [void]$sbc.Append(($Texts['cache.crit.' + [string]$c.CritReason] -f (& $hm $c.CritMs), $limit))
         }
         return @{ Head = ($split[0] -f $clock); Detail = $sbc.ToString() }

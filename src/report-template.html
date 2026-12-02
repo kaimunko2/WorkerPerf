@@ -1805,7 +1805,7 @@ function cacheTile() {
   const when = c.complete === false && c.lastT != null ? `Cache-Laufwerk, zuletzt gemessen um ${fmtTime(c.lastT)} Uhr` : "Cache-Laufwerk am Ende der Messung";
   return `<div class="tile info" data-info="cache" title="${esc(CACHE_NOTE)}"><div class="label">${when}</div>` +
     `<div class="value">${fmt(c.freeEndGB, 1)}<small> GB frei${pct}</small></div>` +
-    `<div class="extra">${file}${c.totalGB != null ? ` von ${fmt(c.totalGB, 1)} GB Laufwerk` : ""}</div>` +
+    `<div class="extra">${file}${c.totalGB > 0 ? ` von ${fmt(c.totalGB, 1)} GB Laufwerk` : ""}</div>` +
     (c.freeMinGB != null && c.freeMinGB < c.freeEndGB ? `<div class="extra">geringster freier Platz: ${fmt(c.freeMinGB, 1)} GB</div>` : "") +
     (c.complete === false ? `<div class="extra">danach nicht lesbar: Die Werte stehen für den letzten gemessenen Takt.</div>` : "") +
     (c.complete !== false && c.fileCurrent === false ? `<div class="extra">Größe der Überlaufdatei zuletzt nicht lesbar; der freie Platz ist aktuell.</div>` : "") +
@@ -2607,7 +2607,7 @@ function renderCacheDetail(inc, host) {
   const c = inc.event.cache || {}, L = c.limits || {}, off = inc.events.length ? inc.events[0].offsetMin : null, at = (ms) => evTime(ms, off, false);
   const num = (v) => fmt(v, Number.isInteger(v) ? 0 : 1);
   const kv = [`<span>Zeitraum <b>${esc(incRange(inc))}</b></span>`];
-  if (c.freeEndGB != null) kv.push(`<span>Frei zuletzt <b>${fmt(c.freeEndGB, 1)} GB</b>${c.totalGB ? ` von ${fmt(c.totalGB, 1)} GB (${fmt(c.freePctEnd, 1)} %)` : ""}</span>`);
+  if (c.freeEndGB != null) kv.push(`<span>Frei am Ende des Vorfalls <b>${fmt(c.freeEndGB, 1)} GB</b>${c.totalGB ? ` von ${fmt(c.totalGB, 1)} GB (${fmt(c.freePctEnd, 1)} %)` : ""}</span>`);
   if (c.freeMinGB != null) kv.push(`<span>Geringster freier Platz <b>${fmt(c.freeMinGB, 1)} GB</b></span>`);
   if (c.warnAt != null) kv.push(`<span>Warnung ab <b>${at(c.warnAt)}</b></span>`);
   if (c.dropGB != null) kv.push(`<span>Abnahme <b>${fmt(c.dropGB, 1)} GB in ${fmt(c.dropMin, 0)} min</b>${c.forecastAt != null ? ` vor ${at(c.forecastAt)}` : ""}</span>`);
@@ -2618,7 +2618,7 @@ function renderCacheDetail(inc, host) {
   host.innerHTML = `<p class="techtext">${esc(inc.text)}</p><div class="kv cachekv">${kv.join("")}</div>
     <h4>Stufen der Meldung</h4><ul class="plain cachemarks">${marks}</ul>
     <div class="note cachelimits">Warnung, wenn das Cache-Laufwerk beim Wachstum der letzten ${num(L.windowMin)} Minuten in unter ${num(L.fullMin)} Minuten voll wäre, frühestens nach ${num(L.minMin)} Minuten Messung. Kritisch unter ${num(L.critPct)} % oder unter ${num(L.critGB)} GB frei. Die Zahlen stehen in der Schwellendatei im Block „cache“.</div>
-    <div class="note">Den Verlauf des freien Platzes zeigt die Expertenansicht im Bereich „Schreibcache (MCS)“.</div>${notMeasuredBlock()}`;
+    <div class="note">Den Verlauf des freien Platzes zeigt die Expertenansicht im Abschnitt „Schreibcache (MCS)“.</div>${notMeasuredBlock()}`;
 }
 // evidence of an incident from events: its sentence, count, span, users, module; then the patterns, the events and the
 // overlapping incidents

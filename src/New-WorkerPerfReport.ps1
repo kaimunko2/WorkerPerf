@@ -860,9 +860,10 @@ Add-WorkerPerfEventPatterns -Incidents $eventIncidents -AllEvents $events -Model
     -Roles $roles -Drivers $printDrivers -PerfIncidents $incidents -Skip ([string[]]@($model.Skip))
 # The cache drive of MCS runs short (block "cache" of the threshold file): incidents from the measured values, numbered
 # after the incidents from events. Without the measurement (no MCS I/O, an older capture) there is none.
+# The block is read for every report: a wrong value stops the report on every server, not only on one with MCS I/O.
 $cacheIncidents = @()
+$cacheSettings = Read-WorkerPerfCacheSettings $ThresholdFile
 if ([bool]$model.Measured['mcs.cache']) {
-    $cacheSettings = Read-WorkerPerfCacheSettings $ThresholdFile
     $cacheIncidents = @(New-WorkerPerfCacheIncidents -TimeMs ([long[]]$tick.TimeMs) -FreeMB ([double[]]$tick.Raw['CacheFreeMB']) -TotalMB ([double[]]$tick.Raw['CacheTotalMB']) `
             -Settings $cacheSettings -FirstId ($incidents.Count + $eventIncidents.Count + 1) -OffsetMinutes $eventOffset)
 }

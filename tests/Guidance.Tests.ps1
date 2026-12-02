@@ -1887,7 +1887,7 @@ Describe 'Cache-Laufwerk des Schreibcaches (Schreibcache 2b)' {
     It 'nennt als Betroffene alle Sitzungen und im Kopiertext keine Zahl' {
         $n = Get-WorkerPerfConcerned (New-CacheInc) (New-Ctx).Data $Texts
         @($n.sessions).Count | Should -Be 0; @($n.users).Count | Should -Be 0; $n.notChecked | Should -BeFalse
-        $n.note | Should -BeExactly 'Betrifft alle Sitzungen des Servers, sobald das Laufwerk voll ist.'
+        $n.note | Should -BeExactly 'Der Vorfall betrifft den Server als Ganzes und nennt keine einzelnen Sitzungen.'  # Aussage geaendert (Kleinigkeiten Schreibcache)
         $inc = New-CacheInc; $f = Get-WorkerPerfGuidanceFacts -Incident $inc -Context (New-Ctx) -Catalogue $Cat
         Get-WorkerPerfCopyAffected $inc (New-Ctx).Data $f $Cat $Texts | Should -BeNullOrEmpty
     }

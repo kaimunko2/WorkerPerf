@@ -3330,7 +3330,7 @@
     "cache": {
       "title": "Das Cache-Laufwerk des Schreibcache (MCS) läuft voll",
       "short": "Cache",
-      "meaning": "Der Server ist nicht persistent und nutzt MCS I/O: Schreibvorgänge gehen in den Cache im Arbeitsspeicher und von dort in die Überlaufdatei mcsdif.vhdx auf dem Cache-Laufwerk. Die Aufzeichnung hat den freien Platz dieses Laufwerks gemessen: Er nahm so schnell ab, dass das Laufwerk innerhalb der eingestellten Frist voll gewesen wäre, oder er lag unter der festen Grenze. Die Meldung stammt aus den Messwerten, nicht aus dem Ereignisprotokoll; ihre Grenzen stehen in der Schwellendatei im Block „cache“.",
+      "meaning": "Der Server ist nicht persistent und nutzt MCS I/O: Schreibvorgänge gehen je nach Einrichtung zuerst in einen Cache im Arbeitsspeicher, sonst direkt in die Überlaufdatei mcsdif.vhdx auf dem Cache-Laufwerk. Die Aufzeichnung hat den freien Platz dieses Laufwerks gemessen: Er nahm so schnell ab, dass das Laufwerk innerhalb der eingestellten Frist voll gewesen wäre, oder er lag unter der festen Grenze. Die Meldung stammt aus den Messwerten, nicht aus dem Ereignisprotokoll; ihre Grenzen stehen in der Schwellendatei im Block „cache“.",
       "impact": "Ist das Cache-Laufwerk voll, kann der Server nichts mehr in den Schreibcache (MCS) schreiben; laut Citrix wird die Sitzung eines Benutzers dann unbenutzbar, und das trifft jede Sitzung des Servers.",
       "checks": [
         {
@@ -3338,7 +3338,7 @@
             "cache.critical"
           ],
           "text": "Zuerst einschätzen, wie viel Zeit bleibt: freien Platz und Tempo der Abnahme ablesen und mit der Zeit bis zum nächsten geplanten Neustart vergleichen",
-          "where": "Vorfallsansicht: Zahlen des Vorfalls; Expertenansicht: Abschnitt „Schreibcache (MCS)“",
+          "where": "Vorfallsansicht, Abschnitt „Belege“; Expertenansicht: Abschnitt „Schreibcache (MCS)“",
           "sign": "freier Platz, der bei gleichem Tempo vor dem nächsten geplanten Neustart aufgebraucht ist"
         },
         {

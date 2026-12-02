@@ -445,7 +445,7 @@ Describe 'Ereignisdaten im Einzelnen' {
         @($c.events).Count | Should -Be 2; @($c.events.kind) | Should -Be @('cache-warn', 'cache-crit'); $c.event.count | Should -Be 2
         @($c.event.sessions).Count | Should -Be 0; @($c.event.users).Count | Should -Be 0; @($c.event.patterns).Count | Should -Be 0; @($c.event.overlap).Count | Should -Be 0
         $c.focus | Should -BeFalse; $c.event.inSession | Should -BeFalse; $c.event.noUserSession | Should -BeFalse
-        $c.text | Should -Match '^\d\d:\d\d:\d\d–\d\d:\d\d:\d\d: Das Cache-Laufwerk ist fast voll\. Frei zuletzt 3,3 von 60,0 GB \(5,5 %\)\. In den 30 Minuten vor \d\d:\d\d nahm der freie Platz um 35,5 GB ab; bei diesem Tempo wäre das Laufwerk um \d\d:\d\d voll gewesen\. Seit \d\d:\d\d unter der Grenze von 10 %\.$'
+        $c.text | Should -Match '^\d\d:\d\d:\d\d–\d\d:\d\d:\d\d: Das Cache-Laufwerk ist fast voll\. Frei am Ende des Vorfalls 3,3 von 60,0 GB \(5,5 %\)\. In den 30 Minuten vor \d\d:\d\d nahm der freie Platz um 35,5 GB ab; bei diesem Tempo wäre das Laufwerk um \d\d:\d\d voll gewesen\. Ab \d\d:\d\d unter der Grenze von 10 %\.$'
         $c.causeText | Should -Match '^Das Cache-Laufwerk ist fast voll\.'
         # kein Leistungsvorfall verweist auf ihn, die Vorfaelle aus Ereignissen haben das Feld leer
         foreach ($i in @($D.incidents | Where-Object type -ne 'ereignis')) { @($i.eventIncidents) | Should -Not -Contain 13 }
@@ -460,8 +460,13 @@ Describe 'Ereignisdaten im Einzelnen' {
         $own.Count | Should -Be 1; $own[0].severity | Should -Be 1; $own[0].event.cache.stage | Should -Be 'warn'; $own[0].event.cache.limits.critPct | Should -Be 4
         $own[0].text | Should -Match 'Das Cache-Laufwerk läuft voll\.'
         # eine Aufzeichnung ohne die Spalten des Schreibcaches: kein solcher Vorfall
-        $old = Get-ReportData (New-ReportOf (New-OldCaptureCopy $R.Run (Join-Path $TestDrive 'old-nocache')))
+        $oldRun = New-OldCaptureCopy $R.Run (Join-Path $TestDrive 'old-nocache'); $old = Get-ReportData (New-ReportOf $oldRun)
         @($old.incidents | Where-Object { $_.event -and $_.event.kind -eq 'cache' }).Count | Should -Be 0; @($old.incidents).Count | Should -Be 12
+        # Kleinigkeiten Schreibcache: der Block "cache" wird auch dort geprueft, wo der Schreibcache nicht gemessen wurde
+        $badCache = Join-Path $TestDrive 'bad-cache.json'
+        $j = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../src/thresholds.json')) | ConvertFrom-Json; $j.cache.critFreePct = 0
+        [IO.File]::WriteAllText($badCache, ($j | ConvertTo-Json -Depth 20))
+        { & (Join-Path $PSScriptRoot '../src/New-WorkerPerfReport.ps1') -Path $oldRun -OutFile (Join-Path $TestDrive 'bc.html') -ThresholdFile $badCache 6>$null } | Should -Throw "*Schwellwert 'cache': Feld 'critFreePct'*"
     }
     It 'gibt die Aussagen der Muster einzeln und die Einzelheiten mit kleinen Schluesseln aus' {
         $p = ($D.incidents | Where-Object { $_.event -and $_.event.kind -eq 'print' }).event.patterns[0]
