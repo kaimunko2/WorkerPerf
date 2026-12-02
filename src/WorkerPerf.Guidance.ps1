@@ -10,20 +10,20 @@
 # needs WorkerPerf.Mask.ps1 (Hide-WorkerPerfReportText). Words come from the texts (texts.de.json) and the catalogue.
 
 $script:WorkerPerfSituations = @('cpu', 'memory', 'disk', 'share', 'profile', 'delay.many', 'delay.single', 'chronic.network', 'chronic.resource',
-    'crash', 'hang', 'service', 'print', 'profileerror', 'system', 'fallback')
+    'crash', 'hang', 'service', 'print', 'profileerror', 'system', 'cache', 'fallback')
 # spec 5.5 names the first 14; module, driver and count are needed by the event situations, the rest by the Lagebild,
 # the hints and the head of the copy text; skipped carries the labels of skipped categories, parts the joined parts of
 # the red and the yellow sentence of the Lagebild
 $script:WorkerPerfGuidancePlaceholders = @('user', 'app', 'share', 'baseline', 'value', 'target', 'from', 'to', 'duration', 'affected', 'resource',
     'endpoint', 'endpointValue', 'security', 'module', 'driver', 'count', 'server', 'date', 'signals', 'message', 'bottlenecks', 'delays',
-    'events', 'chronic', 'minutes', 'incidents', 'skipped', 'parts')
+    'events', 'chronic', 'minutes', 'incidents', 'skipped', 'parts', 'cache')
 # conditions without a variable part (spec 5.4 and the additions of the measurement categories); lead.<resource> names the
 # lead resource of a bottleneck, so that the one entry for a chronic state can speak about the resource it is
 $script:WorkerPerfGuidanceConditions = @('cause.app', 'cause.security', 'cause.none', 'cause.nodata', 'cause.notmeasured', 'scan',
     'companion.security', 'endpoint.slow', 'event.applocker', 'event.defender', 'affected.many', 'affected.one', 'affected.unknown', 'chronic',
     'lead.cpu', 'lead.memory', 'lead.disk', 'lead.share', 'lead.profile',
     'pattern.none', 'pattern.unchecked', 'driver.v3', 'driver.v4', 'driver.shared', 'driver.isolated', 'spooler.crash', 'queue.stuck', 'before',
-    'incident.unverified', 'class.host', 'class.singlecore')
+    'incident.unverified', 'class.host', 'class.singlecore', 'cache.critical')
 # conditions of the class of an incident (size of the server) whose class has a direction of its own: their steps stand
 # first in the guide (Get-WorkerPerfGuidanceItems)
 $script:WorkerPerfGuidanceClassConditions = @('class.host', 'class.singlecore')
@@ -40,8 +40,8 @@ $script:WorkerPerfGuidancePracticeMark = '(Empfehlung aus der Praxis)'
 # catalogue parts and the keys each text part must have, in the order they are checked
 $script:WorkerPerfGuidanceParts = @('version', 'terms', 'vendors', 'userView', 'lagebild', 'hints', 'copy', 'fallbackNote', 'situations')
 $script:WorkerPerfGuidancePartKeys = [ordered]@{
-    'userView' = @('many', 'one', 'none', 'unknown', 'chronic', 'eventMany', 'eventOne', 'eventNone', 'before')
-    'lagebild' = @('red', 'yellow', 'green', 'greenSkipped', 'partBottlenecks', 'partDelays', 'partEvents', 'partChronic', 'partSeparator', 'notMeasured')
+    'userView' = @('many', 'one', 'none', 'unknown', 'chronic', 'eventMany', 'eventOne', 'eventNone', 'eventCache', 'before')
+    'lagebild' = @('red', 'yellow', 'green', 'greenSkipped', 'partBottlenecks', 'partDelays', 'partEvents', 'partCache', 'partChronic', 'partSeparator', 'notMeasured')
     'hints'    = @('unmeasured', 'skipped', 'notFinished', 'error', 'errorNoMessage', 'stopped')
     'copy'     = @('head', 'summaryHead', 'measure', 'cause', 'affected', 'checks', 'remedies', 'contact', 'maxChecks', 'maxRemedies', 'moreChecks', 'moreCheck',
         'moreRemedies', 'moreRemedy')
@@ -58,7 +58,7 @@ $script:WorkerPerfGuidanceTextPlaceholders = @{
     'userView.unknown' = @('duration', 'from', 'to'); 'userView.*' = @('affected', 'duration', 'from', 'to', 'count')
     'lagebild.red' = @('parts', 'minutes', 'incidents')
     'lagebild.yellow' = @('parts', 'minutes', 'incidents')
-    'lagebild.partBottlenecks' = @('bottlenecks'); 'lagebild.partDelays' = @('delays'); 'lagebild.partEvents' = @('events'); 'lagebild.partChronic' = @('chronic')
+    'lagebild.partBottlenecks' = @('bottlenecks'); 'lagebild.partDelays' = @('delays'); 'lagebild.partEvents' = @('events'); 'lagebild.partCache' = @('cache'); 'lagebild.partChronic' = @('chronic')
     'lagebild.greenSkipped' = @('skipped'); 'lagebild.notMeasured' = @('skipped'); 'lagebild.*' = @()
     'hints.unmeasured' = @('signals'); 'hints.skipped' = @('skipped'); 'hints.error' = @('message'); 'hints.*' = @()
 }
@@ -464,7 +464,8 @@ function Get-WorkerPerfGuidanceAppMatches($Apps, [string]$Process) {
 # ---------- situation, conditions and placeholder values of one incident (spec 5.2, 5.4, 5.5) ----------
 
 $script:WorkerPerfGuidanceWorker = @('cpu', 'memory', 'disk', 'share', 'profile')
-$script:WorkerPerfGuidanceEventKinds = @('crash', 'hang', 'service', 'print', 'profileerror', 'system')
+# cache: the cache drive of MCS runs short, an incident from measured values (New-WorkerPerfCacheIncidents)
+$script:WorkerPerfGuidanceEventKinds = @('crash', 'hang', 'service', 'print', 'profileerror', 'system', 'cache')
 # the lead resources whose signal label names the resource (drive, share, profile container)
 $script:WorkerPerfGuidanceNamedResources = @('disk', 'share', 'profile')
 $script:WorkerPerfGuidanceSpoolerApps = @('spoolsv.exe', 'PrintIsolationHost.exe')
@@ -589,6 +590,8 @@ function Get-WorkerPerfGuidanceFacts($Incident, $Context, $Catalogue) {
     $type = [string](Get-WorkerPerfField $Incident 'type')
     $ev = Get-WorkerPerfField $Incident 'event'
     $isEvent = $type -eq 'ereignis' -and $null -ne $ev
+    # the cache drive of MCS: an incident from measured values, without sessions, application or patterns
+    $isCache = $isEvent -and [string](Get-WorkerPerfField $ev 'kind') -ceq 'cache'
     $cause = Get-WorkerPerfField $Incident 'cause'
     $causeKind = [string](Get-WorkerPerfField $cause 'kind')
     $main = Get-WorkerPerfField $Incident 'main'
@@ -651,9 +654,11 @@ function Get-WorkerPerfGuidanceFacts($Incident, $Context, $Catalogue) {
     if ($n -ge 2) { $c.Add('affected.many') }
     elseif ($n -eq 1) { $c.Add('affected.one') }
     elseif ($unknown) { $c.Add('affected.unknown') }
-    # a lookback incident cannot map its users to sessions: no number then ('0' would read as nobody)
+    # a lookback incident cannot map its users to sessions: no number then ('0' would read as nobody); a cache drive
+    # that runs short names no number either (it concerns every session once it is full)
     $lookbackNoSessions = $isEvent -and $n -eq 0 -and [bool](Get-WorkerPerfField $ev 'before')
-    if (-not $unknown -and -not $lookbackNoSessions) { $v['affected'] = [string]$n }
+    if (-not $unknown -and -not $lookbackNoSessions -and -not $isCache) { $v['affected'] = [string]$n }
+    if ($isCache -and [int](Get-WorkerPerfField $Incident 'severity') -ge 2) { $c.Add('cache.critical') }
 
     if ([bool](Get-WorkerPerfField $Incident 'chronic')) { $c.Add('chronic') }
     # the lead resource of a bottleneck, chronic or not (the chronic state of every resource shares one situation)
@@ -668,7 +673,7 @@ function Get-WorkerPerfGuidanceFacts($Incident, $Context, $Catalogue) {
 
     # patterns, driver, spooler and queues of an event incident
     $driver = $null
-    if ($isEvent) {
+    if ($isEvent -and -not $isCache) {
         $patterns = Get-WorkerPerfGuidanceList $ev 'patterns'
         foreach ($p in $patterns) { $c.Add('pattern.' + [string](Get-WorkerPerfField $p 'id')) }
         if ($patterns.Count -eq 0 -and $unchecked.Count -eq 0) { $c.Add('pattern.none') }
@@ -873,7 +878,15 @@ function Get-WorkerPerfGuidanceTech($Incident, $Texts) {
     $typeKey = 'type.' + $type
     if ($type -eq 'ohne-engpass' -and [bool](Get-WorkerPerfField $Incident 'unverified')) { $typeKey = 'type.ohne-engpass.unverified' }
     $parts.Add([string](Get-WorkerPerfField $Texts $typeKey))
-    if ($type -eq 'ereignis') { $parts.Add([string](Get-WorkerPerfField $Texts ('kind.' + [string](Get-WorkerPerfField (Get-WorkerPerfField $Incident 'event') 'kind')))) }
+    if ($type -eq 'ereignis') {
+        $kindKey = 'kind.' + [string](Get-WorkerPerfField (Get-WorkerPerfField $Incident 'event') 'kind')
+        if ($kindKey -ceq 'kind.cache') {
+            # a warning from measured values, named by its stage
+            $parts[$parts.Count - 1] = [string](Get-WorkerPerfField $Texts 'type.ereignis.cache')
+            if ([int](Get-WorkerPerfField $Incident 'severity') -ge 2) { $kindKey = 'kind.cache.crit' }
+        }
+        $parts.Add([string](Get-WorkerPerfField $Texts $kindKey))
+    }
     else {
         $lead = [string](Get-WorkerPerfField $Incident 'lead')
         if ($lead) { $parts.Add([string](Get-WorkerPerfField $Texts ('resource.' + $lead))) }
@@ -886,7 +899,9 @@ function Get-WorkerPerfGuidanceUserView($Catalogue, $Incident, [string[]]$Condit
     # incident. A text whose placeholders cannot be filled gives userView.unknown. Templates (a List[string]) receives
     # the template of the sentence returned.
     $isEvent = [string](Get-WorkerPerfField $Incident 'type') -eq 'ereignis'
-    if ($Conditions -ccontains 'before') { $key = 'before' }
+    $isCache = $isEvent -and [string](Get-WorkerPerfField (Get-WorkerPerfField $Incident 'event') 'kind') -ceq 'cache'
+    if ($isCache) { $key = 'eventCache' }
+    elseif ($Conditions -ccontains 'before') { $key = 'before' }
     elseif ($Conditions -ccontains 'chronic') { $key = 'chronic' }
     elseif ($Conditions -ccontains 'affected.many') { $key = if ($isEvent) { 'eventMany' } else { 'many' } }
     elseif ($Conditions -ccontains 'affected.one') { $key = if ($isEvent) { 'eventOne' } else { 'one' } }
@@ -1142,6 +1157,7 @@ $script:WorkerPerfLagebildParts = @(
     @{ Key = 'partBottlenecks'; Value = 'bottlenecks'; Place = ''; States = @('red') }
     @{ Key = 'partDelays'; Value = 'delays'; Place = ''; States = @('red', 'yellow') }
     @{ Key = 'partEvents'; Value = 'events'; Place = 'events'; States = @('red', 'yellow') }
+    @{ Key = 'partCache'; Value = 'cache'; Place = ''; States = @('red', 'yellow') }
     @{ Key = 'partChronic'; Value = 'chronic'; Place = 'citrix'; States = @('red', 'yellow') })
 
 function Get-WorkerPerfLagebildIncompleteLogs($Data) {
@@ -1179,11 +1195,18 @@ function Get-WorkerPerfLagebild {
     # quality). Texts: Read-WorkerPerfTexts (symbol and word of the state).
     param([object[]]$Incidents = @(), $Data, $Catalogue, [Parameter(Mandatory = $true)]$Texts)
     $list = @(@($Incidents) | Where-Object { $null -ne $_ })
-    $bottlenecks = 0; $delays = 0; $unverified = 0; $events = 0; $chronic = 0; $red = $false
+    $bottlenecks = 0; $delays = 0; $unverified = 0; $events = 0; $chronic = 0; $cache = 0; $red = $false
     $spans = New-Object System.Collections.Generic.List[object]
     foreach ($inc in $list) {
         $type = [string](Get-WorkerPerfField $inc 'type')
         $isChronic = [bool](Get-WorkerPerfField $inc 'chronic')
+        if ($type -eq 'ereignis' -and [string](Get-WorkerPerfField (Get-WorkerPerfField $inc 'event') 'kind') -ceq 'cache') {
+            # the cache drive of MCS runs short: a part of its own, red at the fixed limit; a warning is no disturbance
+            # yet, so its time does not count as minutes with a noticeable disturbance
+            $cache++
+            if ([int](Get-WorkerPerfField $inc 'severity') -ge 2) { $red = $true }
+            continue
+        }
         if ($type -eq 'ereignis') {
             $events++
             if ([bool](Get-WorkerPerfField (Get-WorkerPerfField $inc 'event') 'inSession')) { $red = $true }
@@ -1215,7 +1238,7 @@ function Get-WorkerPerfLagebild {
     # the values of sentence and hints
     $inv = [System.Globalization.CultureInfo]::InvariantCulture
     $meta = Get-WorkerPerfField $Data 'meta'
-    $v = @{ bottlenecks = [string]$bottlenecks; delays = [string]$delays; events = [string]$events; chronic = [string]$chronic
+    $v = @{ bottlenecks = [string]$bottlenecks; delays = [string]$delays; events = [string]$events; chronic = [string]$chronic; cache = [string]$cache
         minutes = $minutes.ToString('0.#', $inv).Replace('.', ','); incidents = [string]$list.Count }
     $t = [string](Get-WorkerPerfField $meta 'computer'); if ($t) { $v['server'] = $t }
     $start = Get-WorkerPerfField $meta 'start'
@@ -1284,7 +1307,7 @@ function Get-WorkerPerfLagebild {
         symbol   = Get-WorkerPerfGuidanceWord $Texts "state.$state.symbol"
         word     = Get-WorkerPerfGuidanceWord $Texts "state.$state.word"
         sentence = $sentence
-        kpis     = [ordered]@{ bottlenecks = $bottlenecks; delays = $delays; delaysUnverified = $unverified; events = $events; chronic = $chronic; minutes = $minutes }
+        kpis     = [ordered]@{ bottlenecks = $bottlenecks; delays = $delays; delaysUnverified = $unverified; events = $events; chronic = $chronic; minutes = $minutes; cache = $cache }
         hints    = [string[]]$hints.ToArray()
         top      = $top
     }
@@ -1436,7 +1459,8 @@ function Get-WorkerPerfConcerned($Incident, $Data, $Texts) {
             $u = [string]$list[$n]
             if ($u -and $named -notcontains $u -and @($users | Where-Object { [string]$list[$_] -eq $u }).Count -eq 0) { $users.Add($n) }
         }
-        if ($sessions.Count -eq 0 -and $users.Count -eq 0) {
+        if ([string](Get-WorkerPerfField $ev 'kind') -ceq 'cache') { $note = Get-WorkerPerfGuidanceWord $Texts 'concerned.cache' }
+        elseif ($sessions.Count -eq 0 -and $users.Count -eq 0) {
             $unchecked = @((Get-WorkerPerfGuidanceList $ev 'unchecked') | Where-Object { [string](Get-WorkerPerfField $_ 'id') -eq 'users' })
             if ($unchecked.Count -gt 0) { $note = [string](Get-WorkerPerfField $unchecked[0] 'text'); $notChecked = $true }
             elseif ([bool](Get-WorkerPerfField $ev 'sessionUnknown')) { $note = (Get-WorkerPerfGuidanceWord $Texts 'event.session.unknown').Trim() }

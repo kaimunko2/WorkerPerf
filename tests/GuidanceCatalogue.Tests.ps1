@@ -341,10 +341,10 @@ Describe 'Katalog in src' {
             # fix round 3 (rulings P3-R49, P3-R59): the counts stand in the parts of the red and the yellow sentence; the copy text says how many steps it left out
             'copy.maxChecks' = @(); 'copy.maxRemedies' = @(); 'copy.moreChecks' = @('count'); 'copy.moreCheck' = @(); 'copy.moreRemedies' = @('count'); 'copy.moreRemedy' = @()
             'lagebild.red' = @('parts', 'minutes', 'incidents'); 'lagebild.yellow' = @('parts', 'minutes', 'incidents')
-            'lagebild.partBottlenecks' = @('bottlenecks'); 'lagebild.partDelays' = @('delays'); 'lagebild.partEvents' = @('events'); 'lagebild.partChronic' = @('chronic')
+            'lagebild.partBottlenecks' = @('bottlenecks'); 'lagebild.partDelays' = @('delays'); 'lagebild.partEvents' = @('events'); 'lagebild.partCache' = @('cache'); 'lagebild.partChronic' = @('chronic')
             'lagebild.partSeparator' = @(); 'lagebild.notMeasured' = @('skipped')
             'lagebild.green' = @(); 'lagebild.greenSkipped' = @('skipped'); 'hints.unmeasured' = @('signals'); 'hints.skipped' = @('skipped'); 'hints.error' = @('message')
-            'hints.errorNoMessage' = @(); 'hints.notFinished' = @(); 'hints.stopped' = @(); 'userView.unknown' = @('duration', 'from', 'to') }
+            'hints.errorNoMessage' = @(); 'hints.notFinished' = @(); 'hints.stopped' = @(); 'userView.unknown' = @('duration', 'from', 'to'); 'userView.eventCache' = @() }
         foreach ($k in 'many', 'one', 'none', 'chronic', 'eventMany', 'eventOne', 'eventNone', 'before', 'beforeQuick') { $allowed["userView.$k"] = @('affected', 'duration', 'from', 'to', 'count') }
         foreach ($part in 'copy', 'lagebild', 'hints', 'userView') {
             foreach ($p in $Real.$part.PSObject.Properties) {
@@ -1635,15 +1635,16 @@ Describe 'Katalog an der simulierten Stunde: Reihenfolge vor den Quellen aus der
             @{ Id = 10; S = 'crash'; Checks = @('Speichermangel als Ursache prüfen', 'Version der Anwendung und des fehlerhaften Moduls fe', 'Betroffene Benutzer fragen, was sie unmittelbar vor', 'Prüfen, ob derselbe Absturz an weiteren Tagen auftra', 'Der Absturz fiel in den Zeitraum eines Leistungsvorf'); Remedies = @('Speichermangel beheben') }
             @{ Id = 11; S = 'crash'; Checks = @('Mehrere Benutzer sind betroffen', 'Add-ins von OUTLOOK.EXE als Ursache prüfen', 'Feststellen, ob Office als 32-Bit- oder 64-Bit-Versi', 'Version der Anwendung und des fehlerhaften Moduls fe', 'Betroffene Benutzer fragen, was sie unmittelbar vor'); Remedies = @('Änderung zurücknehmen oder die korrigierte Version v', 'Office auf den aktuellen Stand bringen') }
             @{ Id = 12; S = 'print'; Checks = @('Prüfen, ob der Dienst „Druckwarteschlange“ wieder lä', 'Ein fehlerhaftes Modul gehört zu einem installierten', 'Treiberisolierung von HP Universal Printing PCL 6', 'Gruppenrichtlinie zur Treiberisolierung prüfen', 'Stand der Druckertreiber und Druckkomponenten mit de'); Remedies = @('Treiber HP Universal Printing PCL 6', 'Treiber HP Universal Printing PCL 6', 'Richtlinie „Override print driver execution compatib') }
-            @{ Id = 13; S = 'crash'; Checks = @('Dasselbe Modul war bei mehreren Anwendungen die Abst', 'Prüfen, ob der Absturz seit Beginn der Messung wiede', 'Einordnen, wie weit der Rückblick reicht', 'Add-ins von EXCEL.EXE als Ursache prüfen', 'Feststellen, ob Office als 32-Bit- oder 64-Bit-Versi'); Remedies = @('Produkt, zu dem das gemeinsame Modul gehört, aktuali', 'Office auf den aktuellen Stand bringen') }
-            @{ Id = 14; S = 'crash'; Checks = @('Dasselbe Modul war bei mehreren Anwendungen die Abst', 'Prüfen, ob der Absturz seit Beginn der Messung wiede', 'Einordnen, wie weit der Rückblick reicht', 'Add-ins von WINWORD.EXE als Ursache prüfen', 'Feststellen, ob Office als 32-Bit- oder 64-Bit-Versi'); Remedies = @('Produkt, zu dem das gemeinsame Modul gehört, aktuali', 'Office auf den aktuellen Stand bringen') }
-            @{ Id = 15; S = 'crash'; Checks = @('Nur user004 ist betroffen, und das wiederholt', 'Prüfen, ob der Absturz seit Beginn der Messung wiede', 'Einordnen, wie weit der Rückblick reicht', 'Version der Anwendung und des fehlerhaften Moduls fe', 'Betroffene Benutzer fragen, was sie unmittelbar vor'); Remedies = @('Einstellungen von nexus.exe für user004 zurücksetzen') }
-            @{ Id = 16; S = 'crash'; Checks = @('Kein Muster erkannt', 'Prüfen, ob der Absturz seit Beginn der Messung wiede', 'Einordnen, wie weit der Rückblick reicht', 'Version der Anwendung und des fehlerhaften Moduls fe', 'Betroffene Benutzer fragen, was sie unmittelbar vor'); Remedies = @() }
+            @{ Id = 14; S = 'crash'; Checks = @('Dasselbe Modul war bei mehreren Anwendungen die Abst', 'Prüfen, ob der Absturz seit Beginn der Messung wiede', 'Einordnen, wie weit der Rückblick reicht', 'Add-ins von EXCEL.EXE als Ursache prüfen', 'Feststellen, ob Office als 32-Bit- oder 64-Bit-Versi'); Remedies = @('Produkt, zu dem das gemeinsame Modul gehört, aktuali', 'Office auf den aktuellen Stand bringen') }
+            @{ Id = 15; S = 'crash'; Checks = @('Dasselbe Modul war bei mehreren Anwendungen die Abst', 'Prüfen, ob der Absturz seit Beginn der Messung wiede', 'Einordnen, wie weit der Rückblick reicht', 'Add-ins von WINWORD.EXE als Ursache prüfen', 'Feststellen, ob Office als 32-Bit- oder 64-Bit-Versi'); Remedies = @('Produkt, zu dem das gemeinsame Modul gehört, aktuali', 'Office auf den aktuellen Stand bringen') }
+            @{ Id = 16; S = 'crash'; Checks = @('Nur user004 ist betroffen, und das wiederholt', 'Prüfen, ob der Absturz seit Beginn der Messung wiede', 'Einordnen, wie weit der Rückblick reicht', 'Version der Anwendung und des fehlerhaften Moduls fe', 'Betroffene Benutzer fragen, was sie unmittelbar vor'); Remedies = @('Einstellungen von nexus.exe für user004 zurücksetzen') }
+            @{ Id = 17; S = 'crash'; Checks = @('Kein Muster erkannt', 'Prüfen, ob der Absturz seit Beginn der Messung wiede', 'Einordnen, wie weit der Rückblick reicht', 'Version der Anwendung und des fehlerhaften Moduls fe', 'Betroffene Benutzer fragen, was sie unmittelbar vor'); Remedies = @() }
         )
     }
     It 'zeigt bei jedem Vorfall der simulierten Stunde die ersten fuenf Pruefschritte und drei Vorschlaege wie vor Runde 5' {
         $all = @(@($PinData.incidents) + @($PinData.before.incidents))
-        $all.Count | Should -Be $Pinned.Count
+        # Aussage geaendert (Schreibcache 2b): der Vorfall 13 des Cache-Laufwerks kam nach Runde 5 hinzu und ist nicht festgehalten; die Vorfaelle des Rueckblicks tragen 14 bis 17
+        $all.Count | Should -Be ($Pinned.Count + 1)
         foreach ($pin in $Pinned) {
             $inc = @($all | Where-Object { [int]$_.id -eq $pin.Id }); $inc.Count | Should -Be 1 -Because "Vorfall $($pin.Id)"
             $g = $inc[0].guide
@@ -1760,7 +1761,7 @@ Describe 'Katalog an der simulierten Stunde ohne Prozesse' {
     }
     It 'stellt fuer jeden Vorfall eine vollstaendige Anleitung zusammen, die Schritte zum nicht gemessenen Verursacher zuletzt' {
         $all = @(@($SimData.incidents) + @($SimData.before.incidents))
-        $all.Count | Should -Be 16
+        $all.Count | Should -Be 17  # Aussage geaendert (Schreibcache 2b)
         foreach ($inc in $all) {
             $g = Get-SimGuide $inc
             foreach ($k in 'title', 'tech', 'meaning', 'impact', 'userView', 'short') { [string]$g[$k] | Should -Not -BeNullOrEmpty -Because "Vorfall $($inc.id): $k" }
@@ -2066,7 +2067,7 @@ Describe 'Nachweis der Druckempfehlungen' {
         # (four exclusions, three SMB, two Outlook, two signatures, two machine catalogues, active write back, Teams under
         # hang), one less (the Outlook remedy taken into its check), three carry VMware's
         # Aussage geaendert (Groesse Task 6): je drei Schritte der Einordnung mehr (Leistung je Kern: Microsoft; VMware-Host: VMware)
-        @(Get-Elements $Real | Where-Object { $_.Source -like 'Citrix: *' -or $_.Source -like 'Microsoft: *' }).Count | Should -Be 106
+        @(Get-Elements $Real | Where-Object { $_.Source -like 'Citrix: *' -or $_.Source -like 'Microsoft: *' }).Count | Should -Be 109  # Aussage geaendert (Schreibcache 2b)
         @(Get-Elements $Real | Where-Object { $_.Source -like 'VMware: *' }).Count | Should -Be 6
     }
     It 'haelt fest, was die Korrekturrunde nicht mehr als Schritt fuehrt, und was auf dem Zielsystem zu bestaetigen ist' {      # round 5, fix round 1, items 1, 2, 5, 7, 9, 11, 13

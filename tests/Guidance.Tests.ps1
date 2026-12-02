@@ -40,10 +40,10 @@ BeforeAll {
             vendors      = @(@{ key = 'HP'; match = @('HP*', 'Hewlett*') }, @{ key = 'Kyocera'; match = @('Kyocera*') }, @{ key = 'Brother'; match = @('Brother*') },
                 @{ key = 'Microsoft'; match = @('Microsoft*') }, @{ key = 'Citrix'; match = @('Citrix*') })
             userView     = @{ many = '{affected} Sitzungen waren betroffen.'; one = '{affected} Sitzung war betroffen.'; none = 'Niemand war betroffen.'; unknown = 'Unbekannt.'
-                chronic = 'Dauerzustand.'; eventMany = 'Viele.'; eventOne = 'Einer.'; eventNone = 'Keiner.'; before = 'Vor der Messung.' }
+                chronic = 'Dauerzustand.'; eventMany = 'Viele.'; eventOne = 'Einer.'; eventNone = 'Keiner.'; eventCache = 'Alle, sobald voll.'; before = 'Vor der Messung.' }
             # the red and the yellow sentence are joined from parts; one that was not measured is left out (ruling P3-R49)
             lagebild     = @{ red = 'Rot: {parts}.'; yellow = 'Gelb: {parts}.'; green = 'Keine Störung erkannt.'; greenSkipped = 'Keine Störung erkannt; nicht erfasst: {skipped}.'
-                partBottlenecks = '{bottlenecks} Engpaesse'; partDelays = '{delays} Verzoegerungen'; partEvents = '{events} Ereignisse'; partChronic = '{chronic} Dauerzustaende'
+                partBottlenecks = '{bottlenecks} Engpaesse'; partDelays = '{delays} Verzoegerungen'; partEvents = '{events} Ereignisse'; partCache = '{cache} Cache-Laufwerke'; partChronic = '{chronic} Dauerzustaende'
                 partSeparator = ', '; notMeasured = 'Nicht gemessen: {skipped}.' }
             hints        = @{ unmeasured = 'Nicht gemessen: {signals}.'; skipped = 'Abgeschaltet: {skipped}.'; notFinished = 'Nicht beendet.'; error = 'Fehler: {message}'
                 errorNoMessage = 'Fehler.'; stopped = 'Angehalten.' }
@@ -1131,7 +1131,7 @@ Describe 'Rangfolge, Gruppen, Lagebild' {
     It 'gibt Symbol, Wort und Satz je Zustand und alle Felder' {
         $l = Get-WorkerPerfLagebild -Incidents @((New-R 2 'engpass' 1 120 0), (New-R 3 'ohne-engpass' 2 120 600)) -Data (New-Ctx).Data -Catalogue $Cat -Texts $Texts
         @($l.Keys) | Should -Be @('state', 'symbol', 'word', 'sentence', 'kpis', 'hints', 'top')
-        @($l.kpis.Keys) | Should -Be @('bottlenecks', 'delays', 'delaysUnverified', 'events', 'chronic', 'minutes')
+        @($l.kpis.Keys) | Should -Be @('bottlenecks', 'delays', 'delaysUnverified', 'events', 'chronic', 'minutes', 'cache')
         $l.symbol | Should -Be ([string][char]0x25C6); $l.sentence | Should -Be 'Rot: 1 Engpaesse, 1 Verzoegerungen.'; $l.kpis.minutes | Should -Be 4; $l.kpis.minutes | Should -BeOfType [double]
         , $l.hints | Should -BeOfType [string[]]; $l.hints.Count | Should -Be 0
         # yellow: a delay of severity 1, an event outside a session, a chronic bottleneck
@@ -1169,7 +1169,7 @@ Describe 'Rangfolge, Gruppen, Lagebild' {
         # without events: no "0 Ereignisse", and the reservation; the key figure stays (the page writes "nicht gemessen" there)
         $l = & $say $red @('Ereignisse')
         $l.sentence | Should -Be 'Rot: 1 Engpaesse, 1 Verzoegerungen. Nicht gemessen: Ereignisse.'
-        $l.kpis.events | Should -Be 0; $l.kpis.chronic | Should -Be 0; @($l.kpis.Keys) | Should -Be @('bottlenecks', 'delays', 'delaysUnverified', 'events', 'chronic', 'minutes')
+        $l.kpis.events | Should -Be 0; $l.kpis.chronic | Should -Be 0; @($l.kpis.Keys) | Should -Be @('bottlenecks', 'delays', 'delaysUnverified', 'events', 'chronic', 'minutes', 'cache')
         $l.hints | Should -Be @('Abgeschaltet: Ereignisse.')
         # without Citrix a chronic state of the connection cannot be found: no "0 Dauerzustaende"
         (& $say $red @('Citrix')).sentence | Should -Be 'Rot: 1 Engpaesse, 1 Verzoegerungen. Nicht gemessen: Citrix.'
@@ -1190,9 +1190,9 @@ Describe 'Rangfolge, Gruppen, Lagebild' {
         # the place decides, not the name of the category
         $ctx = New-Ctx; $ctx.Data.skipped = @([ordered]@{ id = 'Ereignisse'; label = 'Ereignisse'; text = ''; places = @() })
         (Get-WorkerPerfLagebild -Incidents $red -Data $ctx.Data -Catalogue $Cat -Texts $Texts).sentence | Should -Be 'Rot: 1 Engpaesse, 1 Verzoegerungen.'
-        $script:WorkerPerfLagebildParts | ForEach-Object { $_.Place } | Should -Be @('', '', 'events', 'citrix')
+        $script:WorkerPerfLagebildParts | ForEach-Object { $_.Place } | Should -Be @('', '', 'events', '', 'citrix')  # Aussage geaendert (Schreibcache 2b)
         # fix round 4, C2: the placeholder of a part's count stands under Value; no key shares its name with a property of the table
-        $script:WorkerPerfLagebildParts | ForEach-Object { $_.Value } | Should -Be @('bottlenecks', 'delays', 'events', 'chronic')
+        $script:WorkerPerfLagebildParts | ForEach-Object { $_.Value } | Should -Be @('bottlenecks', 'delays', 'events', 'cache', 'chronic')
         foreach ($part in $script:WorkerPerfLagebildParts) {
             @($part.Keys | Sort-Object) | Should -Be @('Key', 'Place', 'States', 'Value')
             foreach ($k in $part.Keys) { [hashtable].GetProperty($k) | Should -BeNullOrEmpty -Because "Schluessel $k" }
@@ -1557,8 +1557,8 @@ Describe 'Situation und Bedingungen der simulierten Stunde' {
         foreach ($inc in $SimIncidents) { $SimFacts[[int]$inc.id] = Get-WorkerPerfGuidanceFacts -Incident $inc -Context $SimCtx -Catalogue $Cat }
     }
     It 'leitet fuer jeden Vorfall eine bekannte Situation und nur bekannte Bedingungen ab' {
-        $SimIncidents.Count | Should -Be 16
-        $SimFacts.Count | Should -Be 16
+        $SimIncidents.Count | Should -Be 17  # Aussage geaendert (Schreibcache 2b)
+        $SimFacts.Count | Should -Be 17  # Aussage geaendert (Schreibcache 2b)
         foreach ($id in $SimFacts.Keys) {
             $f = $SimFacts[$id]
             $script:WorkerPerfSituations | Should -Contain $f.Situation -Because "Vorfall $id"
@@ -1567,21 +1567,24 @@ Describe 'Situation und Bedingungen der simulierten Stunde' {
         }
     }
     It 'ordnet die Vorfaelle der simulierten Stunde ihren Situationen zu' {
-        $got = @(foreach ($id in 1..16) { '{0}:{1}' -f $id, $SimFacts[$id].Situation })
+        $got = @(foreach ($id in 1..17) { '{0}:{1}' -f $id, $SimFacts[$id].Situation })
         $got | Should -Be @('1:chronic.network', '2:cpu', '3:memory', '4:disk', '5:share', '6:profile', '7:delay.many', '8:delay.single', '9:profileerror',
-            '10:crash', '11:crash', '12:print', '13:crash', '14:crash', '15:crash', '16:crash')
+            '10:crash', '11:crash', '12:print', '13:cache', '14:crash', '15:crash', '16:crash', '17:crash')  # Aussage geaendert (Schreibcache 2b)
     }
     It 'nennt fuer Datentraeger und Druck die Tatsachen der simulierten Stunde' {
         $SimFacts[4].Conditions | Should -Contain 'scan'; $SimFacts[4].Conditions | Should -Contain 'companion.security'; $SimFacts[4].Values.security | Should -Be 'Microsoft Defender'
         $SimFacts[12].Conditions | Should -Contain 'pattern.printdriver'; $SimFacts[12].Conditions | Should -Contain 'spooler.crash'
         $SimFacts[12].Conditions | Should -Contain 'role.Drucken'; $SimFacts[12].Values.driver | Should -Be 'HP Universal Printing PCL 6 (Sim)'
-        $SimFacts[16].Conditions | Should -Contain 'affected.unknown'; $SimFacts[16].Conditions | Should -Contain 'before'
+        $SimFacts[17].Conditions | Should -Contain 'affected.unknown'; $SimFacts[17].Conditions | Should -Contain 'before'  # Aussage geaendert (Schreibcache 2b)
+        # das Cache-Laufwerk: kritisch, ohne Muster, ohne Zahl der Betroffenen
+        $SimFacts[13].Conditions | Should -Contain 'cache.critical'; @($SimFacts[13].Conditions | Where-Object { $_ -like 'pattern.*' -or $_ -like 'affected.*' }) | Should -Be @()
+        $SimFacts[13].Values.ContainsKey('affected') | Should -BeFalse
         foreach ($id in 2..6) { $SimFacts[$id].Conditions | Should -Contain 'cause.app' -Because "Vorfall $id"; $SimFacts[$id].Values.Keys | Should -Contain 'app' }
         # the bottlenecks name their resource, nothing else does (ruling P3-R37)
         foreach ($id in 2..6) { @($SimFacts[$id].Conditions | Where-Object { $_ -like 'lead.*' }) | Should -Be @('lead.' + $SimFacts[$id].Situation) -Because "Vorfall $id" }
-        foreach ($id in @(1) + 7..16) { @($SimFacts[$id].Conditions | Where-Object { $_ -like 'lead.*' }) | Should -Be @() -Because "Vorfall $id" }
+        foreach ($id in @(1) + 7..17) { @($SimFacts[$id].Conditions | Where-Object { $_ -like 'lead.*' }) | Should -Be @() -Because "Vorfall $id" }
         # lookback crashes: the application and their one user, no number of affected sessions (P3-R16, P3-R17)
-        foreach ($id in 13..15) { $SimFacts[$id].Values.ContainsKey('affected') | Should -BeFalse -Because "Vorfall $id"; $SimFacts[$id].Values.Keys | Should -Contain 'app' -Because "Vorfall $id" }
+        foreach ($id in 14..16) { $SimFacts[$id].Values.ContainsKey('affected') | Should -BeFalse -Because "Vorfall $id"; $SimFacts[$id].Values.Keys | Should -Contain 'app' -Because "Vorfall $id" }
     }
     It 'stellt fuer jeden Vorfall der simulierten Stunde eine Anleitung zusammen' {
         foreach ($inc in $SimIncidents) {
@@ -1603,7 +1606,7 @@ Describe 'Situation und Bedingungen der simulierten Stunde' {
                 $copy['guide'] = New-WorkerPerfGuidance -Catalogue $Cat -Facts $SimFacts[[int]$inc.id] -Incident $inc -Texts $Texts
                 $copy
             })
-        $capture.Count | Should -Be 12
+        $capture.Count | Should -Be 13  # Aussage geaendert (Schreibcache 2b)
         # the incidents of section E of the fact check, by type, lead and kind of event
         $find = {
             param([scriptblock]$Where)
@@ -1618,15 +1621,17 @@ Describe 'Situation und Bedingungen der simulierten Stunde' {
         $spooler = & $find { $_.type -eq 'ereignis' -and $_.event.kind -eq 'print' }
         $homeOffice = & $find { $_.type -eq 'umfeld' -and [bool]$_.chronic }
         $order = @(Get-WorkerPerfIncidentRanking -Incidents $capture)
-        $order.Count | Should -Be 12
+        $order.Count | Should -Be 13  # Aussage geaendert (Schreibcache 2b)
+        $cacheId = & $find { $_.type -eq 'ereignis' -and $_.event.kind -eq 'cache' }
         $order[0..3] | Should -Be @($backend, $cpu, $memory, $manyUsers)
         # a single user's delay of 800 ms in a few readings is 'pruefen' since the stages of input delay: it ranks after the spooler
         $single = & $find { $_.type -eq 'ohne-engpass' -and @($_.affected).Count -eq 1 }
-        $order[10..11] | Should -Be @($single, $homeOffice); [array]::IndexOf($order, $spooler) | Should -BeLessThan 10
-        @(Get-WorkerPerfIncidentGroups -Incidents $capture -Order $order -Cards 10 -OffsetMinutes $SimCtx.OffsetMinutes -Texts $Texts).Count | Should -Be 2
+        # Aussage geaendert (Schreibcache 2b): das Cache-Laufwerk (ohne Sitzungen, 13 Minuten) steht vor dem Spooler (ohne Sitzungen, ohne Dauer)
+        $order[9..12] | Should -Be @($cacheId, $spooler, $single, $homeOffice)
+        @(Get-WorkerPerfIncidentGroups -Incidents $capture -Order $order -Cards 10 -OffsetMinutes $SimCtx.OffsetMinutes -Texts $Texts).Count | Should -Be 3  # Aussage geaendert (Schreibcache 2b)
         $l = Get-WorkerPerfLagebild -Incidents @($SimData.incidents) -Data $SimData -Catalogue $Cat -Texts $Texts
         $l.kpis.bottlenecks | Should -Be 5; $l.kpis.delays | Should -Be 2; $l.kpis.events | Should -Be 4; $l.kpis.chronic | Should -Be 1
-        $l.kpis.minutes | Should -Be 12.9
+        $l.kpis.minutes | Should -Be 12.9; $l.kpis.cache | Should -Be 1
         $l.state | Should -Be 'red'; $l.top | Should -Be $backend
     }
     It 'schreibt fuer jeden Vorfall und fuer die Messung Kopiertexte mit und ohne Namen' {
@@ -1830,5 +1835,66 @@ Describe 'Abschlussrunde Teil B: Ereignisprotokolle, Betroffene, Fakten, Mittern
         # one day: as before
         $ctx.Data.meta.end = $t0 + 1200000
         @(Get-WorkerPerfCopySummaryParagraphs -Incidents @($late) -Order @(4) -Lagebild $l -Data $ctx.Data -Catalogue $Cat -Texts $Texts)[0] | Should -Be 'WorkerPerf SIM-VDA01, 09.09.2001, 23:30 bis 23:50'
+    }
+}
+Describe 'Cache-Laufwerk des Schreibcaches (Schreibcache 2b)' {
+    BeforeAll {
+        function New-CacheInc([int]$Id = 4, [int]$Sev = 1, [double]$StartSec = 600, [double]$DurSec = 780) {
+            New-Inc @{ id = $Id; type = 'ereignis'; severity = $Sev; start = [long](1e12 + $StartSec * 1000); end = [long](1e12 + ($StartSec + $DurSec) * 1000)
+                events = @(@{ t = [long](1e12 + $StartSec * 1000); offsetMin = 60; kind = 'cache-warn'; text = '' })
+                event = @{ kind = 'cache'; group = 'storage'; count = 1; cache = @{ stage = $(if ($Sev -ge 2) { 'crit' } else { 'warn' }) } } }
+        }
+        function New-Crash([int]$Id, [int]$Sessions, [double]$StartSec) {
+            New-Inc @{ id = $Id; type = 'ereignis'; start = [long](1e12 + $StartSec * 1000); end = [long](1e12 + $StartSec * 1000)
+                event = @{ kind = 'crash'; sessions = @(1..$Sessions | Where-Object { $Sessions -gt 0 }); inSession = ($Sessions -gt 0); count = 1; app = 'EXCEL.EXE' } }
+        }
+    }
+    It 'kennt die Situation und laesst Muster und Betroffene weg' {
+        $script:WorkerPerfSituations | Should -Contain 'cache'; $script:WorkerPerfSituations[-1] | Should -Be 'fallback'
+        Get-WorkerPerfSituation (New-CacheInc) | Should -Be 'cache'
+        $f = Get-WorkerPerfGuidanceFacts -Incident (New-CacheInc) -Context (New-Ctx) -Catalogue $Cat
+        $f.Situation | Should -Be 'cache'; @($f.Conditions | Where-Object { $_ -like 'pattern.*' -or $_ -like 'affected.*' -or $_ -eq 'cache.critical' }) | Should -Be @()
+        $f.Values.ContainsKey('affected') | Should -BeFalse; $f.Values.from | Should -Be '02:56'; $f.Values.to | Should -Be '03:09'
+        $c = Get-WorkerPerfGuidanceFacts -Incident (New-CacheInc -Sev 2) -Context (New-Ctx) -Catalogue $Cat
+        $c.Conditions | Should -Contain 'cache.critical'; Test-WorkerPerfGuidanceCondition 'cache.critical' $Cat | Should -BeTrue
+        # ein Absturz ohne Muster behaelt seine Bedingung
+        (Get-WorkerPerfGuidanceFacts -Incident (New-Crash 2 1 0) -Context (New-Ctx) -Catalogue $Cat).Conditions | Should -Contain 'pattern.none'
+    }
+    It 'nennt die Sicht des Benutzers und den technischen Namen beider Stufen' {
+        $g = New-WorkerPerfGuidance -Catalogue $Cat -Facts (Get-WorkerPerfGuidanceFacts -Incident (New-CacheInc) -Context (New-Ctx) -Catalogue $Cat) -Incident (New-CacheInc) -Texts $Texts
+        $g.situation | Should -Be 'cache'; $g.fallback | Should -BeFalse; $g.userView | Should -Be 'Alle, sobald voll.'
+        $g.tech | Should -BeExactly 'Warnung aus Messwerten · Cache-Laufwerk läuft voll'
+        Get-WorkerPerfGuidanceTech (New-CacheInc -Sev 2) $Texts | Should -BeExactly 'Warnung aus Messwerten · Cache-Laufwerk fast voll'
+        Get-WorkerPerfGuidanceTech (New-Crash 2 1 0) $Texts | Should -BeExactly 'Vorfall aus Ereignissen · Anwendungsabsturz'
+    }
+    It 'zaehlt im Lagebild eigens, faerbt nach der Stufe und zaehlt keine Minuten' {
+        $w = Get-WorkerPerfLagebild -Incidents @((New-CacheInc)) -Data (New-Ctx).Data -Catalogue $Cat -Texts $Texts
+        $w.state | Should -Be 'yellow'; $w.kpis.cache | Should -Be 1; $w.kpis.events | Should -Be 0; $w.kpis.minutes | Should -Be 0; $w.sentence | Should -Be 'Gelb: 1 Cache-Laufwerke.'
+        $c = Get-WorkerPerfLagebild -Incidents @((New-CacheInc -Sev 2)) -Data (New-Ctx).Data -Catalogue $Cat -Texts $Texts
+        $c.state | Should -Be 'red'; $c.sentence | Should -Be 'Rot: 1 Cache-Laufwerke.'; $c.kpis.minutes | Should -Be 0
+        $both = Get-WorkerPerfLagebild -Incidents @((New-Crash 2 0 100), (New-CacheInc)) -Data (New-Ctx).Data -Catalogue $Cat -Texts $Texts
+        $both.state | Should -Be 'yellow'; $both.kpis.events | Should -Be 1; $both.kpis.cache | Should -Be 1; $both.sentence | Should -Be 'Gelb: 1 Ereignisse, 1 Cache-Laufwerke.'
+        # ohne den Vorfall nennt der Satz das Cache-Laufwerk nicht
+        (Get-WorkerPerfLagebild -Incidents @((New-Crash 2 0 100)) -Data (New-Ctx).Data -Catalogue $Cat -Texts $Texts).sentence | Should -Be 'Gelb: 1 Ereignisse.'
+        # ohne Ereignisprotokolle bleibt der Vorbehalt fuer die Ereignisse, das Cache-Laufwerk zaehlt weiter
+        $ctx = New-Ctx; $ctx.Data.skipped = @(@{ id = 'Ereignisse'; label = 'Ereignisse'; places = @('events') })
+        (Get-WorkerPerfLagebild -Incidents @((New-CacheInc)) -Data $ctx.Data -Catalogue $Cat -Texts $Texts).sentence | Should -Be 'Gelb: 1 Cache-Laufwerke. Nicht gemessen: Ereignisse.'
+    }
+    It 'reiht den Vorfall hinter die Ereignisse mit Sitzungen und vor die Dauerzustaende' {
+        $chronic = New-Inc @{ id = 9; type = 'umfeld'; chronic = $true }
+        @(Get-WorkerPerfIncidentRanking -Incidents @($chronic, (New-CacheInc), (New-Crash 2 1 0))) | Should -Be @(2, 4, 9)
+    }
+    It 'nennt als Betroffene alle Sitzungen und im Kopiertext keine Zahl' {
+        $n = Get-WorkerPerfConcerned (New-CacheInc) (New-Ctx).Data $Texts
+        @($n.sessions).Count | Should -Be 0; @($n.users).Count | Should -Be 0; $n.notChecked | Should -BeFalse
+        $n.note | Should -BeExactly 'Betrifft alle Sitzungen des Servers, sobald das Laufwerk voll ist.'
+        $inc = New-CacheInc; $f = Get-WorkerPerfGuidanceFacts -Incident $inc -Context (New-Ctx) -Catalogue $Cat
+        Get-WorkerPerfCopyAffected $inc (New-Ctx).Data $f $Cat $Texts | Should -BeNullOrEmpty
+    }
+    It 'verlangt die neuen Texte im Katalog' {
+        { Read-WorkerPerfGuidance (New-Catalogue { $c.userView.Remove('eventCache') }) } | Should -Throw "*Eintrag 'userView': Feld 'eventCache' fehlt*"
+        { Read-WorkerPerfGuidance (New-Catalogue { $c.lagebild.Remove('partCache') }) } | Should -Throw "*Eintrag 'lagebild': Feld 'partCache' fehlt*"
+        { Read-WorkerPerfGuidance (New-Catalogue { $c.lagebild.partCache = '{events}' }) } | Should -Throw "*Eintrag 'lagebild': Feld 'partCache'*{events}*"
+        { Read-WorkerPerfGuidance (New-Catalogue { $c.situations.Remove('cache') }) } | Should -Throw "*Eintrag 'cache'*fehlt*"
     }
 }

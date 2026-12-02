@@ -392,7 +392,7 @@ Describe 'Ereignisvorfaelle im Bericht' {
         # erweitert (Gefuehrter Bericht, Task 7): Rang, Anleitung und Kopiertext haengen von allen Vorfaellen der Messung ab
         $strip = { param($i) $c = $i.PSObject.Copy(); foreach ($f in 'eventIncidents', 'events', 'guide', 'rank', 'copy') { $c.PSObject.Properties.Remove($f) }; $c | ConvertTo-Json -Depth 8 }
         $a = @($D.incidents | Where-Object type -ne 'ereignis'); $b = @((Get-ReportData $out).incidents)
-        $b.Count | Should -Be 8; for ($k = 0; $k -lt 8; $k++) { & $strip $a[$k] | Should -Be (& $strip $b[$k]) }
+        $b.Count | Should -Be 9; $b[8].event.kind | Should -Be 'cache'; for ($k = 0; $k -lt 8; $k++) { & $strip $a[$k] | Should -Be (& $strip $b[$k]) }  # Aussage geaendert (Schreibcache 2b)
     }
     It 'wertet eine Aufzeichnung im Format 2 weiter aus' {
         $dir = Copy-SimRun $R.Run (Join-Path $TestDrive 'v2') @('events_before.csv', 'printdrivers.csv', 'printqueues.csv')
@@ -401,7 +401,8 @@ Describe 'Ereignisvorfaelle im Bericht' {
         $rows = @([IO.File]::ReadAllLines($f) | Select-Object -Skip 1 | ForEach-Object { $x = Split-WorkerPerfCsvLine $_; if ($x[5] -eq 'security') { '{0},{1},{2},{3},{4}' -f $x[0], $x[2], $x[3], $x[6], $x[19] } })
         [IO.File]::WriteAllLines($f, @('Timestamp,Source,EventId,Kind,Text') + $rows)
         $out = Join-Path $TestDrive 'v2.html'; [void](& (Join-Path $PSScriptRoot '../src/New-WorkerPerfReport.ps1') -Path $dir -OutFile $out 6>$null)
-        $d2 = Get-ReportData $out; @($d2.incidents | Where-Object type -eq 'ereignis').Count | Should -Be 0; @($d2.incidents).Count | Should -Be 8
+        # Aussage geaendert (Schreibcache 2b): die Kopie behaelt die Spalten des Schreibcaches, also auch den Vorfall des Cache-Laufwerks
+        $d2 = Get-ReportData $out; @($d2.incidents | Where-Object { $_.type -eq 'ereignis' -and $_.event.kind -ne 'cache' }).Count | Should -Be 0; @($d2.incidents).Count | Should -Be 9
         @($d2.before.incidents).Count | Should -Be 0; @($d2.print.drivers).Count | Should -Be 0
         # Messkategorien: eine Aufzeichnung im Format 2 kennt -Skip nicht; alles gilt als gemessen
         @($d2.skipped).Count | Should -Be 0; @($d2.PSObject.Properties.Name) | Should -Contain 'skipped'; (Get-Content $meta -Raw) | Should -Not -Match '"Skip"'
@@ -431,8 +432,36 @@ Describe 'Ereignisdaten im Einzelnen' {
         foreach ($k in $perf.PSObject.Properties.Name) { $ev.PSObject.Properties.Name | Should -Contain $k }
         $perf.event | Should -BeNullOrEmpty; @($perf.eventIncidents).Count | Should -BeGreaterOrEqual 0
         $ev.chronic | Should -BeFalse; $ev.lead | Should -BeNullOrEmpty; @($ev.resources).Count | Should -Be 0; $ev.security.totalPct | Should -BeNullOrEmpty
-        @($D.incidents.id) | Should -Be @(1..12); @($D.before.incidents.id) | Should -Be @(13..16)   # C1: der Absturz ohne Sitzung im Rueckblick
+        @($D.incidents.id) | Should -Be @(1..13); @($D.before.incidents.id) | Should -Be @(14..17)   # C1: der Absturz ohne Sitzung im Rueckblick  # Aussage geaendert (Schreibcache 2b)
         @($D.incidents | Where-Object type -ne 'ereignis').Count | Should -Be 8; @($D.incidents)[8].type | Should -Be 'ereignis'
+    }
+    It 'meldet das knappe Cache-Laufwerk als letzten Vorfall der Messung (Schreibcache 2b)' {
+        @($D.incidents | Where-Object type -eq 'ereignis').Count | Should -Be 5
+        $c = @($D.incidents)[12]; $c.type | Should -Be 'ereignis'; $c.event.kind | Should -Be 'cache'; $c.id | Should -Be 13; $c.severity | Should -Be 2
+        @($D.incidents | Where-Object { $_.event -and $_.event.kind -eq 'cache' }).Count | Should -Be 1
+        $e = $Exp | Where-Object Key -eq 'cache'; $c.start | Should -Be $e.StartMs; $c.end | Should -Be $e.EndMs
+        $c.event.cache.stage | Should -Be 'crit'; $c.event.cache.critReason | Should -Be 'pct'; $c.event.cache.freeEndGB | Should -Be 3.3; $c.event.cache.totalGB | Should -Be 60
+        $c.event.cache.freePctEnd | Should -Be 5.5; $c.event.cache.dropGB | Should -Be 13.1; $c.event.cache.dropMin | Should -Be 30; $c.event.cache.limits.fullMin | Should -Be 60
+        @($c.events).Count | Should -Be 2; @($c.events.kind) | Should -Be @('cache-warn', 'cache-crit'); $c.event.count | Should -Be 2
+        @($c.event.sessions).Count | Should -Be 0; @($c.event.users).Count | Should -Be 0; @($c.event.patterns).Count | Should -Be 0; @($c.event.overlap).Count | Should -Be 0
+        $c.focus | Should -BeFalse; $c.event.inSession | Should -BeFalse; $c.event.noUserSession | Should -BeFalse
+        $c.text | Should -Match '^\d\d:\d\d:\d\d–\d\d:\d\d:\d\d: Das Cache-Laufwerk ist fast voll\. Frei zuletzt 3,3 von 60,0 GB \(5,5 %\)\. In den 30 Minuten vor \d\d:\d\d nahm der freie Platz um 13,1 GB ab; bei diesem Tempo wäre das Laufwerk um \d\d:\d\d voll gewesen\. Seit \d\d:\d\d unter der Grenze von 10 %\.$'
+        $c.causeText | Should -Match '^Das Cache-Laufwerk ist fast voll\.'
+        # kein Leistungsvorfall verweist auf ihn, die Vorfaelle aus Ereignissen haben das Feld leer
+        foreach ($i in @($D.incidents | Where-Object type -ne 'ereignis')) { @($i.eventIncidents) | Should -Not -Contain 13 }
+        foreach ($i in @($D.incidents | Where-Object { $_.event -and $_.event.kind -ne 'cache' })) { $i.event.cache | Should -BeNullOrEmpty }
+        $D.sollIst.Count | Should -Be 12
+        # eigene Grenzen aendern die Meldung: mit 4 % und 1 GB bleibt es bei der Warnung
+        $run = Join-Path $TestDrive 'cache-own'; Copy-Item $R.Run $run -Recurse
+        $tf = Join-Path $TestDrive 'th-cache.json'; $j = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../src/thresholds.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
+        $j.cache.critFreePct = 4; $j.cache.critFreeGB = 1; [IO.File]::WriteAllText($tf, ($j | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding $false))
+        $out = Join-Path $TestDrive 'cache-own.html'; [void](& $ReportScript -Path $run -OutFile $out -RoleFile $RoleFile -ThresholdFile $tf 6>$null)
+        $own = @((Get-ReportData $out).incidents | Where-Object { $_.event -and $_.event.kind -eq 'cache' })
+        $own.Count | Should -Be 1; $own[0].severity | Should -Be 1; $own[0].event.cache.stage | Should -Be 'warn'; $own[0].event.cache.limits.critPct | Should -Be 4
+        $own[0].text | Should -Match 'Das Cache-Laufwerk läuft voll\.'
+        # eine Aufzeichnung ohne die Spalten des Schreibcaches: kein solcher Vorfall
+        $old = Get-ReportData (New-ReportOf (New-OldCaptureCopy $R.Run (Join-Path $TestDrive 'old-nocache')))
+        @($old.incidents | Where-Object { $_.event -and $_.event.kind -eq 'cache' }).Count | Should -Be 0; @($old.incidents).Count | Should -Be 12
     }
     It 'gibt die Aussagen der Muster einzeln und die Einzelheiten mit kleinen Schluesseln aus' {
         $p = ($D.incidents | Where-Object { $_.event -and $_.event.kind -eq 'print' }).event.patterns[0]
@@ -674,14 +703,15 @@ Describe 'Gefuehrter Bericht: simulierte Stunde' {
         $rank = @{}; foreach ($k in $Situation.Keys) { $rank[$k] = (Get-ByKey $k).rank }
         $rank.backend | Should -Be 1; $rank.cpu | Should -Be 2; $rank.memory | Should -Be 3; $rank['crash.manyusers'] | Should -Be 4
         # the single user's delay of 800 ms is 'pruefen' since the stages of input delay (two readings): it ranks after the spooler
-        $rank.homeoffice | Should -Be 12; $rank.hang | Should -Be 11; $rank['print.spooler'] | Should -BeIn (5..10)
+        # Aussage geaendert (Schreibcache 2b): das Cache-Laufwerk steht auf Rang 10, der Spooler danach
+        $rank.homeoffice | Should -Be 13; $rank.hang | Should -Be 12; $rank['print.spooler'] | Should -Be 11; ($D.incidents | Where-Object { $_.event -and $_.event.kind -eq 'cache' }).rank | Should -Be 10
         foreach ($k in 'disk', 'share', 'profile', 'crash.memory', 'profile.logon') { $rank[$k] | Should -BeIn (5..10) -Because $k }
-        @($D.order).Count | Should -Be 12; @($D.cards).Count | Should -Be 10; @($D.more).Count | Should -Be 2
+        @($D.order).Count | Should -Be 13; @($D.cards).Count | Should -Be 10; @($D.more).Count | Should -Be 3  # Aussage geaendert (Schreibcache 2b)
     }
     It 'nennt Rangfolge, Karten und weitere Vorfaelle mit denselben Ids' {
         for ($n = 0; $n -lt @($D.order).Count; $n++) { ($D.incidents | Where-Object id -eq $D.order[$n]).rank | Should -Be ($n + 1) }
         @($D.cards) | Should -Be @($D.order[0..9])
-        @($D.more | ForEach-Object { $_.ids }) | Should -Be @($D.order[10..11])
+        @($D.more | ForEach-Object { $_.ids }) | Should -Be @($D.order[10..12])  # Aussage geaendert (Schreibcache 2b)
         foreach ($m in $D.more) { $m.label | Should -Not -BeNullOrEmpty; $m.situation | Should -Be ($D.incidents | Where-Object id -eq $m.ids[0]).guide.situation }
         # der Rueckblick in seiner eigenen Liste, nach der Zeit
         $before = @($D.before.incidents | Sort-Object start, id)
@@ -702,7 +732,7 @@ Describe 'Gefuehrter Bericht: simulierte Stunde' {
         $D.copyAll.named | Should -Match 'SIM-VDA01'; @($D.copyAll.named -split "`r`n" | Where-Object { $_.Length -gt 78 }).Count | Should -Be 0
         (Get-ByKey 'cpu').copy.named | Should -Match 'user003'; $D.copyAll.anonymous | Should -Match 'Server 01'
         # jeder Kopiertext des Berichts, auch des Rueckblicks und die Zusammenfassung ohne Namen, mit Zeilen bis 78 Zeichen
-        $all = @(Get-CopyTexts $D); $all.Count | Should -Be (2 * (12 + 4) + 2)
+        $all = @(Get-CopyTexts $D); $all.Count | Should -Be (2 * (13 + 4) + 2)  # Aussage geaendert (Schreibcache 2b)
         foreach ($t in $all) { $t | Should -Not -BeNullOrEmpty; Get-LongLines $t | Should -BeNullOrEmpty }
     }
     It 'nimmt in den Kopiertext eines Vorfalls nur die ersten Pruefschritte und Vorschlaege und sagt, wie viele weitere im Bericht stehen' {   # ruling P3-R59
@@ -751,7 +781,7 @@ Describe 'Gefuehrter Bericht: simulierte Stunde' {
         # the summary of the capture is not shortened and has no such line
         foreach ($t in $D.copyAll.named, $D.copyAll.anonymous) {
             @($t -split "`r`n" | Where-Object { $line = $_; @($more | Where-Object { $line.StartsWith($_) }).Count -gt 0 }) | Should -Be @()
-            @($t -split "`r`n" | Where-Object { $_ -match '^- ' }).Count | Should -Be (12 + 4)
+            @($t -split "`r`n" | Where-Object { $_ -match '^- ' }).Count | Should -Be (13 + 4)  # Aussage geaendert (Schreibcache 2b)
         }
         # a masked report alike
         foreach ($f in $R.Masked, $R.MaskedP) {
@@ -769,7 +799,7 @@ Describe 'Gefuehrter Bericht: simulierte Stunde' {
         foreach ($f in $R.Masked, $R.MaskedP) {
             $x = Get-ReportData $f
             foreach ($i in @($x.incidents) + @($x.before.incidents)) { $i.copy.anonymous | Should -BeNullOrEmpty }
-            $named = @(Get-CopyTexts $x | Where-Object { $null -ne $_ }); $named.Count | Should -Be (12 + 4 + 1)
+            $named = @(Get-CopyTexts $x | Where-Object { $null -ne $_ }); $named.Count | Should -Be (13 + 4 + 1)
             foreach ($t in $named) { Get-LongLines $t | Should -BeNullOrEmpty -Because $f }
             ($x.incidents | Where-Object lead -eq 'cpu').copy.named | Should -Match 'Benutzer \d\d'
             @($x.order) | Should -Be @($D.order); $x.lagebild.state | Should -Be $D.lagebild.state
@@ -1082,7 +1112,7 @@ Describe 'Abschlussrunde Teil B' {
         @($O.lagebild.hints | Where-Object { $_ -match 'Skip' }).Count | Should -Be 0
         ($O.copyAll.named -replace "`r`n", ' ') | Should -Match 'Nicht gemessen: Ereignisse\.'
         # the capture with its logs: a measured count, nothing unrecorded
-        @($D.unrecorded).Count | Should -Be 0; $D.lagebild.sentence | Should -Match 'Absturz oder Fehler \(4\)'      # final residuals, item 1: the count in brackets
+        @($D.unrecorded).Count | Should -Be 0; $D.lagebild.sentence | Should -Match 'Absturz oder Fehler \(4\), Platzmangel auf dem Cache-Laufwerk \(1\)'      # final residuals, item 1: the count in brackets
     }
     It 'nennt unter dem Lagebild ein Ereignisprotokoll, das nicht gelesen werden konnte oder Ereignisse verlor' {   # final review I2
         $run = Copy-SimRun $R.Run (Join-Path $TestDrive 'failedlog')

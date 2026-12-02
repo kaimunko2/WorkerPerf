@@ -268,7 +268,7 @@ Describe 'Berichtsdaten mit weggelassenen Kategorien' {
         $x = $D[$Name]; $lb = $x.guidance.lagebild; $k = $x.lagebild.kpis
         $x.lagebild.state | Should -Be 'red'
         $filled = [ordered]@{ partBottlenecks = $lb.partBottlenecks.Replace('{bottlenecks}', [string]$k.bottlenecks); partDelays = $lb.partDelays.Replace('{delays}', [string]$k.delays)
-            partEvents = $lb.partEvents.Replace('{events}', [string]$k.events); partChronic = $lb.partChronic.Replace('{chronic}', [string]$k.chronic) }
+            partEvents = $lb.partEvents.Replace('{events}', [string]$k.events); partCache = $lb.partCache.Replace('{cache}', [string]$k.cache); partChronic = $lb.partChronic.Replace('{chronic}', [string]$k.chronic) }
         foreach ($t in $filled.Values) { $t | Should -Not -Match '[{}]' }
         # a part that is left out would have counted zero; every other part stands in the sentence, in its order
         foreach ($part in $Left) { $k.($part.Substring(4).ToLowerInvariant()) | Should -Be 0 -Because $part }
@@ -323,7 +323,7 @@ Describe 'Berichtsdaten mit weggelassenen Kategorien' {
     }
 }
 Describe 'Vorfallserklaerungen und Muster mit weggelassenen Kategorien' {   # Review Focus 3
-    BeforeAll { function Get-Ev($Data, [scriptblock]$Where) { @($Data.incidents | Where-Object { $_.type -eq 'ereignis' } | Where-Object $Where) } }   # nicht $d: PowerShell unterscheidet $d und $D nicht
+    BeforeAll { function Get-Ev($Data, [scriptblock]$Where) { @($Data.incidents | Where-Object { $_.type -eq 'ereignis' -and $_.event.kind -ne 'cache' } | Where-Object $Where) } }   # Aussage geaendert (Schreibcache 2b): die Vorfaelle aus Ereignissen, ohne den des Cache-Laufwerks;   # nicht $d: PowerShell unterscheidet $d und $D nicht
     It 'nennt beim Verursacher den Grund statt fehlender Prozessdaten' {
         $rp = $D.Prozesse; $cpu = $rp.incidents | Where-Object lead -eq 'cpu'
         $cpu.cause.kind | Should -Be 'notmeasured'; $cpu.main | Should -BeNullOrEmpty
@@ -448,6 +448,8 @@ Describe 'Vorfallserklaerungen und Muster mit weggelassenen Kategorien' {   # Re
         @($D.Laufwerke.incidents | Where-Object type -eq 'ohne-engpass').Count | Should -Be 5; @($D.Alle.incidents | Where-Object type -eq 'ohne-engpass').Count | Should -Be 5
     }
     It 'laesst ohne -Skip nichts ungeprueft und haelt Ereignisse und Rueckblick getrennt' {
+        # Schreibcache 2b: der Vorfall des Cache-Laufwerks steht in jedem Lauf, ohne Muster und ohne Ungeprueftes
+        foreach ($k in @('Voll') + $Names + 'Alle') { $c = @($D[$k].incidents | Where-Object { $_.type -eq 'ereignis' -and $_.event.kind -eq 'cache' }); $c.Count | Should -Be 1 -Because $k; @($c[0].event.unchecked).Count | Should -Be 0 -Because $k; @($c[0].event.patterns).Count | Should -Be 0 -Because $k }
         @(Get-Ev $D.Voll { @($_.event.unchecked).Count -gt 0 }).Count | Should -Be 0; @(Get-Ev $D.Voll { $true }).Count | Should -Be 4
         @($D.Voll.before.incidents | Where-Object { @($_.event.unchecked).Count -gt 0 }).Count | Should -Be 0
         # Aussage angepasst: der Rueckblick der simulierten Stunde hat seit der Korrekturrunde des Ereignisplans vier Vorfaelle
