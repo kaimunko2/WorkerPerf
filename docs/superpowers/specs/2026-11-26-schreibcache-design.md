@@ -140,6 +140,21 @@ Ansprechpartner); der vorhandene Schritt `disk.mcs-io-cache` verweist auf sie. S
 40 MB. Warnung ab etwa Minute 47, kritisch ab etwa Minute 58, am Ende 3,3 GB frei. Die Drehbücher „Ursachen“ und „Tag“
 bleiben ohne Meldung. Die Demoseite zeigt damit einen Vorfall mehr.
 
+### Umgesetzt am 02.12.2026 (Plan `docs/superpowers/plans/2026-12-02-schreibcache-stufe2b.md`)
+
+Abweichungen vom Kurzentwurf:
+
+- Lagebild: der Teil heißt „Platzmangel auf dem Cache-Laufwerk (n)“, weil der Satz mit „Handlungsbedarf wegen …“
+  beginnt.
+- Kürzel der Situation und Wort auf der Zeitleiste: „Cache“ (der Katalogtest erlaubt höchstens zwölf Zeichen).
+- Es bleibt bei fünf Kennzahlen; die Zahl der Vorfälle des Cache-Laufwerks steht als `lagebild.kpis.cache` nur in den
+  Berichtsdaten.
+- Die Vorfallsansicht nennt den Bereich „Schreibcache (MCS)“ der Expertenansicht als Text, nicht als Verweis zum
+  Anklicken.
+- Zeiten der Szene bei Takten von 2 s: Warnung ab 2818 s, kritisch ab 3508 s; die Abnahme im Satz beträgt 13,1 GB.
+- Die Faktenwerte `free` und `total` gibt es nicht; kein Text des Katalogs braucht sie.
+- Mit `-Skip Laufwerke` entsteht der Vorfall weiter, weil der Schreibcache seit Stufe 2a trotzdem gemessen wird.
+
 ## Offene Punkte
 
 - ein zweiter Server oder eine andere VDA-Version, um zu sehen, ob das Fehlen der Indikatoren die Regel ist;

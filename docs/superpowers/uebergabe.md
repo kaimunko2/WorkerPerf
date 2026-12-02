@@ -1,4 +1,4 @@
-# Übergabe an die nächste Sitzung (Stand 30.11.2026, nach „Kennungen im Katalog“ und Stufe 1 des Schreibcaches)
+# Übergabe an die nächste Sitzung (Stand 02.12.2026, nach Stufe 2b des Schreibcaches)
 
 Diese Datei ersetzt die Historie der bisherigen Sitzung. Die lokalen Arbeitsordner unter `.superpowers/` sind nicht im
 Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan und im Entwurf.
@@ -32,30 +32,46 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
   Zoom nicht; Hilfetext des Collectors nennt noch fünf Spalten; Warnung sagt „nicht mehr vorhanden“ auch bei
   Zugriffsfehler; Laufwerk der Größe 0 zeigt „von 0,0 GB“; `-Skip Laufwerke` misst den Schreibcache weiter; einige
   Grenzfälle ohne eigenen Test.
-- **Nächster Schritt:** Plan für Stufe 2b schreiben (Vorausschau, feste Grenze, Vorfall, Situation im Katalog der
-  Anleitung, Drehbuch-Abschnitt mit knappem Laufwerk). Dafür keine gewöhnliche Schwelle in `thresholds.json` anlegen:
-  sie gäbe jedem Bericht eine Soll-Ist-Zeile „nicht gemessen“ und kennt weder Vorausschau noch „Prozent oder GB“. Offen
-  ist, wie ein Vorfall des Cache-Laufwerks durch `Join-WorkerPerfIncidents`, `Get-WorkerPerfSituation` und das Lagebild
-  läuft (ein voller Cache hält bis zum Neustart an, wäre also meist „chronisch“).
-- **Entschieden am 02.12.2026: Weg 2 (Ereignis-Vorfall).** Der Benutzer hat ihn gewählt. Schon früher festgelegt:
-  Warnung, wenn das Cache-Laufwerk beim Wachstum der letzten 30 Minuten in unter 60 Minuten voll wäre (erst nach
-  10 Minuten Messung und nur bei Wachstum); kritisch unter 10 % oder unter 2 GB frei; Werte änderbar; eigene Situation
-  im Katalog der Anleitung mit Kennungen und Zeilen im Quellennachweis; ein Drehbuch-Abschnitt mit knappem Laufwerk für
-  Tests und Demo. Ablauf der nächsten Sitzung: den Ereignis-Weg am Code nachvollziehen, Kurzentwurf als Ergänzung im
-  Entwurf `docs/superpowers/specs/2026-11-26-schreibcache-design.md`, dem Benutzer vorlegen, dann Plan
-  `docs/superpowers/plans/<Datum>-schreibcache-stufe2b.md`, nach OK umsetzen (selbst, ein Reviewer, eine
-  Korrekturrunde, Suite einmal am Ende).
-- **Die zwei Wege, zum Nachlesen:**
-  1. *Leistungsbefund:* ein eigener Befund (Ressource `cache`) läuft durch `Join-WorkerPerfIncidents`. Dafür müssen
-     Typ und `lead` (`src/WorkerPerf.Findings.ps1`, um Zeile 364), `Get-WorkerPerfSituation`, das Lagebild, die
-     Einordnung der Größe, die Details eines Vorfalls und in der Vorlage `signalSeries`/`RES_WORD` die neue Ressource
-     kennen; ein voller Cache wäre fast immer „chronisch“.
-  2. *Ereignis-Vorfall:* der Bericht erzeugt aus den Messwerten einen Vorfall vom Typ `ereignis` mit eigener Art
-     (`$script:WorkerPerfIncidentEventKinds` in `src/WorkerPerf.Events.ps1`) und eigener Situation. Ereignis-Vorfälle
-     haben schon einen eigenen Weg durch Anleitung, Lagebild und Seite, ohne Schwelle und ohne Soll-Ist-Zeile.
-  Vor dem Plan beide Wege am Code prüfen (`New-WorkerPerfEventIncidents`, Zeile 355, und die Stellen mit `'ereignis'`
-  in `src/WorkerPerf.Guidance.ps1`); Weg 2 sieht nach weniger Eingriffen aus.
-- **Stand `main`:** `ceef9cd` (ohne Stufe 2a). Der Benutzer hat am 02.12. „Ok mach weiter“ geantwortet; die Übernahme
+- **Stufe 2b des Schreibcaches (02.12.2026, Plan `docs/superpowers/plans/2026-12-02-schreibcache-stufe2b.md`), auf dem
+  Branch `claude/brave-newton-q8eptd`, noch nicht auf `main`:** der Bericht meldet ein knappes Cache-Laufwerk als
+  Vorfall vom Typ `ereignis` mit der Art `cache` („Warnung aus Messwerten“). Warnung, wenn das Laufwerk beim Wachstum
+  der letzten 30 Minuten in unter 60 Minuten voll wäre (frühestens nach 10 Minuten, nur bei Abnahme); kritisch unter
+  10 % oder unter 2 GB frei. Die Zahlen stehen im Block `cache` von `src/thresholds.json`, ohne Soll-Ist-Zeile.
+  - Regel: `New-WorkerPerfCacheIncidents` in `src/WorkerPerf.Events.ps1`, Einstellungen `Read-WorkerPerfCacheSettings`
+    in `src/WorkerPerf.EventConfig.ps1`, Berichtsfeld `event.cache`, Aufruf in `src/New-WorkerPerfReport.ps1` nur bei
+    gemessenem `mcs.cache`.
+  - Anleitung: Situation `cache` in `src/guidance.de.json` (drei Kennungen `cache.*` im Nachweis), Bedingung
+    `cache.critical`, Sicht des Benutzers `userView.eventCache`, Teil `lagebild.partCache`, Kennzahl `kpis.cache`. Der
+    Vorfall zählt weder zu „Absturz oder Fehler“ noch zu den Minuten mit spürbarer Störung; kritisch färbt rot.
+  - Seite: `renderCacheDetail` in `src/report-template.html`, Prüfung `checkCacheIncident`.
+  - Simulation: Szene `cache` im Drehbuch „Stunde“ (ab Minute 40 wächst die Überlaufdatei um 1,8 GB je Minute); die
+    Stunde hat damit 13 Vorfälle der Messung, die Vorfälle des Rückblicks tragen die Nummern 14 bis 17.
+  - Abweichungen vom Kurzentwurf stehen im Entwurf, Abschnitt „Umgesetzt am 02.12.2026“.
+  - Ein Reviewer: kein wichtiger Befund, keine Korrekturrunde. Komplette Suite auf `c70a932`: Ergebnis wird nachgetragen (der Lauf war beim Schreiben noch nicht beendet).
+    Browser-Prüfungen: je Schema hell und dunkel und die einmaligen ohne `checkAddress` bestanden.
+- **Dem Benutzer vorzulegen (aus dem Review, nicht umgesetzt):**
+  1. Die Zahlen der Vorausschau (Abnahme, „voll um“) stammen vom ersten Takt der Warnung, also vom langsamsten Moment
+     des Vorfalls. In der Demo nennt der Satz „um 11:45 voll“, beim Tempo am Ende wäre es etwa 11:00. Vorschlag: die
+     Vorausschau des letzten Takts des Vorfalls nennen.
+  2. Ein einzelner großer Schreibvorgang in den Minuten 10 bis 30 löst die Warnung aus, derselbe später nicht (das
+     Fenster ist anfangs kurz). Folgt der entschiedenen Regel; beim ersten echten Lauf beobachten.
+  3. Der Vorfall des Cache-Laufwerks steht in der Demo auf Rang 10 und schiebt den Ausfall der Druckwarteschlange auf
+     Rang 11, also aus den zehn Karten.
+- **Gesammelte Kleinigkeiten aus Stufe 2b:** „Frei zuletzt“ und „Seit … unter der Grenze“ meinen das Ende des Vorfalls,
+  nicht der Messung; die Grenze im Satz wird ab 10 auf ganze Zahlen gerundet (12,5 % wird 13 %), die Seite zeigt 12,5;
+  der Block `cache` wird nur geprüft, wenn der Schreibcache gemessen wurde, und `forecastMinMinutes` größer als
+  `forecastWindowMinutes` schaltet die Warnung still ab; die Bedeutung im Katalog setzt einen Cache im Arbeitsspeicher
+  voraus; der erste Prüfschritt nennt „Zahlen des Vorfalls“ statt des Abschnitts „Belege“; die Sicht des Benutzers
+  steht zweimal (Katalog und `concerned.cache` in den Texten); die Reihenfolge der Schritte von Vorfall 13 ist im
+  Katalogtest nicht festgehalten; einige geänderte Erwartungen tragen keine Kennzeichnung (`tests/Report.Tests.ps1`
+  um Zeile 802 und 1115, zwei Zeilen `kpis.Keys` und die Zeile `Value` in `tests/Guidance.Tests.ps1`, `partCache` in
+  `tests/Skip.Tests.ps1`); auf der Seite ungeprüft sind die Stufe Warnung allein, ein Laufwerk ohne Größe und die
+  maskierte Seite; kein Berichtstest mit `-From/-To`. Zu prüfen: ob sich die Cache-Werte eines vorhandenen
+  Maschinenkatalogs doch ändern lassen (die Abhilfe `cache.neuer-katalog-groesseres-laufwerk` zitiert „Create machine
+  catalogs“; die Seite zum Verwalten von Katalogen wurde nicht gelesen).
+- **Nächster Schritt:** Entscheidung des Benutzers zu den drei vorgelegten Punkten, danach Übernahme nach `main` nur
+  mit ausdrücklichem OK für genau den Stand.
+- **Stand `main`:** `ceef9cd` (ohne Stufe 2a und 2b). Der Benutzer hat am 02.12. „Ok mach weiter“ geantwortet; die Übernahme
   wurde von der Berechtigungsprüfung der Sitzung abgelehnt und braucht ein ausdrückliches OK für den Stand.
 - Browser-Prüfungen dieser Umgebung: `checkAddress` scheitert um 1 px und bricht einen ganzen Lauf ab; deshalb
   `--only PER_SCHEME` je Schema und die einmaligen Prüfungen ohne `checkAddress` aufrufen.
