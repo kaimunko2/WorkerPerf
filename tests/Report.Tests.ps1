@@ -466,7 +466,7 @@ Describe 'Ereignisdaten im Einzelnen' {
         $cutOut = Join-Path $TestDrive 'cache-cut.html'
         [void](& (Join-Path $PSScriptRoot '../src/New-WorkerPerfReport.ps1') -Path $R.Run -OutFile $cutOut -From (Get-ServerTime $R.Run ($c.start - 120000)) -To (Get-ServerTime $R.Run $c.end) 6>$null)
         $cut = @((Get-ReportData $cutOut).incidents | Where-Object { $_.event -and $_.event.kind -eq 'cache' })
-        $cut.Count | Should -Be 1; $cut[0].event.cache.stage | Should -Be 'crit'; $cut[0].end | Should -Be $c.end
+        $cut.Count | Should -Be 1; $cut[0].event.cache.stage | Should -Be 'crit'; ($c.end - $cut[0].end) | Should -BeIn @(0, 2000)   # der Ausschnitt endet am letzten Takt vor -To
         # die Warnung braucht zehn Minuten Messung: im Ausschnitt beginnt sie spaeter als in der ganzen Aufzeichnung
         $cut[0].event.cache.warnAt | Should -BeGreaterThan $c.event.cache.warnAt; $cut[0].event.cache.dropMin | Should -BeLessThan 30
         # Kleinigkeiten Schreibcache: der Block "cache" wird auch dort geprueft, wo der Schreibcache nicht gemessen wurde
