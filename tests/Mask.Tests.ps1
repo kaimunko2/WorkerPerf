@@ -1323,7 +1323,7 @@ Describe 'Simulierte Stunde, maskiert' {
             # the fields without names are there (16 incidents and the summary) and differ from the named version only by the mask
             $da = Get-ReportData $a; $db = Get-ReportData $b
             # Aussage geaendert (Task 16): dazu die 80 Pruefungen und 11 Bereiche des Zustandsbilds
-            @([regex]::Matches([IO.File]::ReadAllText($a), '"anonymous":"').Count) | Should -Be 108
+            @([regex]::Matches([IO.File]::ReadAllText($a), '"anonymous":"').Count) | Should -Be 109  # Aussage geaendert (Schreibcache 2b)
             $db.copyAll.anonymous | Should -BeExactly $db.copyAll.named; $da.copyAll.anonymous | Should -Not -BeExactly $da.copyAll.named
         }
         It 'maskiert die simulierte Stunde, ohne die Laufzeit zu verdoppeln' {                        # Review Focus 5

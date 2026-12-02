@@ -609,7 +609,7 @@ Describe 'Ereignisvorfaelle der simulierten Stunde' {
             $now + @(New-WorkerPerfEventIncidents -Events $before -Config $Cfg -Settings $set -Drivers @($M.PrintDrivers) -FirstId ($now.Count + 1) -Before)
         }
         $script:SimInc = @(& $build); $script:SimInc2 = @(& $build)
-        $script:SimExp = @(Get-Content (Join-Path $run 'expected.json') -Raw | ConvertFrom-Json | Where-Object Type -eq 'ereignis')
+        $script:SimExp = @(Get-Content (Join-Path $run 'expected.json') -Raw | ConvertFrom-Json | Where-Object { $_.Type -eq 'ereignis' -and $_.Kind -ne 'cache' })   # ohne das Cache-Laufwerk: es entsteht aus Messwerten (Schreibcache 2b)
         # Muster der Messzeit gegen die Leistungsvorfaelle der Stunde
         $th = Read-WorkerPerfThresholds (Join-Path $run 'thresholds.json')
         $script:SimPerf = @(Join-WorkerPerfIncidents -Findings @(Get-WorkerPerfFindings -Series @(Get-WorkerPerfSeries $M $th) -Thresholds $th))
@@ -1656,5 +1656,40 @@ Describe 'Vorfall des Cache-Laufwerks (Schreibcache 2b)' {
         # der aelteste Messwert im Fenster zaehlt: beginnt die Messung spaeter, beginnt auch die Wartezeit spaeter
         $c = New-CacheTicks @(@(0, 20480), @(20, 11480)); foreach ($k in 0..59) { $c.F[$k] = [double]::NaN }
         (Get-CacheInc $c)[0].StartMs | Should -Be ($T0 + 900000)
+    }
+    It 'sagt den Vorfall in einem Satz ohne Sitzungen, Module und Muster' {
+        $both = (Get-CacheInc (New-CacheTicks @(@(0, 20480), @(40, 2480))))[0]
+        Get-Text $both 60 | Should -BeExactly ('23:23:20–23:53:20: Das Cache-Laufwerk ist fast voll. Frei zuletzt 2,4 von 60,0 GB (4,0 %). In den 10 Minuten vor 23:23 nahm der freie Platz ' +
+            'um 4,4 GB ab; bei diesem Tempo wäre das Laufwerk um 23:58 voll gewesen. Seit 23:45 unter der Grenze von 10 %.')
+        $warn = (Get-CacheInc (New-CacheTicks @(@(0, 20480), @(20, 11480))))[0]
+        Get-Text $warn 60 | Should -BeExactly ('23:23:20–23:33:20: Das Cache-Laufwerk läuft voll. Frei zuletzt 11,2 von 60,0 GB (18,7 %). In den 10 Minuten vor 23:23 nahm der freie Platz ' +
+            'um 4,4 GB ab; bei diesem Tempo wäre das Laufwerk um 23:58 voll gewesen.')
+        $pct = (Get-CacheInc (New-CacheTicks @(@(0, 5120), @(5, 5120))))[0]
+        Get-Text $pct 60 | Should -BeExactly '23:13:20–23:18:20: Das Cache-Laufwerk ist fast voll. Frei zuletzt 5,0 von 60,0 GB (8,3 %). Seit 23:13 unter der Grenze von 10 %.'
+        $gb = (Get-CacheInc (New-CacheTicks @(@(0, 1945), @(5, 1945)) 15360))[0]
+        Get-Text $gb 60 | Should -BeExactly '23:13:20–23:18:20: Das Cache-Laufwerk ist fast voll. Frei zuletzt 1,9 von 15,0 GB (12,7 %). Seit 23:13 unter der Grenze von 2 GB.'
+        $zero = (Get-CacheInc (New-CacheTicks @(@(0, 0), @(5, 0)) 0))[0]
+        Get-Text $zero 60 | Should -BeExactly '23:13:20–23:18:20: Das Cache-Laufwerk ist fast voll. Frei zuletzt 0,0 GB. Seit 23:13 unter der Grenze von 2 GB.'
+        # der Teil nach dem Zeitraum, wie ihn der Kopiertext druckt
+        Get-WorkerPerfEventIncidentDetailText -Incident $pct -Model $null -Texts $Texts -Config $Cfg -OffsetMinutes 60 |
+            Should -BeExactly 'Das Cache-Laufwerk ist fast voll. Frei zuletzt 5,0 von 60,0 GB (8,3 %). Seit 23:13 unter der Grenze von 10 %.'
+    }
+    It 'gibt die Zahlen des Vorfalls in die Berichtsdaten' {
+        $both = (Get-CacheInc (New-CacheTicks @(@(0, 20480), @(40, 2480))))[0]
+        $o = ConvertTo-WorkerPerfEventIncidentOut -Incident $both -Text 'x' -Focus $false -Near $false -Texts $Texts -OffsetMinutes 60
+        $o.type | Should -Be 'ereignis'; $o.severity | Should -Be 2; $o.event.kind | Should -Be 'cache'; $o.event.count | Should -Be 2; @($o.events).Count | Should -Be 2
+        @($o.events | ForEach-Object { $_.kind }) | Should -Be @('cache-warn', 'cache-crit'); $o.events[0].offsetMin | Should -Be 60; $o.events[0].text | Should -Be ''
+        $c = $o.event.cache
+        @($c.Keys) | Should -Be @('stage', 'warnAt', 'critAt', 'critReason', 'freeEndGB', 'freeMinGB', 'totalGB', 'freePctEnd', 'dropGB', 'dropMin', 'fullAt', 'limits')
+        $c.stage | Should -Be 'crit'; $c.critReason | Should -Be 'pct'; $c.warnAt | Should -Be ($T0 + 600000); $c.critAt | Should -Be $both.Cache.CritMs; $c.fullAt | Should -Be $both.Cache.FullMs
+        $c.freeEndGB | Should -Be 2.4; $c.freeMinGB | Should -Be 2.4; $c.totalGB | Should -Be 60; $c.freePctEnd | Should -Be 4; $c.dropGB | Should -Be 4.4; $c.dropMin | Should -Be 10
+        @($c.limits.Keys) | Should -Be @('windowMin', 'minMin', 'fullMin', 'critPct', 'critGB'); $c.limits.windowMin | Should -Be 30; $c.limits.critGB | Should -Be 2
+        $pct = ConvertTo-WorkerPerfEventIncidentOut -Incident (Get-CacheInc (New-CacheTicks @(@(0, 5120), @(5, 5120))))[0] -Text 'x' -Focus $false -Near $false -Texts $Texts -OffsetMinutes 60
+        $pct.event.cache.warnAt | Should -BeNullOrEmpty; $pct.event.cache.dropGB | Should -BeNullOrEmpty; $pct.event.cache.fullAt | Should -BeNullOrEmpty; $pct.event.cache.stage | Should -Be 'crit'
+        $zero = ConvertTo-WorkerPerfEventIncidentOut -Incident (Get-CacheInc (New-CacheTicks @(@(0, 0), @(5, 0)) 0))[0] -Text 'x' -Focus $false -Near $false -Texts $Texts -OffsetMinutes 60
+        $zero.event.cache.freePctEnd | Should -BeNullOrEmpty; $zero.event.cache.totalGB | Should -Be 0
+        # jeder andere Vorfall aus Ereignissen hat das Feld, leer
+        $ev = ConvertTo-WorkerPerfEventIncidentOut -Incident (Get-Inc @(New-Ev 0))[0] -Text 'x' -Focus $false -Near $false -Texts $Texts -OffsetMinutes 0
+        $ev.event.Contains('cache') | Should -BeTrue; $ev.event.cache | Should -BeNullOrEmpty
     }
 }

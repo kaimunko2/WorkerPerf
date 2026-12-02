@@ -140,6 +140,8 @@
     "incidents[].event.kind": "keyword",
     "incidents[].event.key": "name",
     "incidents[].event.group": "keyword",
+    "incidents[].event.cache.stage": "keyword",
+    "incidents[].event.cache.critReason": "keyword",
     "incidents[].event.users[]": "name",
     "incidents[].event.app": "name",
     "incidents[].event.service": "name",

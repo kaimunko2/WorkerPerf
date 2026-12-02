@@ -45,7 +45,8 @@ $script:WorkerPerfMaskKeywordFields = @(
     'health.state', 'health.catalogueVersion', 'grade', 'apps.state', 'checks.app', 'source.date', 'checks.relates', 'raw.area',
     'raw.state', 'raw.reason', 'incidents.health', 'checks.cause',
     'classes.level', 'classes.sources', 'unchecked.missing', 'sizing.catalogueVersion', 'sources.kind', 'sources.date', 'signals.sources',
-    'axis', 'classIds', 'projection.kind', 'meta.catalogueVersion', 'result.key', 'recommendations.sources', 'meta.mask')
+    'axis', 'classIds', 'projection.kind', 'meta.catalogueVersion', 'result.key', 'recommendations.sources', 'meta.mask',
+    'cache.stage', 'cache.critReason')
 
 $script:WorkerPerfMaskIpv4Text = '(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)'
 $script:WorkerPerfMaskIpv4 = New-Object System.Text.RegularExpressions.Regex ('^' + $script:WorkerPerfMaskIpv4Text + '$')

@@ -76,6 +76,8 @@ function New-SimRoleFile([string]$Path) {
 function New-NoFindingThresholdFile([string]$Path) {
     $t = Get-Content (Join-Path $PSScriptRoot '../src/thresholds.json') -Raw | ConvertFrom-Json
     foreach ($e in $t.thresholds) { $e.warn = 1e9; $e.crit = 1e9 }
+    # auch das Cache-Laufwerk meldet nichts: Grenzen, die kein Messwert unterschreitet
+    $t.cache.critFreePct = 0.001; $t.cache.critFreeGB = 0.001; $t.cache.forecastFullMinutes = 0.001
     [IO.File]::WriteAllText($Path, ($t | ConvertTo-Json -Depth 6)); $Path
 }
 function Get-ServerTime([string]$Run, [long]$Ms) {

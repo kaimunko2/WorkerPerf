@@ -858,7 +858,15 @@ Set-WorkerPerfEventSessions -Events $events -Model $model -Config $eventConfig
 $eventIncidents = @(New-WorkerPerfEventIncidents -Events $events -Config $eventConfig -Settings $eventSettings -Drivers $printDrivers -FirstId ($incidents.Count + 1))
 Add-WorkerPerfEventPatterns -Incidents $eventIncidents -AllEvents $events -Model $model -Thresholds $thresholds -Settings $eventSettings -Config $eventConfig `
     -Roles $roles -Drivers $printDrivers -PerfIncidents $incidents -Skip ([string[]]@($model.Skip))
-$lookback = Get-WorkerPerfLookback -Model $model -Config $eventConfig -Settings $eventSettings -Roles $roles -FirstId ($incidents.Count + $eventIncidents.Count + 1) -ReportedWallMs $reportedWallMs
+# The cache drive of MCS runs short (block "cache" of the threshold file): incidents from the measured values, numbered
+# after the incidents from events. Without the measurement (no MCS I/O, an older capture) there is none.
+$cacheIncidents = @()
+if ([bool]$model.Measured['mcs.cache']) {
+    $cacheSettings = Read-WorkerPerfCacheSettings $ThresholdFile
+    $cacheIncidents = @(New-WorkerPerfCacheIncidents -TimeMs ([long[]]$tick.TimeMs) -FreeMB ([double[]]$tick.Raw['CacheFreeMB']) -TotalMB ([double[]]$tick.Raw['CacheTotalMB']) `
+            -Settings $cacheSettings -FirstId ($incidents.Count + $eventIncidents.Count + 1) -OffsetMinutes $eventOffset)
+}
+$lookback = Get-WorkerPerfLookback -Model $model -Config $eventConfig -Settings $eventSettings -Roles $roles -FirstId ($incidents.Count + $eventIncidents.Count + $cacheIncidents.Count + 1) -ReportedWallMs $reportedWallMs
 $beforeIncidents = @($lookback.Incidents)
 $printState = Get-WorkerPerfPrintState -Model $model -EventIncidents (@($eventIncidents) + @($beforeIncidents))
 
@@ -1303,6 +1311,7 @@ foreach ($inc in $incidents) {
     $incOut.Add($entry)
 }
 foreach ($inc in $eventIncidents) { $incOut.Add((ConvertTo-EventIncidentEntry $inc)) }
+foreach ($inc in $cacheIncidents) { $incOut.Add((ConvertTo-EventIncidentEntry $inc)) }
 
 #endregion
 

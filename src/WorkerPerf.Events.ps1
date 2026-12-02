@@ -1097,6 +1097,13 @@ function Get-WorkerPerfUncheckedStatements([object[]]$Unchecked, $Texts) {
     }
 }
 
+function Format-WorkerPerfCacheNumber([double]$Value) {
+    # A number with one decimal and a decimal comma, independent of the installed culture.
+    return ([Math]::Round($Value, 1, [MidpointRounding]::AwayFromZero)).ToString('0.0', [System.Globalization.CultureInfo]::InvariantCulture).Replace('.', ',')
+}
+
+function Format-WorkerPerfCacheGB([double]$MB) { return (Format-WorkerPerfCacheNumber ($MB / 1024.0)) }
+
 function Get-WorkerPerfEventIncidentTextParts {
     # The sentence of an event incident in two parts (Head + Detail is the sentence): Head is the time span with its
     # ': ', Detail the rest (see Get-WorkerPerfEventIncidentText).
@@ -1111,6 +1118,28 @@ function Get-WorkerPerfEventIncidentTextParts {
     $clock = Format-WorkerPerfEventSpan ([long]$inc.StartMs) ([long]$inc.EndMs) $startOffset $endOffset $withDate
     $startDay = Format-WorkerPerfEventDate ([long]$inc.StartMs) $startOffset
     $kind = [string]$inc.Kind
+    if ($kind -eq 'cache') {
+        # the cache drive of MCS: its own sentence from the measured values; nothing on sessions, modules or patterns
+        $c = $inc.Cache
+        $split = Split-WorkerPerfSpanTemplate ([string]$Texts['event.cache.' + [string]$c.Stage])
+        $hm = { param($ms) (Format-WorkerPerfClock ([long]$ms) $OffsetMinutes).Substring(0, 5) }
+        $sbc = New-Object System.Text.StringBuilder
+        [void]$sbc.Append(($split[1] -f $clock))
+        $free = Format-WorkerPerfCacheGB ([double]$c.FreeEndMB)
+        if ([double]$c.TotalMB -gt 0) {
+            [void]$sbc.Append(($Texts['cache.free'] -f $free, (Format-WorkerPerfCacheGB ([double]$c.TotalMB)), (Format-WorkerPerfCacheNumber (100.0 * [double]$c.FreeEndMB / [double]$c.TotalMB))))
+        }
+        else { [void]$sbc.Append(($Texts['cache.free.nosize'] -f $free)) }
+        if ($null -ne $c.WarnMs) {
+            $minutes = [int][Math]::Round([double]$c.DropMinutes, 0, [MidpointRounding]::AwayFromZero)
+            [void]$sbc.Append(($Texts['cache.forecast'] -f $minutes, (& $hm $c.WarnMs), (Format-WorkerPerfCacheGB ([double]$c.DropMB)), (& $hm $c.FullMs)))
+        }
+        if ($null -ne $c.CritMs) {
+            if ([string]$c.CritReason -eq 'pct') { $limit = Format-WorkerPerfTextNumber ([double]$c.Limits.CritFreePct) } else { $limit = Format-WorkerPerfTextNumber ([double]$c.Limits.CritFreeGB) }
+            [void]$sbc.Append(($Texts['cache.crit.' + [string]$c.CritReason] -f (& $hm $c.CritMs), $limit))
+        }
+        return @{ Head = ($split[0] -f $clock); Detail = $sbc.ToString() }
+    }
     $subject = ''
     switch ($kind) {
         'crash' { $subject = [string]$inc.App }
@@ -1446,6 +1475,24 @@ function ConvertTo-WorkerPerfDetailOut($Detail, [int]$OffsetMinutes) {
     return $out
 }
 
+function ConvertTo-WorkerPerfCacheOut($Cache) {
+    # The numbers of an incident of the cache drive for the report (event.cache; $null for every other incident): GB with
+    # one decimal, times in ms, what the incident does not have is $null; limits: the settings the rule used.
+    if ($null -eq $Cache) { return $null }
+    $gb = { param($mb) if ($null -eq $mb) { return $null }; [Math]::Round([double]$mb / 1024.0, 1, [MidpointRounding]::AwayFromZero) }
+    $pct = $null
+    if ([double]$Cache.TotalMB -gt 0) { $pct = [Math]::Round(100.0 * [double]$Cache.FreeEndMB / [double]$Cache.TotalMB, 1, [MidpointRounding]::AwayFromZero) }
+    $dropMin = $null
+    if ($null -ne $Cache.DropMinutes) { $dropMin = [int][Math]::Round([double]$Cache.DropMinutes, 0, [MidpointRounding]::AwayFromZero) }
+    $l = $Cache.Limits
+    return [ordered]@{
+        stage = [string]$Cache.Stage; warnAt = $Cache.WarnMs; critAt = $Cache.CritMs; critReason = [string]$Cache.CritReason
+        freeEndGB = (& $gb $Cache.FreeEndMB); freeMinGB = (& $gb $Cache.FreeMinMB); totalGB = (& $gb $Cache.TotalMB); freePctEnd = $pct
+        dropGB = (& $gb $Cache.DropMB); dropMin = $dropMin; fullAt = $Cache.FullMs
+        limits = [ordered]@{ windowMin = [double]$l.WindowMinutes; minMin = [double]$l.MinMinutes; fullMin = [double]$l.FullMinutes; critPct = [double]$l.CritFreePct; critGB = [double]$l.CritFreeGB }
+    }
+}
+
 function ConvertTo-WorkerPerfEventIncidentOut {
     # An event incident for the report: every key of a performance incident with neutral values (type 'ereignis'), the
     # incident's kept records as events, and the event part (kind, key, counts, users, modules, codes, patterns with
@@ -1481,6 +1528,7 @@ function ConvertTo-WorkerPerfEventIncidentOut {
         codes = @(@($inc.Codes) | Where-Object { $null -ne $_ } | ForEach-Object { [ordered]@{ code = [string]$_.Code; text = [string]$_.Text; count = [int]$_.Count } })
         app = [string]$inc.App; service = [string]$inc.Service; driver = [string]$inc.Driver; printer = [string]$inc.Printer; source = [string]$inc.Source
         before = $before; patterns = $patterns; unchecked = $unchecked; overlap = [int[]]@($inc.Overlap); companions = $companions
+        cache = (ConvertTo-WorkerPerfCacheOut (Get-WorkerPerfField $inc 'Cache'))
     }
     return [ordered]@{
         id = [int]$inc.Id; type = 'ereignis'; chronic = $false; severity = [int]$inc.Severity

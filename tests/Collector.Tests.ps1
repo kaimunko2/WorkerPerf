@@ -159,7 +159,7 @@ function Get-WorkerPerfEvents { param([datetime]$Since) throw 'Testfehler im Ere
         foreach ($name in $WorkerPerfHeaders.Keys) { Get-Content (Join-Path $FailRun $name) -TotalCount 1 | Should -Be $WorkerPerfHeaders[$name] }
     }
     It 'bleibt auswertbar und zeigt die Fehler im Bericht' {
-        $FailData.incidents.Count | Should -Be 8; $FailData.meta.endReason | Should -Be 'duration'
+        $FailData.incidents.Count | Should -Be 9; $FailData.incidents[8].event.kind | Should -Be 'cache'; $FailData.meta.endReason | Should -Be 'duration'  # Aussage geaendert (Schreibcache 2b)
         $q = $FailData.quality
         @($q.sourceErrors).source | Should -Be @('events', 'fast', 'snapshot')
         ($q.sourceErrors | Where-Object source -eq 'events').count | Should -Be 61                               # Aussage geaendert (P1-R34)
@@ -290,7 +290,7 @@ function Get-WorkerPerfPrintQueues { throw 'Testfehler bei den Warteschlangen' }
         $d = Get-ReportData $out
         # Aussage geaendert (Task 8): neben den acht Leistungsvorfaellen stehen die vier Ereignisvorfaelle der Messzeit im Bericht;
         # ohne Rueckblick und Treiberliste bleiben diese Teile leer
-        @($d.incidents | Where-Object type -ne 'ereignis').Count | Should -Be 8; @($d.incidents | Where-Object type -eq 'ereignis').Count | Should -Be 4
+        @($d.incidents | Where-Object type -ne 'ereignis').Count | Should -Be 8; @($d.incidents | Where-Object type -eq 'ereignis').Count | Should -Be 5  # Aussage geaendert (Schreibcache 2b)
         @($d.before.incidents).Count | Should -Be 0; @($d.print.drivers).Count | Should -Be 0
         $labels = @{}; foreach ($e in @($d.quality.sourceErrors)) { $labels[$e.source] = $e.label }
         $labels['eventsbefore'] | Should -Be 'Ereignisse vor der Messung'; $labels['printdrivers'] | Should -Be 'Druckertreiber'; $labels['printqueues'] | Should -Be 'Druckwarteschlangen'
