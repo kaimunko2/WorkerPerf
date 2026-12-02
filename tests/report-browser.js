@@ -1689,8 +1689,27 @@ async function checkCacheIncident(browser, dir, scheme) {          // Schreibcac
   ok(!/undefined|NaN|null/.test(all), 'keine leeren Werte im Text');
   await showExpert(page);
   ok((await page.locator(`#incList .inc[data-id="${inc[0].id}"]`).innerText()).includes('Warnung aus Messwerten'), 'Eintrag der Expertenansicht');
+  // Kleinigkeiten Schreibcache: the warning alone on a drive without a size (the data of the page changed in place)
+  await page.evaluate((id) => {
+    const i = D.incidents.find((x) => x.id === id); i.severity = 1; i.events = i.events.filter((e) => e.kind === 'cache-warn');
+    Object.assign(i.event.cache, { stage: 'warn', critAt: null, critReason: '', totalGB: 0, freePctEnd: null });
+  }, inc[0].id);
+  await openIncident(page, D.incidents.find((i) => i.type !== 'ereignis').id);
+  const warnOnly = await (await openIncident(page, inc[0].id)).locator('.iv-evbody').innerText();
+  ok(!warnOnly.includes('Kritisch ab') && warnOnly.includes('Warnung ab ') && await page.locator('#incident .cachemarks li').count() === 1, 'nur Warnung: keine kritische Stufe');
+  ok(warnOnly.includes(`Frei am Ende des Vorfalls ${de(c.freeEndGB, 1)} GB`) && !/GB von |\(–|undefined|NaN|null/.test(warnOnly.split('Stufen der Meldung')[0]), 'Laufwerk ohne Groesse: nur der freie Platz: ' + warnOnly.split('Stufen der Meldung')[0]);
   ok(page.errors.length === 0, 'Skriptfehler: ' + page.errors.join(' | '));
   await page.close();
+  // the masked page shows the same incident
+  const m = await open(browser, path.join(dir, 'report-masked.html'), scheme);
+  const mi = m.D.incidents.find((i) => i.type === 'ereignis' && i.event.kind === 'cache');
+  const mText = await (await openIncident(m.page, mi.id)).locator('.iv-evbody').innerText();
+  ok(mi.event.cache.stage === 'crit' && mText.includes(mi.text) && mText.includes('Kritisch ab ') && m.page.errors.length === 0, 'maskierte Seite zeigt den Vorfall');
+  await m.page.close();
+  // a recording without the write cache has no such incident and no part of the Lagebild
+  const o = await open(browser, path.join(dir, 'report-old.html'), scheme);
+  ok(!o.D.incidents.some((i) => i.type === 'ereignis' && i.event.kind === 'cache') && !(await o.page.locator('#bandSentence').innerText()).includes('Cache-Laufwerk') && !(await o.page.locator('#findHead').innerText()).includes('Warnung aus Messwerten'), 'ohne Schreibcache: kein Vorfall, kein Teil im Lagebild');
+  await o.page.close();
 }
 async function checkEvents(browser, dir, scheme) {                 // Ereignisse, Abstuerze, Drucken
   const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
@@ -3157,6 +3176,16 @@ async function checkClasses(browser, dir, scheme) {                // Groesse: E
   ok(/GB frei/.test(cacheText) && /\(\d+(,\d)? %\)/.test(cacheText) && /von 60(,0)? GB Laufwerk/.test(cacheText), 'Schreibcache: freier Platz, Anteil und Laufwerk: ' + cacheText);
   ok(/um \d+(,\d)? GB gewachsen: Schreibvorgänge gingen auf das Cache-Laufwerk \(der Cache im Arbeitsspeicher reichte nicht oder ist nicht eingerichtet\)/.test(cacheText), 'Schreibcache: Hinweis auf den Überlauf ohne Behauptung über den Cache im Arbeitsspeicher: ' + cacheText);
   ok(cacheText.includes('am Ende der Messung') && !cacheText.includes('zuletzt gemessen'), 'Schreibcache: bis zum Ende gemessen');
+  // Kleinigkeiten Schreibcache: the tile follows the chosen range (the first 20 minutes: slow growth, more free space)
+  const ranged = await page.evaluate(() => {
+    const t0 = D.tickT[0], t1 = t0 + 20 * 60000; window.WP.setZoom(t0, t1);
+    const el = document.querySelector('#cacheTiles .tile'), text = el.innerText, flag = el.dataset.range;
+    let last = -1; for (let k = 0; k < D.tickT.length && D.tickT[k] <= t1; k++) if (D.host.cacheFree[k] != null) last = k;
+    window.WP.resetZoom();
+    return { text, flag, free: D.host.cacheFree[last], end: D.cache.freeEndGB, after: document.querySelector('#cacheTiles .tile').innerText };
+  });
+  ok(ranged.flag === '1' && ranged.text.includes('am Ende des gewählten Zeitraums') && ranged.text.includes(ranged.free.toFixed(1).replace('.', ',')) && ranged.free > ranged.end, 'Schreibcache: Kachel folgt dem Zeitraum: ' + ranged.text);
+  ok(ranged.text.includes('im gewählten Zeitraum um') && ranged.after.includes('am Ende der Messung') && !/undefined|NaN|null/.test(ranged.text), 'Schreibcache: Wachstum im Zeitraum, danach wieder die ganze Messung');
   // a recording whose cache drive became unreadable: the tile says when it was last measured, not "am Ende" (Befund I2)
   const stale = await page.evaluate(() => { const keep = Object.assign({}, D.cache); D.cache.complete = false; D.cache.lastT = D.tickT[10]; const html = cacheTile(); Object.assign(D.cache, keep);
     const box = document.createElement('div'); box.innerHTML = html; return box.textContent; });

@@ -1118,7 +1118,8 @@ Der Bericht kopiert über die Zwischenablage des Browsers, sonst über den älte
   Überlaufdatei `mcsdif.vhdx`, darunter beide als Kurve. Ist die Überlaufdatei während der Messung um mindestens 100 MB
   gewachsen, sagt die Kachel, dass Schreibvorgänge auf das Cache-Laufwerk gingen (der Cache im Arbeitsspeicher reichte
   nicht oder ist nicht eingerichtet). Wurde das Laufwerk im Lauf der Messung unlesbar, nennt die Kachel die Uhrzeit des
-  letzten gemessenen Takts statt „am Ende der Messung“. Der Abschnitt selbst ist eine Anzeige ohne
+  letzten gemessenen Takts statt „am Ende der Messung“. Mit einem gewählten Zeitraum zeigt die Kachel den Stand am
+  Ende dieses Zeitraums und das Wachstum der Überlaufdatei darin. Der Abschnitt selbst ist eine Anzeige ohne
   Bewertung; auf Servern ohne MCS I/O und bei älteren Aufzeichnungen fehlt er.
 - **Meldung zum Cache-Laufwerk:** Wird der Platz auf dem Cache-Laufwerk knapp, meldet der Bericht das als eigenen
   Vorfall „Warnung aus Messwerten“ mit Prüfschritten, Abhilfen und Ansprechpartnern. Er hat zwei Stufen:
@@ -1129,11 +1130,12 @@ Der Bericht kopiert über die Zwischenablage des Browsers, sonst über den älte
   Die Zahlen stehen in `thresholds.json` im Block `cache` (`forecastWindowMinutes`, `forecastMinMinutes`,
   `forecastFullMinutes`, `critFreePct`, `critFreeGB`; `groupMinutes` ist die Lücke, nach der ein neuer Vorfall
   beginnt) und lassen sich dort ändern; eine Soll-Ist-Zeile gibt es dafür nicht. Der Vorfall nennt den freien Platz
-  zuletzt, die Abnahme, die Uhrzeit, zu der das Laufwerk bei diesem Tempo voll gewesen wäre, und seit wann welche
+  an seinem Ende, die Abnahme, die Uhrzeit, zu der das Laufwerk bei diesem Tempo voll gewesen wäre, und seit wann welche
   Grenze unterschritten ist. Im Lagebild steht er als eigener Teil „Platzmangel auf dem Cache-Laufwerk“; er färbt das
   Band gelb, in der kritischen Stufe rot. Er zählt nicht zu den Abstürzen und Fehlern und nicht zu den Minuten mit
   spürbarer Störung, weil die Benutzer erst etwas merken, wenn das Laufwerk voll ist. Der Vorfall entsteht aus den
-  Messwerten und deshalb auch ohne Ereignisprotokolle (`-Skip Ereignisse`). Auf Servern ohne MCS I/O und bei älteren
+  Messwerten und deshalb auch ohne Ereignisprotokolle (`-Skip Ereignisse`). Auch `-Skip Laufwerke` lässt den
+  Schreibcache nicht weg: Abschnitt und Meldung bleiben, weil diese Messung nichts kostet. Auf Servern ohne MCS I/O und bei älteren
   Aufzeichnungen gibt es keine Meldung und keinen Hinweis.
 - **Reiter** mit den Tabellen:
 

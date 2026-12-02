@@ -1794,11 +1794,31 @@ function sizingTiles(z) {
       `<div class="value">${fmt(perf.max, 1)}<small> % Max</small></div><div class="extra">P95 ${fmt(perf.p95, 1)} % · ohne Bewertung</div>` +
       `<div class="extra">${util ? `${esc(sig("cpu.utility").label || "Geleistete Arbeit")}: P95 ${fmt(util.p95, 1)} %` : "geleistete Arbeit: nicht gemessen"}</div></div>`);
 }
-// the write cache of MCS (storage optimisation): one tile from the summary of the recording; "" when it was not measured
+// the write cache of MCS (storage optimisation): one tile from the summary of the recording, or from the chosen range; "" when it was not measured
 const CACHE_NOTE = "Server aus MCS mit Speicheroptimierung schreiben Änderungen zuerst in einen Cache im Arbeitsspeicher und, wenn der nicht reicht, in die Überlaufdatei mcsdif.vhdx auf dem Cache-Laufwerk. " +
   "Ist dieses Laufwerk voll, werden die Sitzungen unbenutzbar. Die Überlaufdatei wird bis zum Neustart des Servers nicht kleiner.";
-function cacheTile() {
+function cacheTile(z) {
   const c = D.cache; if (!c || !c.measured || c.freeEndGB == null) return "";
+  // a chosen range: the values of its last measured tick and the growth within it, from the series of the chart; a range
+  // without a measured tick keeps the values of the recording
+  let r = null;
+  if (z && H_.cacheFree) {
+    const T = GRID.tick, F = H_.cacheFree, G = H_.cacheFile || [], hi = upperBound(T, z.t1);
+    let last = -1, min = null, f0 = null, f1 = null;
+    for (let k = lowerBound(T, z.t0); k < hi; k++) {
+      if (F[k] != null) { last = k; if (min == null || F[k] < min) min = F[k]; }
+      if (G[k] != null) { if (f0 == null) f0 = G[k]; f1 = G[k]; }
+    }
+    if (last >= 0) r = { free: F[last], min, file: f1, grew: f0 != null ? f1 - f0 : 0 };
+  }
+  if (r) {
+    const share = c.totalGB > 0 ? ` (${fmt(100 * r.free / c.totalGB, 0)} %)` : "";
+    return `<div class="tile info" data-info="cache" data-range="1" title="${esc(CACHE_NOTE)}"><div class="label">Cache-Laufwerk am Ende des gewählten Zeitraums</div>` +
+      `<div class="value">${fmt(r.free, 1)}<small> GB frei${share}</small></div>` +
+      `<div class="extra">${r.file != null ? `Überlaufdatei ${fmt(r.file, 1)} GB` : "Überlaufdatei: Größe nicht lesbar"}${c.totalGB > 0 ? ` von ${fmt(c.totalGB, 1)} GB Laufwerk` : ""}</div>` +
+      (r.min != null && r.min < r.free ? `<div class="extra">geringster freier Platz: ${fmt(r.min, 1)} GB</div>` : "") +
+      (r.grew >= 0.1 ? `<div class="extra">Überlaufdatei im gewählten Zeitraum um ${fmt(r.grew, 1)} GB gewachsen: Schreibvorgänge gingen auf das Cache-Laufwerk (der Cache im Arbeitsspeicher reichte nicht oder ist nicht eingerichtet).</div>` : "") + `</div>`;
+  }
   const pct = c.freePctEnd != null ? ` (${fmt(c.freePctEnd, 0)} %)` : "";
   const file = c.fileEndGB != null ? `Überlaufdatei ${fmt(c.fileEndGB, 1)} GB` : "Überlaufdatei: Größe nicht lesbar";
   // the values are those of the last tick that has them: say so where the recording went on without a value
@@ -1819,7 +1839,7 @@ function renderTiles(rows) {
   const size = sizingTiles(z);
   document.getElementById("sizeTiles").innerHTML = size; document.getElementById("xsize").hidden = !size;
   // the write cache of MCS: its own section under the size of the server, only where the recording measured it
-  const cache = cacheTile();
+  const cache = cacheTile(z);
   document.getElementById("cacheTiles").innerHTML = cache; document.getElementById("xcache").hidden = !cache;
 }
 

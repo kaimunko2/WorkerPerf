@@ -850,6 +850,7 @@ function Get-ProbeMcsCacheResult([object[]]$Drives, [object[]]$Categories, [stri
     if ($parts.Count -eq 0) { $parts.Add('mcsdif.vhdx nicht gefunden') }
     $unread = @(@($Categories) | Where-Object { $null -ne $_ -and -not $_.Ok -and @($_.Counters).Count -eq 0 }).Count
     $cats = '{0} Kategorien Citrix MCS' -f @($Categories).Count
+    if (@($Categories).Count -eq 1) { $cats = '1 Kategorie Citrix MCS' }
     if ($unread -gt 0) { $cats += ', davon {0} nicht lesbar' -f $unread }
     $parts.Add($cats)
     if ($failed -eq 1) { $parts.Add('1 Laufwerk nicht lesbar') } elseif ($failed -gt 1) { $parts.Add(('{0} Laufwerke nicht lesbar' -f $failed)) }

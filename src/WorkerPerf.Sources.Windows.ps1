@@ -913,7 +913,7 @@ function Get-WorkerPerfCacheStats([string]$Root) {
     if ([string]::IsNullOrEmpty($Root)) { return $out }
     try {
         $info = New-Object System.IO.FileInfo (Join-Path $Root 'mcsdif.vhdx')
-        if (-not $info.Exists) { throw 'mcsdif.vhdx nicht mehr vorhanden' }
+        if (-not $info.Exists) { throw 'mcsdif.vhdx nicht vorhanden oder nicht lesbar' }
         $out.FileMB = [Math]::Round($info.Length / 1048576.0)
     }
     catch { $out.Error = [string]$_.Exception.Message }

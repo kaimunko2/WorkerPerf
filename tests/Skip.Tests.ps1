@@ -267,6 +267,7 @@ Describe 'Berichtsdaten mit weggelassenen Kategorien' {
         # the texts of the catalogue as the report data carry them (no wording pinned here)
         $x = $D[$Name]; $lb = $x.guidance.lagebild; $k = $x.lagebild.kpis
         $x.lagebild.state | Should -Be 'red'
+        # Aussage geaendert (Schreibcache 2b): mit dem Teil des Cache-Laufwerks
         $filled = [ordered]@{ partBottlenecks = $lb.partBottlenecks.Replace('{bottlenecks}', [string]$k.bottlenecks); partDelays = $lb.partDelays.Replace('{delays}', [string]$k.delays)
             partEvents = $lb.partEvents.Replace('{events}', [string]$k.events); partCache = $lb.partCache.Replace('{cache}', [string]$k.cache); partChronic = $lb.partChronic.Replace('{chronic}', [string]$k.chronic) }
         foreach ($t in $filled.Values) { $t | Should -Not -Match '[{}]' }

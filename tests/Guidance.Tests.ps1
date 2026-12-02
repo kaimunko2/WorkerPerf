@@ -1131,7 +1131,7 @@ Describe 'Rangfolge, Gruppen, Lagebild' {
     It 'gibt Symbol, Wort und Satz je Zustand und alle Felder' {
         $l = Get-WorkerPerfLagebild -Incidents @((New-R 2 'engpass' 1 120 0), (New-R 3 'ohne-engpass' 2 120 600)) -Data (New-Ctx).Data -Catalogue $Cat -Texts $Texts
         @($l.Keys) | Should -Be @('state', 'symbol', 'word', 'sentence', 'kpis', 'hints', 'top')
-        @($l.kpis.Keys) | Should -Be @('bottlenecks', 'delays', 'delaysUnverified', 'events', 'chronic', 'minutes', 'cache')
+        @($l.kpis.Keys) | Should -Be @('bottlenecks', 'delays', 'delaysUnverified', 'events', 'chronic', 'minutes', 'cache')  # Aussage geaendert (Schreibcache 2b)
         $l.symbol | Should -Be ([string][char]0x25C6); $l.sentence | Should -Be 'Rot: 1 Engpaesse, 1 Verzoegerungen.'; $l.kpis.minutes | Should -Be 4; $l.kpis.minutes | Should -BeOfType [double]
         , $l.hints | Should -BeOfType [string[]]; $l.hints.Count | Should -Be 0
         # yellow: a delay of severity 1, an event outside a session, a chronic bottleneck
@@ -1169,7 +1169,7 @@ Describe 'Rangfolge, Gruppen, Lagebild' {
         # without events: no "0 Ereignisse", and the reservation; the key figure stays (the page writes "nicht gemessen" there)
         $l = & $say $red @('Ereignisse')
         $l.sentence | Should -Be 'Rot: 1 Engpaesse, 1 Verzoegerungen. Nicht gemessen: Ereignisse.'
-        $l.kpis.events | Should -Be 0; $l.kpis.chronic | Should -Be 0; @($l.kpis.Keys) | Should -Be @('bottlenecks', 'delays', 'delaysUnverified', 'events', 'chronic', 'minutes', 'cache')
+        $l.kpis.events | Should -Be 0; $l.kpis.chronic | Should -Be 0; @($l.kpis.Keys) | Should -Be @('bottlenecks', 'delays', 'delaysUnverified', 'events', 'chronic', 'minutes', 'cache')  # Aussage geaendert (Schreibcache 2b)
         $l.hints | Should -Be @('Abgeschaltet: Ereignisse.')
         # without Citrix a chronic state of the connection cannot be found: no "0 Dauerzustaende"
         (& $say $red @('Citrix')).sentence | Should -Be 'Rot: 1 Engpaesse, 1 Verzoegerungen. Nicht gemessen: Citrix.'
@@ -1192,7 +1192,7 @@ Describe 'Rangfolge, Gruppen, Lagebild' {
         (Get-WorkerPerfLagebild -Incidents $red -Data $ctx.Data -Catalogue $Cat -Texts $Texts).sentence | Should -Be 'Rot: 1 Engpaesse, 1 Verzoegerungen.'
         $script:WorkerPerfLagebildParts | ForEach-Object { $_.Place } | Should -Be @('', '', 'events', '', 'citrix')  # Aussage geaendert (Schreibcache 2b)
         # fix round 4, C2: the placeholder of a part's count stands under Value; no key shares its name with a property of the table
-        $script:WorkerPerfLagebildParts | ForEach-Object { $_.Value } | Should -Be @('bottlenecks', 'delays', 'events', 'cache', 'chronic')
+        $script:WorkerPerfLagebildParts | ForEach-Object { $_.Value } | Should -Be @('bottlenecks', 'delays', 'events', 'cache', 'chronic')  # Aussage geaendert (Schreibcache 2b)
         foreach ($part in $script:WorkerPerfLagebildParts) {
             @($part.Keys | Sort-Object) | Should -Be @('Key', 'Place', 'States', 'Value')
             foreach ($k in $part.Keys) { [hashtable].GetProperty($k) | Should -BeNullOrEmpty -Because "Schluessel $k" }

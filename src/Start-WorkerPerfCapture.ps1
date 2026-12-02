@@ -21,7 +21,9 @@
     of the busiest logical processor, the number of logical processors over the core limit, % Processor Performance,
     % Processor Utility and Pages Output/sec. The core limit comes from the catalogue sizing.de.json (coreBusyPct) and
     is noted in meta.json as CoreBusyPct; a counter the server lacks leaves the measurement running, and only that
-    signal is listed as not available.
+    signal is listed as not available. Three more columns follow them for the write cache of MCS (CacheFileMB,
+    CacheFreeMB, CacheTotalMB): the size of the overflow file mcsdif.vhdx and the free space and size of its drive;
+    they stay empty on a server without MCS I/O.
 
     At the start the events of the last -EventLookbackDays days go to events_before.csv and the
     installed print drivers to printdrivers.csv. Before the first tick the health picture of the

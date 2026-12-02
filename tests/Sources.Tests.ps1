@@ -934,7 +934,7 @@ Describe 'Schreibcache von MCS im Pruefskript' {
     }
     It 'nennt Laufwerk, Dateigroesse und freien Platz' {
         $res = Get-ProbeMcsCacheResult @((New-McsDrive 'C:' $false $null), (New-McsDrive 'D:' $true 2048)) @($McsCat)
-        $res.Ok | Should -BeTrue; $res.Detail | Should -Be 'mcsdif.vhdx auf D: (2048 MB), frei 10000 von 40000 MB; 1 Kategorien Citrix MCS'
+        $res.Ok | Should -BeTrue; $res.Detail | Should -Be 'mcsdif.vhdx auf D: (2048 MB), frei 10000 von 40000 MB; 1 Kategorie Citrix MCS'   # Aussage geaendert (Kleinigkeiten Schreibcache)
         @($res.Data.CacheDrives)[0].FreePct | Should -Be 25
     }
     It 'behaelt Laufwerk und freien Platz, wenn die Dateigroesse nicht lesbar ist' {

@@ -462,6 +462,13 @@ Describe 'Ereignisdaten im Einzelnen' {
         # eine Aufzeichnung ohne die Spalten des Schreibcaches: kein solcher Vorfall
         $oldRun = New-OldCaptureCopy $R.Run (Join-Path $TestDrive 'old-nocache'); $old = Get-ReportData (New-ReportOf $oldRun)
         @($old.incidents | Where-Object { $_.event -and $_.event.kind -eq 'cache' }).Count | Should -Be 0; @($old.incidents).Count | Should -Be 12
+        # Kleinigkeiten Schreibcache: ein Ausschnitt mit -From/-To rechnet die Vorausschau aus seinen eigenen Takten
+        $cutOut = Join-Path $TestDrive 'cache-cut.html'
+        [void](& (Join-Path $PSScriptRoot '../src/New-WorkerPerfReport.ps1') -Path $R.Run -OutFile $cutOut -From (Get-ServerTime $R.Run ($c.start - 120000)) -To (Get-ServerTime $R.Run $c.end) 6>$null)
+        $cut = @((Get-ReportData $cutOut).incidents | Where-Object { $_.event -and $_.event.kind -eq 'cache' })
+        $cut.Count | Should -Be 1; $cut[0].event.cache.stage | Should -Be 'crit'; $cut[0].end | Should -Be $c.end
+        # die Warnung braucht zehn Minuten Messung: im Ausschnitt beginnt sie spaeter als in der ganzen Aufzeichnung
+        $cut[0].event.cache.warnAt | Should -BeGreaterThan $c.event.cache.warnAt; $cut[0].event.cache.dropMin | Should -BeLessThan 30
         # Kleinigkeiten Schreibcache: der Block "cache" wird auch dort geprueft, wo der Schreibcache nicht gemessen wurde
         $badCache = Join-Path $TestDrive 'bad-cache.json'
         $j = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../src/thresholds.json')) | ConvertFrom-Json; $j.cache.critFreePct = 0
@@ -804,7 +811,7 @@ Describe 'Gefuehrter Bericht: simulierte Stunde' {
         foreach ($f in $R.Masked, $R.MaskedP) {
             $x = Get-ReportData $f
             foreach ($i in @($x.incidents) + @($x.before.incidents)) { $i.copy.anonymous | Should -BeNullOrEmpty }
-            $named = @(Get-CopyTexts $x | Where-Object { $null -ne $_ }); $named.Count | Should -Be (13 + 4 + 1)
+            $named = @(Get-CopyTexts $x | Where-Object { $null -ne $_ }); $named.Count | Should -Be (13 + 4 + 1)  # Aussage geaendert (Schreibcache 2b)
             foreach ($t in $named) { Get-LongLines $t | Should -BeNullOrEmpty -Because $f }
             ($x.incidents | Where-Object lead -eq 'cpu').copy.named | Should -Match 'Benutzer \d\d'
             @($x.order) | Should -Be @($D.order); $x.lagebild.state | Should -Be $D.lagebild.state
@@ -1117,7 +1124,7 @@ Describe 'Abschlussrunde Teil B' {
         @($O.lagebild.hints | Where-Object { $_ -match 'Skip' }).Count | Should -Be 0
         ($O.copyAll.named -replace "`r`n", ' ') | Should -Match 'Nicht gemessen: Ereignisse\.'
         # the capture with its logs: a measured count, nothing unrecorded
-        @($D.unrecorded).Count | Should -Be 0; $D.lagebild.sentence | Should -Match 'Absturz oder Fehler \(4\), Platzmangel auf dem Cache-Laufwerk \(1\)'      # final residuals, item 1: the count in brackets
+        @($D.unrecorded).Count | Should -Be 0; $D.lagebild.sentence | Should -Match 'Absturz oder Fehler \(4\), Platzmangel auf dem Cache-Laufwerk \(1\)'  # Aussage geaendert (Schreibcache 2b)      # final residuals, item 1: the count in brackets
     }
     It 'nennt unter dem Lagebild ein Ereignisprotokoll, das nicht gelesen werden konnte oder Ereignisse verlor' {   # final review I2
         $run = Copy-SimRun $R.Run (Join-Path $TestDrive 'failedlog')
