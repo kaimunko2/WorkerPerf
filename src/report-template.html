@@ -2084,10 +2084,14 @@ const TYPE_WORD = { "engpass": "Engpass", "ohne-engpass": "Verzögerung ohne Eng
 // events: the groups of src/events.json, the kinds of an incident from events (short word on a timeline mark, long word in
 // the list) and the kinds of single events
 const GROUP_WORD = { app: "Anwendungen", service: "Dienste", storage: "Datenträger", memory: "Speicher", fileserver: "Dateiserver", profile: "Profile", print: "Drucken", session: "Sitzungen", security: "Schutzsoftware" };
-const EVINC_WORD = { crash: "Absturz", hang: "Hänger", service: "Dienst", print: "Drucken", profileerror: "Profil", system: "System" };
-const EVINC_LONG = { crash: "Anwendungsabsturz", hang: "Anwendungshänger", service: "Dienstausfall", print: "Druckproblem", profileerror: "Profilproblem", system: "Systemfehler" };
+const EVINC_WORD = { crash: "Absturz", hang: "Hänger", service: "Dienst", print: "Drucken", profileerror: "Profil", system: "System", cache: "Cache" };
+const EVINC_LONG = { crash: "Anwendungsabsturz", hang: "Anwendungshänger", service: "Dienstausfall", print: "Druckproblem", profileerror: "Profilproblem", system: "Systemfehler", cache: "Cache-Laufwerk läuft voll" };
+// The incident of the cache drive comes from readings, not from events: its own word of the type, and the name of its stage.
+const isCacheInc = (inc) => inc.type === "ereignis" && inc.event.kind === "cache";
+const CACHE_TYPE = "Warnung aus Messwerten";
+const evLong = (inc) => isCacheInc(inc) && inc.severity >= 2 ? "Cache-Laufwerk fast voll" : EVINC_LONG[inc.event.kind] || inc.event.kind;
 // the words of the pattern sentences (companion.<kind> in texts.de.json) where they name the same event
-const KIND_WORD = { "scan-start": "Virenscan gestartet", "scan-end": "Virenscan beendet", "applocker-block": "AppLocker hat eine Ausführung blockiert", "signature-update": "Signaturen aktualisiert",
+const KIND_WORD = { "scan-start": "Virenscan gestartet", "scan-end": "Virenscan beendet", "cache-warn": "Warnung: Das Cache-Laufwerk läuft voll", "cache-crit": "Kritisch: Das Cache-Laufwerk ist fast voll", "applocker-block": "AppLocker hat eine Ausführung blockiert", "signature-update": "Signaturen aktualisiert",
   crash: "Absturz", hang: "Hänger", "app-detail": "Fehlerbericht", service: "Dienst beendet", print: "Druckfehler", profileerror: "Profilfehler", system: "Systemfehler",
   logon: "Anmeldung", logoff: "Abmeldung", disconnect: "Getrennt", reconnect: "Wiederverbunden", "driver-import": "Treiberimport fehlgeschlagen",
   "name-resolution": "Namensauflösung fehlgeschlagen", "profile-warning": "Warnung der Profilverwaltung" };
@@ -2127,7 +2131,7 @@ const sevKey = (sev) => sev >= 2 ? "2" : "1";
 // an input delay that could not be checked for every bottleneck (unverified: without Laufwerke) is "ohne erkannten Engpass",
 // in the same words as its sentence
 const UNVERIFIED_WORD = "Verzögerung ohne erkannten Engpass";
-const typeText = (inc) => inc.type === "ereignis" ? TYPE_WORD.ereignis + " · " + (EVINC_LONG[inc.event.kind] || inc.event.kind)
+const typeText = (inc) => inc.type === "ereignis" ? (isCacheInc(inc) ? CACHE_TYPE : TYPE_WORD.ereignis) + " · " + evLong(inc)
   : (inc.chronic ? "Dauerzustand · " : "") + (inc.type === "ohne-engpass" && inc.unverified ? UNVERIFIED_WORD : TYPE_WORD[inc.type]);
 // incidents of the capture and of the days before it (ids are unique across both)
 const incById = new Map(INC.concat(BEFORE_INC).map((i) => [i.id, i]));
@@ -2170,7 +2174,8 @@ function incWhen(inc, clock) {
     [(i) => i.chronic && i.type === "ohne-engpass" && !i.unverified, "Dauerzustand ohne Engpass", "Dauerzustände ohne Engpass"],
     [(i) => i.chronic && i.type === "ohne-engpass" && i.unverified, "Dauerzustand ohne erkannten Engpass", "Dauerzustände ohne erkannten Engpass"],
     [(i) => i.chronic && i.type === "umfeld", "Dauerzustand im Umfeld", "Dauerzustände im Umfeld"],
-    [(i) => i.type === "ereignis", "Vorfall aus Ereignissen", "Vorfälle aus Ereignissen"]];
+    [(i) => i.type === "ereignis" && !isCacheInc(i), "Vorfall aus Ereignissen", "Vorfälle aus Ereignissen"],
+    [isCacheInc, "Warnung aus Messwerten", "Warnungen aus Messwerten"]];
   const parts = KINDS.map(([f, one, many]) => [INC.filter(f).length, one, many]).filter((k) => k[0] > 0).map((k) => plural(k[0], k[1], k[2]));
   // without the events of the capture no incident from events can form: the count says so, never "Keine Vorfälle" alone
   const evSkip = SKIP_AT.get("events"), evNote = evSkip ? `Vorfälle aus Ereignissen wurden nicht erfasst (-Skip ${evSkip.id}).` : "";
@@ -2591,14 +2596,34 @@ const decOf = (unit) => unit === "" ? 2 : unit === "%" ? 1 : 0;
 // link to another incident: number, type and time
 const incLink = (id) => {
   const o = incById.get(id); if (!o) return "";
-  const what = o.type === "ereignis" ? (EVINC_LONG[o.event.kind] || o.event.kind) + (o.event.key ? " – " + o.event.key : "")
+  const what = o.type === "ereignis" ? evLong(o) + (o.event.key ? " – " + o.event.key : "")
     : o.type === "engpass" && SENT_RES[o.lead] ? SENT_RES[o.lead] + "-Engpass" + (o.chronic ? " als Dauerzustand" : "")
     : o.type === "ohne-engpass" ? (o.unverified ? "Eingabeverzögerung ohne erkannten Engpass" : "Eingabeverzögerung ohne Engpass") + (o.chronic ? " als Dauerzustand" : "") : typeText(o);
   return `<li><button type="button" class="lnk" data-incident="${id}">Vorfall ${id}: ${esc(what)}</button> <span class="num">${esc(incWhen(o))}</span></li>`;
 };
+// Evidence of the incident of the cache drive: its sentence, the figures the rule used, the moments it reached each stage
+// and the limits of the rule. It has no patterns and no events of a log.
+function renderCacheDetail(inc, host) {
+  const c = inc.event.cache || {}, L = c.limits || {}, off = inc.events.length ? inc.events[0].offsetMin : null, at = (ms) => evTime(ms, off, false);
+  const num = (v) => fmt(v, Number.isInteger(v) ? 0 : 1);
+  const kv = [`<span>Zeitraum <b>${esc(incRange(inc))}</b></span>`];
+  if (c.freeEndGB != null) kv.push(`<span>Frei zuletzt <b>${fmt(c.freeEndGB, 1)} GB</b>${c.totalGB ? ` von ${fmt(c.totalGB, 1)} GB (${fmt(c.freePctEnd, 1)} %)` : ""}</span>`);
+  if (c.freeMinGB != null) kv.push(`<span>Geringster freier Platz <b>${fmt(c.freeMinGB, 1)} GB</b></span>`);
+  if (c.warnAt != null) kv.push(`<span>Warnung ab <b>${at(c.warnAt)}</b></span>`);
+  if (c.dropGB != null) kv.push(`<span>Abnahme <b>${fmt(c.dropGB, 1)} GB in ${fmt(c.dropMin, 0)} min</b></span>`);
+  if (c.fullAt != null) kv.push(`<span>Bei diesem Tempo voll um <b>${at(c.fullAt)}</b></span>`);
+  if (c.critAt != null) kv.push(`<span>Kritisch ab <b>${at(c.critAt)}</b>${c.critReason === "pct" ? ` (unter ${num(L.critPct)} % frei)` : c.critReason === "gb" ? ` (unter ${num(L.critGB)} GB frei)` : ""}</span>`);
+  kv.push("<span>Quelle <b>Messwerte der Aufzeichnung</b></span>");
+  const marks = inc.events.map((e) => `<li><span class="num">${evTime(e.t, e.offsetMin, true)}</span> ${esc(kindWord(e))}</li>`).join("");
+  host.innerHTML = `<p class="techtext">${esc(inc.text)}</p><div class="kv cachekv">${kv.join("")}</div>
+    <h4>Stufen der Meldung</h4><ul class="plain cachemarks">${marks}</ul>
+    <div class="note cachelimits">Warnung, wenn das Cache-Laufwerk beim Wachstum der letzten ${num(L.windowMin)} Minuten in unter ${num(L.fullMin)} Minuten voll wäre, frühestens nach ${num(L.minMin)} Minuten Messung. Kritisch unter ${num(L.critPct)} % oder unter ${num(L.critGB)} GB frei. Die Zahlen stehen in der Schwellendatei im Block „cache“.</div>
+    <div class="note">Den Verlauf des freien Platzes zeigt die Expertenansicht im Bereich „Schreibcache (MCS)“.</div>${notMeasuredBlock()}`;
+}
 // evidence of an incident from events: its sentence, count, span, users, module; then the patterns, the events and the
 // overlapping incidents
 function renderEventDetail(inc, host) {
+  if (isCacheInc(inc)) { renderCacheDetail(inc, host); return; }
   const ev = inc.event, u = ++uid, list = inc.events.map((e, k) => Object.assign({ k }, e));
   const kv = [`<span>Anzahl <b>${fmt(ev.count, 0)}</b></span>`, `<span>Zeitraum <b>${esc(incRange(inc))}</b></span>`];
   if (ev.users.length || ev.inSession) kv.push(`<span>${labelFor("Benutzer", ev.users[0])}<b>${ev.users.length ? capList(ev.users.map(esc)) : "–"}</b></span>`);
@@ -3147,7 +3172,7 @@ function refreshRange() {
   const sel = selInc == null ? null : incById.get(selInc), snaps = snapsIn(r.t0, r.t1), when = z ? "Zeitraum " + rangeText(z, z.t1 - z.t0 < 3600000) : "";
   document.getElementById("expert").classList.toggle("ranged", !!z);
   // the chosen incident by its kind; an incident from events by the kind of its events ("Vorfall 10: Anwendungsabsturz")
-  const selWord = !sel ? "" : sel.type === "ereignis" ? EVINC_LONG[sel.event.kind] || sel.event.kind : (sel.guide || {}).tech || typeText(sel);
+  const selWord = !sel ? "" : sel.type === "ereignis" ? evLong(sel) : (sel.guide || {}).tech || typeText(sel);
   const info = document.getElementById("rangeInfo");
   info.innerHTML = `Zeitraum <b>${rangeText(r, !!z && z.t1 - z.t0 < 3600000)}</b> (${fmtSpan(r.t1 - r.t0)})` + (z ? "" : " · gesamte Messung") + (sel ? ` · Vorfall ${sel.id}: ${esc(selWord)}` : "");
   info.title = info.textContent;

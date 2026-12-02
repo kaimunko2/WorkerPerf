@@ -393,7 +393,7 @@ async function checkGuidedStates(browser, dir, scheme) {            // gefuehrte
     for (let k = 0; k < 11; k++) J.before.incidents.push(Object.assign({}, b, { id: base + 10 + k, rank: 10 + k }));
   }), scheme);
   const grp = g.page.locator('#more > details.group');
-  ok(await g.page.locator('#more > .group').count() === g.D.more.length && await grp.count() === 1 && await g.page.locator('#more > div.group').count() === 2, 'Gruppe mit mehreren Vorfaellen als aufklappbares Element');
+  ok(await g.page.locator('#more > .group').count() === g.D.more.length && await grp.count() === 1 && await g.page.locator('#more > div.group').count() === 3, 'Gruppe mit mehreren Vorfaellen als aufklappbares Element');   // Aussage geaendert (Schreibcache 2b): drei weitere Vorfaelle
   ok((await grp.locator('summary').innerText()).includes(g.D.more[0].label) && await grp.locator('.row').count() === 3 && !(await grp.locator('.row').first().isVisible()), 'Label als Zusammenfassung, Zeilen eingeklappt');
   await grp.locator('summary').click();
   ok(await grp.locator('.row:visible').count() === 3 && await grp.locator('.row .row-open').count() === 3, 'aufgeklappt: je Vorfall eine Zeile mit Oeffnen');
@@ -1671,13 +1671,34 @@ async function checkFinalFix(browser, dir, scheme) {                // Abschluss
   await k.page.close();
 }
 
+async function checkCacheIncident(browser, dir, scheme) {          // Schreibcache 2b: der Vorfall des Cache-Laufwerks
+  const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
+  const inc = D.incidents.filter((i) => i.type === 'ereignis' && i.event.kind === 'cache');
+  ok(inc.length === 1 && inc[0].severity === 2 && inc[0].event.cache.stage === 'crit', 'ein Vorfall des Cache-Laufwerks, kritisch');
+  const c = inc[0].event.cache, de = (v, d) => v.toFixed(d).replace('.', ',');
+  ok((await page.locator('#findHead').innerText()).includes('1 Warnung aus Messwerten') && (await page.locator('#findHead').innerText()).includes('4 Vorfälle aus Ereignissen'), 'Zaehlsatz nennt die Warnung aus Messwerten eigens');
+  ok((await page.locator('#bandSentence').innerText()).includes('Platzmangel auf dem Cache-Laufwerk (1)'), 'Lagebild nennt das Cache-Laufwerk');
+  const view = await openIncident(page, inc[0].id), all = await view.innerText(), ev = await view.locator('.iv-evbody').innerText();
+  ok(all.includes('Warnung aus Messwerten · Cache-Laufwerk fast voll') && !all.includes('Vorfall aus Ereignissen'), 'technischer Name der Stufe');
+  ok(all.includes('Betrifft alle Sitzungen des Servers, sobald das Laufwerk voll ist.'), 'Sicht des Benutzers');
+  ok(ev.includes(inc[0].text) && ev.includes(`Frei zuletzt ${de(c.freeEndGB, 1)} GB von ${de(c.totalGB, 1)} GB (${de(c.freePctEnd, 1)} %)`) && ev.includes(`Abnahme ${de(c.dropGB, 1)} GB in ${c.dropMin} min`), 'Satz und Zahlen des Vorfalls');
+  ok(ev.includes('Warnung ab ') && ev.includes('Kritisch ab ') && ev.includes(`(unter ${c.limits.critPct} % frei)`) && ev.includes('Bei diesem Tempo voll um '), 'beide Stufen mit Zeit und Grund');
+  ok(await view.locator('.cachemarks li').count() === 2 && ev.includes('Warnung: Das Cache-Laufwerk läuft voll') && ev.includes('Kritisch: Das Cache-Laufwerk ist fast voll'), 'Stufen der Meldung');
+  ok(ev.includes(`der letzten ${c.limits.windowMin} Minuten in unter ${c.limits.fullMin} Minuten`) && ev.includes('im Block „cache“') && ev.includes('Schreibcache (MCS)'), 'Grenzen und Verweis');
+  ok(await view.locator('.iv-evbody .patterns').count() === 0 && await view.locator('.iv-evbody table').count() === 0 && !ev.includes('Kein Muster erkannt'), 'kein Muster, keine Ereignistabelle');
+  ok(!/undefined|NaN|null/.test(all), 'keine leeren Werte im Text');
+  await showExpert(page);
+  ok((await page.locator(`#incList .inc[data-id="${inc[0].id}"]`).innerText()).includes('Warnung aus Messwerten'), 'Eintrag der Expertenansicht');
+  ok(page.errors.length === 0, 'Skriptfehler: ' + page.errors.join(' | '));
+  await page.close();
+}
 async function checkEvents(browser, dir, scheme) {                 // Ereignisse, Abstuerze, Drucken
   const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
   const ev = D.incidents.filter((i) => i.type === 'ereignis');
   ok(await page.locator('#guided #timeline .mark.type-ereignis').count() === ev.length, 'Ereignisvorfaelle in der Zeitleiste');
   for (const g of ['app', 'session', 'security', 'profile']) ok(await page.locator(`#guided #timeline .tl-row[data-group="${g}"] .event`).count() === D.events.filter((e) => e.group === g).length, 'Ereigniszeile ' + g);
   await showExpert(page);
-  ok(ev.length === 4 && await page.locator('#incList .inc.type-ereignis').count() === ev.length, 'Ereignisvorfaelle in der Liste');
+  ok(ev.length === 5 && await page.locator('#incList .inc.type-ereignis').count() === ev.length, 'Ereignisvorfaelle in der Liste');   // Aussage geaendert (Schreibcache 2b): mit dem Vorfall des Cache-Laufwerks
   const many = ev.find((i) => i.event.app === 'OUTLOOK.EXE');
   const entry = await openIncident(page, many.id);
   ok((await entry.locator('.iv-evidence .patterns').innerText()).includes('spricht für Installation oder Update'), 'Aussage des Musters');
@@ -4121,7 +4142,7 @@ async function checkHealthSkip(browser, dir, scheme) {
 // (the page does not follow the colour scheme of the system, checkViews asserts that for both: the checks of single states of
 // the incident view, of copying, of printing and of the points carried from the review run once)
 const PER_SCHEME = [checkClasses, checkSizing, checkNavigation, checkGuided, checkHealth, checkHealthLinks, checkHealthOnly, checkHealthSkip, checkViews, checkCards, checkGuidedStates, checkOpens, checkIncidentView, checkIncidentContent, checkRange, checkPage, checkFindings, checkFinalFix, checkEvents,
-  checkEventDetails, checkNarrow, checkFix1, checkFix2, checkLongNames, checkMask, checkMaskedPersonen, checkFinalWave, checkSkip];
+  checkEventDetails, checkCacheIncident, checkNarrow, checkFix1, checkFix2, checkLongNames, checkMask, checkMaskedPersonen, checkFinalWave, checkSkip];
 const ONCE = [checkSizingPrint, checkSizingWording, checkColourMath, checkAddress, checkIncidentStates, checkTerms, checkCopy, checkIncidentNav, checkIncidentLayout, checkReported, checkMotion, checkPrint, checkCarried, checkMaskedPage, checkFixWave, checkExpert, checkExpertFix, checkWording, checkFocusFix, checkFinalFixB];
 // the colour functions serve other scripts too (require): the checks run only when this file is called
 module.exports = { deltaE2000, simulateCvd, contrast, labOf, colourDiff, paletteCheck, windowColours, windowCheck };
