@@ -159,7 +159,7 @@ Gegenstellen für die Verbindungsproben (Datenbank, Proxy, Dateiserver …) steh
 | `-EventLookbackDays` | beim Start die Ereignisse so vieler Tage vor dem Start in `events_before.csv` lesen, 0–90, Standard 7; 0 schaltet den Rückblick ab, dasselbe wie `-Skip Rueckblick` |
 | `-Health` | ohne Wirkung: das Zustandsbild wird ohne Schalter gelesen (der Schalter stammt aus der Zwischenversion, in der es aus war); nicht zusammen mit `-Skip Zustand` |
 | `-HealthOnly` | Schnelllauf: liest nur das Zustandsbild, den Rückblick und die Treiberliste und endet, ohne Messung (siehe [Zustandsbericht ohne Messung](#zustandsbericht-ohne-messung-schnelllauf)) |
-| `-Simulate` | spielt ein 60-minütiges Drehbuch mit acht Leistungsvorfällen und vier Vorfällen aus Ereignissen ab statt das lokale System zu messen, mit einem simulierten Rückblick über sieben Tage, Treiberliste und Warteschlangen (läuft auch unter Linux/macOS, verlangt `-DurationMinutes 60` oder mehr) |
+| `-Simulate` | spielt ein 60-minütiges Drehbuch mit acht Leistungsvorfällen, vier Vorfällen aus Ereignissen und einer Warnung zum Cache-Laufwerk ab statt das lokale System zu messen, mit einem simulierten Rückblick über sieben Tage, Treiberliste und Warteschlangen (läuft auch unter Linux/macOS, verlangt `-DurationMinutes 60` oder mehr) |
 
 #### Kategorien weglassen (`-Skip`)
 
@@ -944,7 +944,8 @@ erfundenen Server `SIM-VDA01`: acht Leistungsvorfälle (CPU, Arbeitsspeicher, Da
 Profilcontainer, zwei Verzögerungen ohne Engpass auf dem Server, ein Dauerzustand der Netzstrecke eines Benutzers)
 und vier Vorfälle aus Ereignissen (eine Anwendung stürzt bei drei Benutzern im selben Modul ab, ein Absturz
 unmittelbar nach dem Arbeitsspeicher-Engpass, ein Ausfall der Druckwarteschlange in einem Treibermodul, ein
-Profilfehler bei einer Anmeldung), dazu sieben simulierte Tage vor der Messung, der Zustand des Druckens und ein
+Profilfehler bei einer Anmeldung), ab Minute 40 ein Cache-Laufwerk, das voll läuft (erst Warnung, kurz vor dem Ende
+kritisch), dazu sieben simulierte Tage vor der Messung, der Zustand des Druckens und ein
 erfundenes Zustandsbild (zwei Bereiche zum Handeln, vier zum Prüfen, fünf in Ordnung). Alle Namen und Werte stammen
 aus der Simulation; echte Messdaten enthält die Seite nicht. Die simulierten Abstürze vor der
 Messung nennen fast alle einen Benutzer, deshalb zeigt die Demo dort die Muster „ein Benutzer" und „gemeinsames
@@ -1004,7 +1005,7 @@ zeigen ihre 0.
 
 | Band | Zustand | wann |
 |---|---|---|
-| rot | `◆ kritisch` | mindestens ein Engpass, eine kritische Verzögerung ohne Engpass oder ein Vorfall aus Ereignissen in einer Benutzersitzung |
+| rot | `◆ kritisch` | mindestens ein Engpass, eine kritische Verzögerung ohne Engpass, ein Vorfall aus Ereignissen in einer Benutzersitzung oder ein fast volles Cache-Laufwerk |
 | gelb | `▲ auffällig` | andere Vorfälle, etwa Auffälligkeiten im Umfeld oder Dauerzustände |
 | grün | `● normal` | kein Vorfall: „Keine Störung erkannt." |
 
@@ -1117,8 +1118,23 @@ Der Bericht kopiert über die Zwischenablage des Browsers, sonst über den älte
   Überlaufdatei `mcsdif.vhdx`, darunter beide als Kurve. Ist die Überlaufdatei während der Messung um mindestens 100 MB
   gewachsen, sagt die Kachel, dass Schreibvorgänge auf das Cache-Laufwerk gingen (der Cache im Arbeitsspeicher reichte
   nicht oder ist nicht eingerichtet). Wurde das Laufwerk im Lauf der Messung unlesbar, nennt die Kachel die Uhrzeit des
-  letzten gemessenen Takts statt „am Ende der Messung“. Der Abschnitt ist eine Anzeige ohne
+  letzten gemessenen Takts statt „am Ende der Messung“. Der Abschnitt selbst ist eine Anzeige ohne
   Bewertung; auf Servern ohne MCS I/O und bei älteren Aufzeichnungen fehlt er.
+- **Meldung zum Cache-Laufwerk:** Wird der Platz auf dem Cache-Laufwerk knapp, meldet der Bericht das als eigenen
+  Vorfall „Warnung aus Messwerten“ mit Prüfschritten, Abhilfen und Ansprechpartnern. Er hat zwei Stufen:
+  - *auffällig* („Cache-Laufwerk läuft voll“): beim Wachstum der letzten 30 Minuten wäre das Laufwerk in unter
+    60 Minuten voll. Die Stufe gilt frühestens nach 10 Minuten Messung und nur, wenn der freie Platz abnimmt.
+  - *kritisch* („Cache-Laufwerk fast voll“): weniger als 10 % oder weniger als 2 GB frei.
+
+  Die Zahlen stehen in `thresholds.json` im Block `cache` (`forecastWindowMinutes`, `forecastMinMinutes`,
+  `forecastFullMinutes`, `critFreePct`, `critFreeGB`; `groupMinutes` ist die Lücke, nach der ein neuer Vorfall
+  beginnt) und lassen sich dort ändern; eine Soll-Ist-Zeile gibt es dafür nicht. Der Vorfall nennt den freien Platz
+  zuletzt, die Abnahme, die Uhrzeit, zu der das Laufwerk bei diesem Tempo voll gewesen wäre, und seit wann welche
+  Grenze unterschritten ist. Im Lagebild steht er als eigener Teil „Platzmangel auf dem Cache-Laufwerk“; er färbt das
+  Band gelb, in der kritischen Stufe rot. Er zählt nicht zu den Abstürzen und Fehlern und nicht zu den Minuten mit
+  spürbarer Störung, weil die Benutzer erst etwas merken, wenn das Laufwerk voll ist. Der Vorfall entsteht aus den
+  Messwerten und deshalb auch ohne Ereignisprotokolle (`-Skip Ereignisse`). Auf Servern ohne MCS I/O und bei älteren
+  Aufzeichnungen gibt es keine Meldung und keinen Hinweis.
 - **Reiter** mit den Tabellen:
 
 | Reiter | Inhalt |
@@ -1518,7 +1534,7 @@ Prozesszeilen entstehen nur für Prozesse, die sich seit dem letzten Schnappschu
 
 | Bereich | Quelle | Stand |
 |---|---|---|
-| Alle Signale | Simulation: festes 60-Minuten-Drehbuch mit acht Leistungsvorfällen und vier Vorfällen aus Ereignissen, dazu Sitzungs- und Defender-/AppLocker-Ereignisse, ein Rückblick über sieben Tage mit vier Vorfällen (einer davon ein Absturz ohne Sitzung), Treiberliste und Warteschlangen (`-Simulate`) | vorhanden, in den Tests geprüft |
+| Alle Signale | Simulation: festes 60-Minuten-Drehbuch mit acht Leistungsvorfällen, vier Vorfällen aus Ereignissen und einer Warnung zum Cache-Laufwerk, dazu Sitzungs- und Defender-/AppLocker-Ereignisse, ein Rückblick über sieben Tage mit vier Vorfällen (einer davon ein Absturz ohne Sitzung), Treiberliste und Warteschlangen (`-Simulate`) | vorhanden, in den Tests geprüft |
 | Verfügbarkeit der Quellen auf einem VDA | Quellen-Prüfskript `Test-WorkerPerfSources.ps1` | auf einem VDA gelaufen (Windows Server 2022, de-DE, VMware, Citrix), zweimal: mit angemeldeten Benutzern und fast leer |
 | Windows-Datenquelle des Collectors | `src/WorkerPerf.Sources.Windows.ps1`, Quellen in der Tabelle unten | unter Linux mit nachgestellten Windows-Aufrufen getestet; **auf dem Test-Server gelaufen** (drei Läufe), siehe [Offene Punkte](#offene-punkte) |
 | Ereignisprotokolle, Rückblick, Druckertreiber, Druckwarteschlangen | Windows-Datenquelle, Quellen in der Tabelle unten | nach Prüfergebnis; auf dem Test-Server mitgelaufen, im Einzelnen nicht nachgeprüft |
@@ -1650,11 +1666,10 @@ sind nach dem dritten Lauf entstanden und auf einem echten Server noch nicht gel
 drei Läufe im Einzelnen schon bestätigt haben, ist hier nicht festgehalten; ein Punkt gilt als offen, bis er hier
 gestrichen ist.
 
-- **Schreibcache von MCS:** Der Bericht zeigt ihn, meldet aber noch nichts. Die Warnung (das Cache-Laufwerk wäre beim
-  Wachstum der letzten 30 Minuten in unter 60 Minuten voll) und der kritische Vorfall (unter 10 % oder unter 2 GB frei)
-  folgen als eigener Schritt. Der Cache im Arbeitsspeicher wird nicht gemessen: der geprüfte Server hatte dafür keinen
+- **Schreibcache von MCS:** Der Bericht zeigt ihn und meldet ein knappes Cache-Laufwerk; die Grenzen der Meldung sind
+  Startwerte und an echten Servern noch nicht erprobt. Der Cache im Arbeitsspeicher wird nicht gemessen: der geprüfte Server hatte dafür keinen
   Leistungsindikator. Die Größe der Überlaufdatei stammt aus dem Verzeichniseintrag und kann der wirklichen Größe kurz
-  nachlaufen; maßgeblich für die spätere Meldung ist deshalb der freie Platz des Laufwerks. Zu bestätigen: ein erster
+  nachlaufen; maßgeblich für die Meldung ist deshalb der freie Platz des Laufwerks. Zu bestätigen: ein erster
   echter Lauf des Collectors auf einem Server mit MCS I/O.
 - **Erster echter Lauf der Größe des Servers:** eine Messung mit dem aktuellen Collector, danach
   `New-WorkerPerfReport.ps1` und, mit mehreren Aufzeichnungen, `New-WorkerPerfSizingReport.ps1`. Vorher einmal das
