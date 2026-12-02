@@ -68,7 +68,10 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
   maskierte Seite; kein Berichtstest mit `-From/-To`. Zu prüfen: ob sich die Cache-Werte eines vorhandenen
   Maschinenkatalogs doch ändern lassen (die Abhilfe `cache.neuer-katalog-groesseres-laufwerk` zitiert „Create machine
   catalogs“; die Seite zum Verwalten von Katalogen wurde nicht gelesen).
-- **Nächster Schritt:** der erste echte Lauf auf einem Server mit MCS I/O.
+- **Nächster Schritt:** der erste echte Lauf auf einem Server mit MCS I/O. Die Kleinigkeiten der Stufen 1 bis 2b sind
+  geplant in `docs/superpowers/plans/2026-12-02-kleinigkeiten-schreibcache.md` (wartet auf das OK des Benutzers).
+  Geprüft am 02.12.2026: in Azure und GCP lassen sich die Cache-Werte eines Katalogs mit `Set-ProvScheme` ändern
+  (nur für neue Maschinen); die Abhilfe `cache.neuer-katalog-groesseres-laufwerk` ist dafür zu allgemein (Task 1).
 - **Stand `main`:** `2dc7090` (Stufe 2a und 2b mit der Vorausschau des letzten Takts, am 02.12.2026 mit OK des
   Benutzers übernommen); die Übergabe selbst folgte danach mit OK.
 - Browser-Prüfungen dieser Umgebung: `checkAddress` scheitert um 1 px und bricht einen ganzen Lauf ab; deshalb
