@@ -441,11 +441,11 @@ Describe 'Ereignisdaten im Einzelnen' {
         @($D.incidents | Where-Object { $_.event -and $_.event.kind -eq 'cache' }).Count | Should -Be 1
         $e = $Exp | Where-Object Key -eq 'cache'; $c.start | Should -Be $e.StartMs; $c.end | Should -Be $e.EndMs
         $c.event.cache.stage | Should -Be 'crit'; $c.event.cache.critReason | Should -Be 'pct'; $c.event.cache.freeEndGB | Should -Be 3.3; $c.event.cache.totalGB | Should -Be 60
-        $c.event.cache.freePctEnd | Should -Be 5.5; $c.event.cache.dropGB | Should -Be 13.1; $c.event.cache.dropMin | Should -Be 30; $c.event.cache.limits.fullMin | Should -Be 60
+        $c.event.cache.freePctEnd | Should -Be 5.5; $c.event.cache.dropGB | Should -Be 35.5; $c.event.cache.forecastAt | Should -Be $c.end; $c.event.cache.dropMin | Should -Be 30; $c.event.cache.limits.fullMin | Should -Be 60
         @($c.events).Count | Should -Be 2; @($c.events.kind) | Should -Be @('cache-warn', 'cache-crit'); $c.event.count | Should -Be 2
         @($c.event.sessions).Count | Should -Be 0; @($c.event.users).Count | Should -Be 0; @($c.event.patterns).Count | Should -Be 0; @($c.event.overlap).Count | Should -Be 0
         $c.focus | Should -BeFalse; $c.event.inSession | Should -BeFalse; $c.event.noUserSession | Should -BeFalse
-        $c.text | Should -Match '^\d\d:\d\d:\d\d–\d\d:\d\d:\d\d: Das Cache-Laufwerk ist fast voll\. Frei zuletzt 3,3 von 60,0 GB \(5,5 %\)\. In den 30 Minuten vor \d\d:\d\d nahm der freie Platz um 13,1 GB ab; bei diesem Tempo wäre das Laufwerk um \d\d:\d\d voll gewesen\. Seit \d\d:\d\d unter der Grenze von 10 %\.$'
+        $c.text | Should -Match '^\d\d:\d\d:\d\d–\d\d:\d\d:\d\d: Das Cache-Laufwerk ist fast voll\. Frei zuletzt 3,3 von 60,0 GB \(5,5 %\)\. In den 30 Minuten vor \d\d:\d\d nahm der freie Platz um 35,5 GB ab; bei diesem Tempo wäre das Laufwerk um \d\d:\d\d voll gewesen\. Seit \d\d:\d\d unter der Grenze von 10 %\.$'
         $c.causeText | Should -Match '^Das Cache-Laufwerk ist fast voll\.'
         # kein Leistungsvorfall verweist auf ihn, die Vorfaelle aus Ereignissen haben das Feld leer
         foreach ($i in @($D.incidents | Where-Object type -ne 'ereignis')) { @($i.eventIncidents) | Should -Not -Contain 13 }

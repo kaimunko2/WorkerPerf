@@ -153,6 +153,8 @@ Abweichungen vom Kurzentwurf:
   Anklicken.
 - Zeiten der Szene bei Takten von 2 s: Warnung ab 2818 s, kritisch ab 3508 s; die Abnahme im Satz beträgt 13,1 GB.
 - Die Faktenwerte `free` und `total` gibt es nicht; kein Text des Katalogs braucht sie.
+- Nach dem Review entschieden: Abnahme und „voll um“ nennen die Vorausschau des letzten Takts der Warnung
+  (`event.cache.forecastAt`), weil der erste Takt der langsamste Moment des Vorfalls ist.
 - Mit `-Skip Laufwerke` entsteht der Vorfall weiter, weil der Schreibcache seit Stufe 2a trotzdem gemessen wird.
 
 ## Offene Punkte

@@ -49,14 +49,13 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
   - Abweichungen vom Kurzentwurf stehen im Entwurf, Abschnitt „Umgesetzt am 02.12.2026“.
   - Ein Reviewer: kein wichtiger Befund, keine Korrekturrunde. Komplette Suite auf `c70a932`: 2191 bestanden, 0 Fehler, 1 übersprungen.
     Browser-Prüfungen: je Schema hell und dunkel und die einmaligen ohne `checkAddress` bestanden.
-- **Dem Benutzer vorzulegen (aus dem Review, nicht umgesetzt):**
-  1. Die Zahlen der Vorausschau (Abnahme, „voll um“) stammen vom ersten Takt der Warnung, also vom langsamsten Moment
-     des Vorfalls. In der Demo nennt der Satz „um 11:45 voll“, beim Tempo am Ende wäre es etwa 11:00. Vorschlag: die
-     Vorausschau des letzten Takts des Vorfalls nennen.
-  2. Ein einzelner großer Schreibvorgang in den Minuten 10 bis 30 löst die Warnung aus, derselbe später nicht (das
-     Fenster ist anfangs kurz). Folgt der entschiedenen Regel; beim ersten echten Lauf beobachten.
-  3. Der Vorfall des Cache-Laufwerks steht in der Demo auf Rang 10 und schiebt den Ausfall der Druckwarteschlange auf
-     Rang 11, also aus den zehn Karten.
+- **Aus dem Review, vom Benutzer am 02.12.2026 entschieden:**
+  1. Umgesetzt: Abnahme und „voll um“ stammen vom letzten Takt der Warnung, nicht mehr vom ersten (dem langsamsten
+     Moment des Vorfalls). Neues Feld `event.cache.forecastAt`; die Demo nennt jetzt 35,5 GB in 30 Minuten.
+  2. Bleibt wie entschieden: ein einzelner großer Schreibvorgang in den Minuten 10 bis 30 kann die Warnung auslösen,
+     derselbe später nicht (das Fenster ist anfangs kurz). Beim ersten echten Lauf beobachten.
+  3. Bleibt: der Vorfall des Cache-Laufwerks steht in der Demo auf Rang 10 und schiebt den Ausfall der
+     Druckwarteschlange auf Rang 11, also aus den zehn Karten.
 - **Gesammelte Kleinigkeiten aus Stufe 2b:** „Frei zuletzt“ und „Seit … unter der Grenze“ meinen das Ende des Vorfalls,
   nicht der Messung; die Grenze im Satz wird ab 10 auf ganze Zahlen gerundet (12,5 % wird 13 %), die Seite zeigt 12,5;
   der Block `cache` wird nur geprüft, wenn der Schreibcache gemessen wurde, und `forecastMinMinutes` größer als
@@ -69,10 +68,10 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
   maskierte Seite; kein Berichtstest mit `-From/-To`. Zu prüfen: ob sich die Cache-Werte eines vorhandenen
   Maschinenkatalogs doch ändern lassen (die Abhilfe `cache.neuer-katalog-groesseres-laufwerk` zitiert „Create machine
   catalogs“; die Seite zum Verwalten von Katalogen wurde nicht gelesen).
-- **Nächster Schritt:** Entscheidung des Benutzers zu den drei vorgelegten Punkten, danach Übernahme nach `main` nur
-  mit ausdrücklichem OK für genau den Stand.
-- **Stand `main`:** `ceef9cd` (ohne Stufe 2a und 2b). Der Benutzer hat am 02.12. „Ok mach weiter“ geantwortet; die Übernahme
-  wurde von der Berechtigungsprüfung der Sitzung abgelehnt und braucht ein ausdrückliches OK für den Stand.
+- **Nächster Schritt:** Übernahme der Vorausschau des letzten Takts nach `main` nur mit ausdrücklichem OK für genau
+  den Stand; danach der erste echte Lauf auf einem Server mit MCS I/O.
+- **Stand `main`:** `836aa8c` (Stufe 2a und 2b, am 02.12.2026 mit OK des Benutzers übernommen; ohne die Vorausschau
+  des letzten Takts).
 - Browser-Prüfungen dieser Umgebung: `checkAddress` scheitert um 1 px und bricht einen ganzen Lauf ab; deshalb
   `--only PER_SCHEME` je Schema und die einmaligen Prüfungen ohne `checkAddress` aufrufen.
 - **Gesammelte Kleinigkeiten dieser Bausteine:** der Katalogtest übersieht einen falsch geschriebenen Verweis in den

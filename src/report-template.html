@@ -2610,7 +2610,7 @@ function renderCacheDetail(inc, host) {
   if (c.freeEndGB != null) kv.push(`<span>Frei zuletzt <b>${fmt(c.freeEndGB, 1)} GB</b>${c.totalGB ? ` von ${fmt(c.totalGB, 1)} GB (${fmt(c.freePctEnd, 1)} %)` : ""}</span>`);
   if (c.freeMinGB != null) kv.push(`<span>Geringster freier Platz <b>${fmt(c.freeMinGB, 1)} GB</b></span>`);
   if (c.warnAt != null) kv.push(`<span>Warnung ab <b>${at(c.warnAt)}</b></span>`);
-  if (c.dropGB != null) kv.push(`<span>Abnahme <b>${fmt(c.dropGB, 1)} GB in ${fmt(c.dropMin, 0)} min</b></span>`);
+  if (c.dropGB != null) kv.push(`<span>Abnahme <b>${fmt(c.dropGB, 1)} GB in ${fmt(c.dropMin, 0)} min</b>${c.forecastAt != null ? ` vor ${at(c.forecastAt)}` : ""}</span>`);
   if (c.fullAt != null) kv.push(`<span>Bei diesem Tempo voll um <b>${at(c.fullAt)}</b></span>`);
   if (c.critAt != null) kv.push(`<span>Kritisch ab <b>${at(c.critAt)}</b>${c.critReason === "pct" ? ` (unter ${num(L.critPct)} % frei)` : c.critReason === "gb" ? ` (unter ${num(L.critGB)} GB frei)` : ""}</span>`);
   kv.push("<span>Quelle <b>Messwerte der Aufzeichnung</b></span>");

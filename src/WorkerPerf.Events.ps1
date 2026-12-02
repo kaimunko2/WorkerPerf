@@ -546,8 +546,9 @@ function New-WorkerPerfCacheIncidents {
     # Ticks that warn or are critical form one incident; a gap over GroupMinutes starts a new one. Severity 2 with a
     # critical tick, else 1. An incident has every key of an incident of New-WorkerPerfEventIncidents (kind 'cache', no
     # users, sessions or patterns) and Cache: Stage ('warn', 'crit'), WarnMs and CritMs (first tick of the stage, or
-    # $null), CritReason ('pct', 'gb', ''), FreeEndMB (last tick of the incident), FreeMinMB, TotalMB, and of the first
-    # warning tick DropMB, DropMinutes and FullMs (when the drive would have been full), Limits (the settings). Events
+    # $null), CritReason ('pct', 'gb', ''), FreeEndMB (last tick of the incident), FreeMinMB, TotalMB, and of the last
+    # warning tick (ForecastMs; the first one is the slowest moment of the incident) DropMB, DropMinutes and FullMs
+    # (when the drive would have been full), Limits (the settings). Events
     # holds one record per stage reached (kinds 'cache-warn', 'cache-crit'; no text). Numbered from FirstId by start.
     # Plain pipeline output: wrap calls in @(...).
     param([long[]]$TimeMs, [double[]]$FreeMB, [double[]]$TotalMB, $Settings, [int]$FirstId, [int]$OffsetMinutes = 0)
@@ -577,12 +578,15 @@ function New-WorkerPerfCacheIncidents {
         if (-not $warn -and $reason.Length -eq 0) { continue }
         if ($null -eq $cur -or ($t - $cur.EndMs) -gt $gapMs) {
             $cur = @{ StartMs = $t; EndMs = $t; WarnMs = $null; CritMs = $null; CritReason = ''; FreeMinMB = $free; FreeEndMB = $free; TotalMB = $total
-                DropMB = $null; DropMinutes = $null; FullMs = $null }
+                DropMB = $null; DropMinutes = $null; FullMs = $null; ForecastMs = $null }
             $runs.Add($cur)
         }
         $cur.EndMs = $t; $cur.FreeEndMB = $free; $cur.TotalMB = $total
         if ($free -lt $cur.FreeMinMB) { $cur.FreeMinMB = $free }
-        if ($warn -and $null -eq $cur.WarnMs) { $cur.WarnMs = $t; $cur.DropMB = $drop; $cur.DropMinutes = $span; $cur.FullMs = $fullMs }
+        if ($warn) {
+            if ($null -eq $cur.WarnMs) { $cur.WarnMs = $t }
+            $cur.ForecastMs = $t; $cur.DropMB = $drop; $cur.DropMinutes = $span; $cur.FullMs = $fullMs
+        }
         if ($reason.Length -gt 0 -and $null -eq $cur.CritMs) { $cur.CritMs = $t; $cur.CritReason = $reason }
     }
     $id = $FirstId
@@ -604,7 +608,7 @@ function New-WorkerPerfCacheIncidents {
             Codes = @(); App = ''; Service = ''; Driver = ''; Printer = ''; Source = ''; Before = $false
             Patterns = @(); Unchecked = @(); Overlap = @(); Companions = @()
             Cache = @{ Stage = $(if ($crit) { 'crit' } else { 'warn' }); WarnMs = $r.WarnMs; CritMs = $r.CritMs; CritReason = $r.CritReason
-                FreeEndMB = $r.FreeEndMB; FreeMinMB = $r.FreeMinMB; TotalMB = $r.TotalMB; DropMB = $r.DropMB; DropMinutes = $r.DropMinutes; FullMs = $r.FullMs; Limits = $Settings }
+                FreeEndMB = $r.FreeEndMB; FreeMinMB = $r.FreeMinMB; TotalMB = $r.TotalMB; DropMB = $r.DropMB; DropMinutes = $r.DropMinutes; FullMs = $r.FullMs; ForecastMs = $r.ForecastMs; Limits = $Settings }
         }
         $id++
     }
@@ -1132,7 +1136,7 @@ function Get-WorkerPerfEventIncidentTextParts {
         else { [void]$sbc.Append(($Texts['cache.free.nosize'] -f $free)) }
         if ($null -ne $c.WarnMs) {
             $minutes = [int][Math]::Round([double]$c.DropMinutes, 0, [MidpointRounding]::AwayFromZero)
-            [void]$sbc.Append(($Texts['cache.forecast'] -f $minutes, (& $hm $c.WarnMs), (Format-WorkerPerfCacheGB ([double]$c.DropMB)), (& $hm $c.FullMs)))
+            [void]$sbc.Append(($Texts['cache.forecast'] -f $minutes, (& $hm $c.ForecastMs), (Format-WorkerPerfCacheGB ([double]$c.DropMB)), (& $hm $c.FullMs)))
         }
         if ($null -ne $c.CritMs) {
             if ([string]$c.CritReason -eq 'pct') { $limit = Format-WorkerPerfTextNumber ([double]$c.Limits.CritFreePct) } else { $limit = Format-WorkerPerfTextNumber ([double]$c.Limits.CritFreeGB) }
@@ -1488,7 +1492,7 @@ function ConvertTo-WorkerPerfCacheOut($Cache) {
     return [ordered]@{
         stage = [string]$Cache.Stage; warnAt = $Cache.WarnMs; critAt = $Cache.CritMs; critReason = [string]$Cache.CritReason
         freeEndGB = (& $gb $Cache.FreeEndMB); freeMinGB = (& $gb $Cache.FreeMinMB); totalGB = (& $gb $Cache.TotalMB); freePctEnd = $pct
-        dropGB = (& $gb $Cache.DropMB); dropMin = $dropMin; fullAt = $Cache.FullMs
+        dropGB = (& $gb $Cache.DropMB); dropMin = $dropMin; fullAt = $Cache.FullMs; forecastAt = $Cache.ForecastMs
         limits = [ordered]@{ windowMin = [double]$l.WindowMinutes; minMin = [double]$l.MinMinutes; fullMin = [double]$l.FullMinutes; critPct = [double]$l.CritFreePct; critGB = [double]$l.CritFreeGB }
     }
 }
