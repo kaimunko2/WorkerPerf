@@ -860,7 +860,8 @@ Add-WorkerPerfEventPatterns -Incidents $eventIncidents -AllEvents $events -Model
     -Roles $roles -Drivers $printDrivers -PerfIncidents $incidents -Skip ([string[]]@($model.Skip))
 # The cache drive of MCS runs short (block "cache" of the threshold file): incidents from the measured values, numbered
 # after the incidents from events. Without the measurement (no MCS I/O, an older capture) there is none.
-# The block is read for every report: a wrong value stops the report on every server, not only on one with MCS I/O.
+# The block is read for every report of a measurement: a wrong value stops it on every server, not only on one with
+# MCS I/O (the health report without a measurement does not read it).
 $cacheIncidents = @()
 $cacheSettings = Read-WorkerPerfCacheSettings $ThresholdFile
 if ([bool]$model.Measured['mcs.cache']) {
@@ -1022,7 +1023,7 @@ $hostOut = [ordered]@{
     netR = (New-JsonSeries $netR 1); netS = (New-JsonSeries $netS 1); burst = (New-JsonSeries $burst 0)
     coreMax = (New-JsonSeries $sig['cpu.coreMax'] 1); coreBusy = (New-JsonSeries $sig['cpu.coreBusy'] 0)
     perf = (New-JsonSeries $sig['cpu.perf'] 1); utility = (New-JsonSeries $sig['cpu.utility'] 1); pagesOut = (New-JsonSeries $sig['mem.pagesout'] 1)
-    cacheFile = (New-JsonSeries $cacheFileGB 1); cacheFree = (New-JsonSeries $cacheFreeGB 1)
+    cacheFile = (New-JsonSeries $cacheFileGB 3); cacheFree = (New-JsonSeries $cacheFreeGB 1)
     sessions = (New-JsonSeries ([double[]]$snap.Sessions) 0); active = (New-JsonSeries ([double[]]$snap.ActiveSessions) 0)
     procs = (New-JsonSeries ([double[]]$snap.Processes) 0)
 }

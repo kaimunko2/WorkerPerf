@@ -3186,6 +3186,24 @@ async function checkClasses(browser, dir, scheme) {                // Groesse: E
   });
   ok(ranged.flag === '1' && ranged.text.includes('am Ende des gewählten Zeitraums') && ranged.text.includes(ranged.free.toFixed(1).replace('.', ',')) && ranged.free > ranged.end, 'Schreibcache: Kachel folgt dem Zeitraum: ' + ranged.text);
   ok(ranged.text.includes('im gewählten Zeitraum um') && ranged.after.includes('am Ende der Messung') && !/undefined|NaN|null/.test(ranged.text), 'Schreibcache: Wachstum im Zeitraum, danach wieder die ganze Messung');
+  // review of the small points: the growth limit of 100 MB holds in a range, and a range that goes on after the last
+  // measured tick says so
+  const edge = await page.evaluate(() => {
+    const T = D.tickT, z = { t0: T[0], t1: T[20] }, keepF = D.host.cacheFile.slice(), keepR = D.host.cacheFree.slice(), out = {};
+    const set = (a, b) => { for (let k = 0; k <= 20; k++) D.host.cacheFile[k] = k < 10 ? a : b; return cacheTile(z); };
+    out.under = set(1.040, 1.060); out.over = set(0.5, 0.6); out.exact = set(1.000, 1.098);
+    for (let k = 0; k <= 20; k++) D.host.cacheFile[k] = keepF[k];
+    for (let k = 15; k <= 20; k++) D.host.cacheFree[k] = null;
+    out.stale = cacheTile(z); out.at = fmtTime(T[14]);
+    for (let k = 15; k <= 20; k++) D.host.cacheFree[k] = keepR[k];
+    for (let k = 18; k <= 20; k++) D.host.cacheFile[k] = null;
+    out.fileStale = cacheTile(z);
+    for (let k = 0; k <= 20; k++) D.host.cacheFile[k] = keepF[k];
+    return out;
+  });
+  ok(!edge.under.includes('gewachsen') && edge.over.includes('um 0,1 GB gewachsen') && edge.exact.includes('gewachsen'), 'Schreibcache: Wachstum im Zeitraum erst ab 100 MB');
+  ok(edge.stale.includes(`zuletzt gemessen um ${edge.at} Uhr`) && edge.stale.includes('danach nicht lesbar') && !edge.stale.includes('am Ende des gewählten Zeitraums'), 'Schreibcache: Zeitraum nach dem letzten gemessenen Takt');
+  ok(edge.fileStale.includes('Größe der Überlaufdatei zuletzt nicht lesbar') && edge.fileStale.includes('am Ende des gewählten Zeitraums'), 'Schreibcache: Größe der Überlaufdatei im Zeitraum veraltet');
   // a recording whose cache drive became unreadable: the tile says when it was last measured, not "am Ende" (Befund I2)
   const stale = await page.evaluate(() => { const keep = Object.assign({}, D.cache); D.cache.complete = false; D.cache.lastT = D.tickT[10]; const html = cacheTile(); Object.assign(D.cache, keep);
     const box = document.createElement('div'); box.innerHTML = html; return box.textContent; });

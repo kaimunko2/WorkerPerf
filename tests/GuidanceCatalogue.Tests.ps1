@@ -1852,7 +1852,7 @@ Describe 'Nachweis der Druckempfehlungen' {
             $row.Line | Should -Match 'https://' -Because $row.Title
             # the vendor pages added by the final fix wave were read on 14.11.2026
             # Aussage geaendert (Kleinigkeiten Schreibcache): „Manage machine catalogs“ wurde am 2.12.2026 gelesen
-            $row.Line | Should -Match '2026-11-1[34]|2026-12-02' -Because $row.Title
+            if ($row.Title -eq 'Manage machine catalogs') { $row.Line | Should -Match '2026-12-02' } else { $row.Line | Should -Match '2026-11-1[34]' -Because $row.Title }
         }
     }
     It 'fuehrt die eigenen Hinweise der Auswertung in einem Abschnitt und sagt, was auf dem Zielsystem zu bestaetigen ist' {      # ruling P3-R35, item B5

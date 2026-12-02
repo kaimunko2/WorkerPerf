@@ -3391,7 +3391,7 @@
         },
         {
           "id": "cache.neuer-katalog-groesseres-laufwerk",
-          "text": "Maschinenkatalog mit einem größeren Cache-Laufwerk neu anlegen; in Umgebungen vor Ort, etwa mit VMware, lassen sich die Cache-Werte eines Maschinenkatalogs laut Citrix nach dem Anlegen nicht mehr ändern",
+          "text": "Maschinenkatalog mit einem größeren Cache-Laufwerk neu anlegen; außerhalb von Microsoft Azure und Google Cloud, etwa mit VMware, lassen sich die Cache-Werte eines Maschinenkatalogs laut Citrix nach dem Anlegen nicht mehr ändern",
           "precondition": "die Meldung wiederkehrt und Auslagerungsdatei und übliche Schreibmenge zusammen nicht auf das Cache-Laufwerk passen",
           "source": "Citrix: Create machine catalogs"
         },

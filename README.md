@@ -1119,7 +1119,8 @@ Der Bericht kopiert über die Zwischenablage des Browsers, sonst über den älte
   gewachsen, sagt die Kachel, dass Schreibvorgänge auf das Cache-Laufwerk gingen (der Cache im Arbeitsspeicher reichte
   nicht oder ist nicht eingerichtet). Wurde das Laufwerk im Lauf der Messung unlesbar, nennt die Kachel die Uhrzeit des
   letzten gemessenen Takts statt „am Ende der Messung“. Mit einem gewählten Zeitraum zeigt die Kachel den Stand am
-  Ende dieses Zeitraums und das Wachstum der Überlaufdatei darin. Der Abschnitt selbst ist eine Anzeige ohne
+  Ende dieses Zeitraums und das Wachstum der Überlaufdatei darin; liegt im Zeitraum kein gemessener Takt, bleibt die
+  Kachel der ganzen Messung stehen. Der Abschnitt selbst ist eine Anzeige ohne
   Bewertung; auf Servern ohne MCS I/O und bei älteren Aufzeichnungen fehlt er.
 - **Meldung zum Cache-Laufwerk:** Wird der Platz auf dem Cache-Laufwerk knapp, meldet der Bericht das als eigenen
   Vorfall „Warnung aus Messwerten“ mit Prüfschritten, Abhilfen und Ansprechpartnern. Er hat zwei Stufen:
@@ -1129,7 +1130,8 @@ Der Bericht kopiert über die Zwischenablage des Browsers, sonst über den älte
 
   Die Zahlen stehen in `thresholds.json` im Block `cache` (`forecastWindowMinutes`, `forecastMinMinutes`,
   `forecastFullMinutes`, `critFreePct`, `critFreeGB`; `groupMinutes` ist die Lücke, nach der ein neuer Vorfall
-  beginnt) und lassen sich dort ändern; eine Soll-Ist-Zeile gibt es dafür nicht. Der Vorfall nennt den freien Platz
+  beginnt) und lassen sich dort ändern. `forecastMinMinutes` muss kleiner sein als `forecastWindowMinutes`; sonst
+  bricht jeder Bericht einer Messung mit einer Meldung ab, auch auf Servern ohne MCS I/O; eine Soll-Ist-Zeile gibt es dafür nicht. Der Vorfall nennt den freien Platz
   an seinem Ende, die Abnahme, die Uhrzeit, zu der das Laufwerk bei diesem Tempo voll gewesen wäre, und seit wann welche
   Grenze unterschritten ist. Im Lagebild steht er als eigener Teil „Platzmangel auf dem Cache-Laufwerk“; er färbt das
   Band gelb, in der kritischen Stufe rot. Er zählt nicht zu den Abstürzen und Fehlern und nicht zu den Minuten mit

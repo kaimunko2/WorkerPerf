@@ -1600,7 +1600,8 @@ Describe 'Vorfall des Cache-Laufwerks (Schreibcache 2b)' {
         [IO.File]::WriteAllText($f, '{"thresholds":[],"cache":[1]}'); { Read-WorkerPerfCacheSettings $f } | Should -Throw "Schwellwert 'cache'*Objekt*"
         # Kleinigkeiten Schreibcache: eine Mindestzeit ueber dem Fenster wuerde die Warnung still abschalten
         [IO.File]::WriteAllText($f, '{"thresholds":[],"cache":{"forecastMinMinutes":45}}'); { Read-WorkerPerfCacheSettings $f } | Should -Throw "Schwellwert 'cache': Feld 'forecastMinMinutes' (45)*'forecastWindowMinutes' (30)*"
-        [IO.File]::WriteAllText($f, '{"thresholds":[],"cache":{"forecastMinMinutes":30}}'); (Read-WorkerPerfCacheSettings $f).MinMinutes | Should -Be 30
+        [IO.File]::WriteAllText($f, '{"thresholds":[],"cache":{"forecastMinMinutes":30}}'); { Read-WorkerPerfCacheSettings $f } | Should -Throw "*'forecastMinMinutes' (30) muss kleiner sein*"
+        [IO.File]::WriteAllText($f, '{"thresholds":[],"cache":{"forecastMinMinutes":29}}'); (Read-WorkerPerfCacheSettings $f).MinMinutes | Should -Be 29
     }
     It 'nennt die Grenze im Satz wie eingestellt' {   # Kleinigkeiten Schreibcache
         Format-WorkerPerfCacheLimit 10 | Should -BeExactly '10'; Format-WorkerPerfCacheLimit 12.5 | Should -BeExactly '12,5'; Format-WorkerPerfCacheLimit 2 | Should -BeExactly '2'; Format-WorkerPerfCacheLimit 0.5 | Should -BeExactly '0,5'

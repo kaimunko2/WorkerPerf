@@ -56,22 +56,34 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
      derselbe später nicht (das Fenster ist anfangs kurz). Beim ersten echten Lauf beobachten.
   3. Bleibt: der Vorfall des Cache-Laufwerks steht in der Demo auf Rang 10 und schiebt den Ausfall der
      Druckwarteschlange auf Rang 11, also aus den zehn Karten.
-- **Gesammelte Kleinigkeiten aus Stufe 2b:** „Frei zuletzt“ und „Seit … unter der Grenze“ meinen das Ende des Vorfalls,
-  nicht der Messung; die Grenze im Satz wird ab 10 auf ganze Zahlen gerundet (12,5 % wird 13 %), die Seite zeigt 12,5;
-  der Block `cache` wird nur geprüft, wenn der Schreibcache gemessen wurde, und `forecastMinMinutes` größer als
-  `forecastWindowMinutes` schaltet die Warnung still ab; die Bedeutung im Katalog setzt einen Cache im Arbeitsspeicher
-  voraus; der erste Prüfschritt nennt „Zahlen des Vorfalls“ statt des Abschnitts „Belege“; die Sicht des Benutzers
-  steht zweimal (Katalog und `concerned.cache` in den Texten); die Reihenfolge der Schritte von Vorfall 13 ist im
-  Katalogtest nicht festgehalten; einige geänderte Erwartungen tragen keine Kennzeichnung (`tests/Report.Tests.ps1`
-  um Zeile 802 und 1115, zwei Zeilen `kpis.Keys` und die Zeile `Value` in `tests/Guidance.Tests.ps1`, `partCache` in
-  `tests/Skip.Tests.ps1`); auf der Seite ungeprüft sind die Stufe Warnung allein, ein Laufwerk ohne Größe und die
-  maskierte Seite; kein Berichtstest mit `-From/-To`. Zu prüfen: ob sich die Cache-Werte eines vorhandenen
-  Maschinenkatalogs doch ändern lassen (die Abhilfe `cache.neuer-katalog-groesseres-laufwerk` zitiert „Create machine
-  catalogs“; die Seite zum Verwalten von Katalogen wurde nicht gelesen).
-- **Nächster Schritt:** der erste echte Lauf auf einem Server mit MCS I/O. Die Kleinigkeiten der Stufen 1 bis 2b sind
-  geplant in `docs/superpowers/plans/2026-12-02-kleinigkeiten-schreibcache.md` (wartet auf das OK des Benutzers).
-  Geprüft am 02.12.2026: in Azure und GCP lassen sich die Cache-Werte eines Katalogs mit `Set-ProvScheme` ändern
-  (nur für neue Maschinen); die Abhilfe `cache.neuer-katalog-groesseres-laufwerk` ist dafür zu allgemein (Task 1).
+- **Kleinigkeiten nach dem Schreibcache (02.12.2026, Plan `docs/superpowers/plans/2026-12-02-kleinigkeiten-schreibcache.md`),
+  auf dem Branch `claude/brave-newton-q8eptd`, noch nicht auf `main`:**
+  - Katalog: die Abhilfe „Katalog neu anlegen“ gilt außerhalb von Azure und Google Cloud; neue Abhilfe
+    `cache.cache-werte-set-provscheme` mit der Quelle „Manage machine catalogs“ (dort lassen sich die Cache-Werte mit
+    `Set-ProvScheme` ändern, nur für neue Maschinen, VDA 2308 oder neuer).
+  - Wortlaut: „Frei am Ende des Vorfalls“, „Ab … unter der Grenze“; die Bedeutung setzt keinen Cache im
+    Arbeitsspeicher mehr voraus; unter „Wer war betroffen“ steht ein eigener Satz (`concerned.cache`).
+  - Einstellungen: die Grenze im Satz wie eingestellt (12,5 % bleibt 12,5 %); der Block `cache` wird für jeden Bericht
+    einer Messung gelesen; `forecastMinMinutes` muss kleiner sein als `forecastWindowMinutes`.
+  - Seite: die Kachel „Schreibcache (MCS)“ folgt dem gewählten Zeitraum (Stand am Ende, Wachstum ab 100 MB, Hinweis
+    bei veralteten Werten); `host.cacheFile` trägt dafür drei Nachkommastellen.
+  - Collector und Prüfskript: Hilfetext nennt die drei Spalten, Warnung „nicht vorhanden oder nicht lesbar“,
+    „1 Kategorie“.
+  - Tests: Vorfall 13 im Katalogtest festgehalten, Kennzeichnungen nachgetragen, Seite mit Warnung allein, Laufwerk
+    ohne Größe, maskierter Seite und Bericht ohne Schreibcache, Bericht mit `-From/-To`.
+  - Ein Reviewer: zwei wichtige Befunde in der Zeitraum-Kachel (Wachstum aus gerundeten Werten, veraltete Werte ohne
+    Hinweis), beide behoben. Komplette Suite auf `2835da9` (vor der Korrektur): 2192 bestanden, 0 Fehler,
+    1 übersprungen; Browser-Prüfungen hell 1490, dunkel 1488, einmalige ohne `checkAddress` 544. Nach der Korrektur
+    liefen nur die betroffenen Testdateien und Browser-Prüfungen.
+- **Weiter gesammelt (nicht umgesetzt):** `mcs.cache` zeigt ohne MCS I/O „Ok = False“ in der Konsolentabelle (sieht auf
+  jedem Server ohne MCS I/O wie ein Fehler aus; als Nächstes angehen); das Prüfskript führt Laufwerke ohne Buchstaben
+  nicht auf, und `Read-ProbeMcsDrives` hat keinen eigenen Test; der Katalogtest übersieht einen falsch geschriebenen
+  Verweis in den älteren Tabellen des Nachweises; eine Grenze unter 0,05 steht im Satz als „0“; „1 Kategorie Citrix
+  MCS, davon 1 nicht lesbar“ liest sich holprig; der Schnelllauf prüft den Block `cache` nicht; eine Kachel ohne
+  gemessenen Takt im Zeitraum zeigt ohne Hinweis die ganze Messung. Die frühe Warnung in den Minuten 10 bis 30 am
+  ersten echten Lauf beurteilen.
+- **Nächster Schritt:** Übernahme nach `main` nur mit ausdrücklichem OK für genau den Stand; danach der erste echte
+  Lauf auf einem Server mit MCS I/O.
 - **Stand `main`:** `2dc7090` (Stufe 2a und 2b mit der Vorausschau des letzten Takts, am 02.12.2026 mit OK des
   Benutzers übernommen); die Übergabe selbst folgte danach mit OK.
 - Browser-Prüfungen dieser Umgebung: `checkAddress` scheitert um 1 px und bricht einen ganzen Lauf ab; deshalb
