@@ -37,6 +37,18 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
   sie gäbe jedem Bericht eine Soll-Ist-Zeile „nicht gemessen“ und kennt weder Vorausschau noch „Prozent oder GB“. Offen
   ist, wie ein Vorfall des Cache-Laufwerks durch `Join-WorkerPerfIncidents`, `Get-WorkerPerfSituation` und das Lagebild
   läuft (ein voller Cache hält bis zum Neustart an, wäre also meist „chronisch“).
+- **Zwei Wege für die Meldung in 2b (noch nicht entschieden, Stand 02.12.2026):**
+  1. *Leistungsbefund:* ein eigener Befund (Ressource `cache`) läuft durch `Join-WorkerPerfIncidents`. Dafür müssen
+     Typ und `lead` (`src/WorkerPerf.Findings.ps1`, um Zeile 364), `Get-WorkerPerfSituation`, das Lagebild, die
+     Einordnung der Größe, die Details eines Vorfalls und in der Vorlage `signalSeries`/`RES_WORD` die neue Ressource
+     kennen; ein voller Cache wäre fast immer „chronisch“.
+  2. *Ereignis-Vorfall:* der Bericht erzeugt aus den Messwerten einen Vorfall vom Typ `ereignis` mit eigener Art
+     (`$script:WorkerPerfIncidentEventKinds` in `src/WorkerPerf.Events.ps1`) und eigener Situation. Ereignis-Vorfälle
+     haben schon einen eigenen Weg durch Anleitung, Lagebild und Seite, ohne Schwelle und ohne Soll-Ist-Zeile.
+  Vor dem Plan beide Wege am Code prüfen (`New-WorkerPerfEventIncidents`, Zeile 355, und die Stellen mit `'ereignis'`
+  in `src/WorkerPerf.Guidance.ps1`); Weg 2 sieht nach weniger Eingriffen aus.
+- **Stand `main`:** `ceef9cd` (ohne Stufe 2a). Der Benutzer hat am 02.12. „Ok mach weiter“ geantwortet; die Übernahme
+  wurde von der Berechtigungsprüfung der Sitzung abgelehnt und braucht ein ausdrückliches OK für den Stand.
 - Browser-Prüfungen dieser Umgebung: `checkAddress` scheitert um 1 px und bricht einen ganzen Lauf ab; deshalb
   `--only PER_SCHEME` je Schema und die einmaligen Prüfungen ohne `checkAddress` aufrufen.
 - **Gesammelte Kleinigkeiten dieser Bausteine:** der Katalogtest übersieht einen falsch geschriebenen Verweis in den
