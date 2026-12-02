@@ -100,7 +100,7 @@
 
 **Interfaces:**
 - Fenster `cache = @{ A = 2400.0; B = 3600.0 }` in „Stunde“. Wachstum der Überlaufdatei in MB bei `e` Sekunden: `40 × min(e, 2400)/60 + 1800 × max(0, e − 2400)/60` in „Stunde“, sonst wie bisher. Frei = 40960 − Wachstum.
-- `Get-WorkerPerfExpected` („Stunde“) bekommt eine Zeile `Key = 'cache'; Type = 'ereignis'; Kind = 'cache'; Count = 2; Users = @(); Patterns = @()` mit Beginn bei 2820 s (erster Takt mit Vorausschau unter 60 Minuten; kritisch ab 3510 s) und Ende bei 3600 s.
+- `Get-WorkerPerfExpected` („Stunde“) bekommt eine Zeile `Key = 'cache'; Type = 'ereignis'; Kind = 'cache'; Count = 2; Users = @(); Patterns = @()` mit Beginn bei 2818 s (Takte von 2 s; erster Takt mit Vorausschau unter 60 Minuten; kritisch ab 3508 s) und Ende bei 3600 s.
 
 - [ ] **Step 1: Fehlschlagende Tests:** Probe bei 2400 s wie bisher (frei 39360 MB); bei 3000 s frei 21360 MB; bei 3600 s frei 3360 MB, Datei 39648 MB; „Ursachen“ und „Tag“ bei 3600 s unverändert (frei 38560 MB); `New-WorkerPerfCacheIncidents` über die Takte der Stunde (5 s) gibt genau einen Vorfall, Schwere 2, Warnung in Minute 46–47, kritisch in Minute 58–59, und seine Zeiten stimmen mit der Soll-Zeile überein; über „Ursachen“ und „Tag“ keinen.
 - [ ] **Step 2:** `tests/Simulation.Tests.ps1` → scheitert.

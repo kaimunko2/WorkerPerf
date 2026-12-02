@@ -153,7 +153,7 @@ Describe 'Simulation' {
     It 'beschreibt das Soll-Ergebnis' {
         $e = @(Get-WorkerPerfExpected)
         @($e | Where-Object Type -ne 'ereignis').Key | Should -Be @('homeoffice', 'cpu', 'memory', 'disk', 'share', 'profile', 'backend', 'hang')
-        @($e | Where-Object Type -eq 'ereignis').Count | Should -Be 8                 # C1: der Absturz ohne Sitzung im Rueckblick
+        @($e | Where-Object Type -eq 'ereignis').Count | Should -Be 9                 # C1: der Absturz ohne Sitzung im Rueckblick  # Aussage geaendert (Schreibcache 2b)
         ($e | Where-Object Key -eq 'crash.memory').Patterns | Should -Be @('resource', 'overlap')
         ($e | Where-Object Key -eq 'profile.logon').Patterns.Count | Should -Be 0
         $cpu = $e | Where-Object Key -eq 'cpu'
@@ -163,7 +163,7 @@ Describe 'Simulation' {
     It 'beschreibt die Ereignisvorfaelle und den Rueckblick' {
         $e = @(Get-WorkerPerfExpected); $ms = ([DateTimeOffset]$Start).ToUnixTimeMilliseconds()
         $e.Key | Should -Be @('homeoffice', 'cpu', 'profile.logon', 'memory', 'crash.memory', 'disk', 'share', 'crash.manyusers', 'profile', 'print.spooler',
-            'backend', 'hang', 'before.shared.excel', 'before.shared.word', 'before.oneuser', 'before.nosession')      # C1: Absturz ohne Sitzung und Konto
+            'cache', 'backend', 'hang', 'before.shared.excel', 'before.shared.word', 'before.oneuser', 'before.nosession')      # C1: Absturz ohne Sitzung und Konto  # Aussage geaendert (Schreibcache 2b)
         $show = { param($r) '{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}' -f $r.Kind, (@($r.Patterns) -join '+'), $r.Before, $r.App, $r.Driver, $r.Count, (@($r.Users) -join '+'),
             (($r.StartMs - $ms) / 1000), (($r.EndMs - $ms) / 1000), $r.Affected }
         $rows = @{}; foreach ($r in $e) { $rows[$r.Key] = & $show $r }
@@ -391,12 +391,41 @@ Describe 'Simulation: Drehbuecher der Groesse' {
         $q = Get-SimSample Stunde 2000; $q.CoresBusy | Should -Be 0; $q.CoreMaxPct | Should -BeLessThan 70; $q.PerfPct | Should -BeGreaterOrEqual 98; $q.PerfPct | Should -BeLessOrEqual 102
         $q.UtilityPct | Should -Be ([Math]::Round($q.CpuPct * $q.PerfPct / 100, 1)); $q.PagesOutPerSec | Should -BeLessOrEqual 3
         foreach ($id in 'cpu.coreMax', 'cpu.coreBusy', 'cpu.perf', 'cpu.utility', 'mem.pagesout') { $Info.Sources[$id].Available | Should -BeTrue -Because $id }
-        # the write cache of MCS: a drive of 60 GB whose overflow file grows by 40 MB a minute, in every scenario
+        # the write cache of MCS: a drive of 60 GB whose overflow file grows by 40 MB a minute (the hour: until minute 40)
         $Info.Sources['mcs.cache'].Available | Should -BeTrue; $Info.Sources['mcs.cache'].Detail | Should -Be 'Simulation, D: (mcsdif.vhdx)'
         foreach ($sc in 'Stunde', 'Ursachen', 'Tag') {
             $first = Get-SimSample $sc 0; $later = Get-SimSample $sc 1800
             $first.CacheTotalMB | Should -Be 61440 -Because $sc; $first.CacheFileMB | Should -Be 2048 -Because $sc; $first.CacheFreeMB | Should -Be 40960 -Because $sc
             $later.CacheFileMB | Should -Be 3248 -Because $sc; $later.CacheFreeMB | Should -Be 39760 -Because $sc
         }
+    }
+    It 'laesst das Cache-Laufwerk nur in der Stunde knapp werden (Schreibcache 2b)' {
+        # Szene cache: ab Minute 40 waechst die Ueberlaufdatei um 1800 MB je Minute
+        $WorkerPerfSimHourWindows['cache'].A | Should -Be 2400; $WorkerPerfSimHourWindows['cache'].B | Should -Be 3600
+        (Get-SimSample Stunde 2400).CacheFreeMB | Should -Be 39360
+        $mid = Get-SimSample Stunde 3000; $mid.CacheFreeMB | Should -Be 21360; $mid.CacheFileMB | Should -Be 21648
+        $end = Get-SimSample Stunde 3600; $end.CacheFreeMB | Should -Be 3360; $end.CacheFileMB | Should -Be 39648; $end.CacheTotalMB | Should -Be 61440
+        foreach ($sc in 'Ursachen', 'Tag') { (Get-SimSample $sc 3600).CacheFreeMB | Should -Be 38560 -Because $sc }
+        # die Regel des Berichts findet in der Stunde genau einen Vorfall, zu den Zeiten der Soll-Zeile
+        . (Join-Path $PSScriptRoot '../src/WorkerPerf.Events.ps1')
+        $set = Read-WorkerPerfCacheSettings (Join-Path $PSScriptRoot '../src/thresholds.json')
+        $run = {
+            param($sc)
+            Set-SimScenario $sc 0; $t0 = ([DateTimeOffset]$ScenarioStart).ToUnixTimeMilliseconds()
+            $t = New-Object long[] 1801; $f = New-Object double[] 1801; $tot = New-Object double[] 1801
+            for ($i = 0; $i -le 1800; $i++) {
+                [void](Wait-WorkerPerfTick -Until $ScenarioStart.AddSeconds(2 * $i) -StopFlagPath ''); $q = Get-WorkerPerfFastSample
+                $t[$i] = $t0 + 2000 * $i; $f[$i] = $q.CacheFreeMB; $tot[$i] = $q.CacheTotalMB
+            }
+            , @(New-WorkerPerfCacheIncidents -TimeMs $t -FreeMB $f -TotalMB $tot -Settings $set -FirstId 1)
+        }
+        $inc = & $run 'Stunde'; $t0 = ([DateTimeOffset]$ScenarioStart).ToUnixTimeMilliseconds()
+        $inc.Count | Should -Be 1; $inc[0].Severity | Should -Be 2
+        $inc[0].Cache.WarnMs | Should -Be ($t0 + 2818000); $inc[0].Cache.CritMs | Should -Be ($t0 + 3508000); $inc[0].EndMs | Should -Be ($t0 + 3600000)
+        $exp = @(Get-SimExpected Stunde | Where-Object Key -eq 'cache')
+        $exp.Count | Should -Be 1; $exp[0].Type | Should -Be 'ereignis'; $exp[0].Kind | Should -Be 'cache'; $exp[0].Count | Should -Be 2; $exp[0].Before | Should -BeFalse
+        $exp[0].StartMs | Should -Be $inc[0].StartMs; $exp[0].EndMs | Should -Be $inc[0].EndMs; $exp[0].Users.Count | Should -Be 0; $exp[0].Patterns.Count | Should -Be 0
+        (& $run 'Ursachen').Count | Should -Be 0; (& $run 'Tag').Count | Should -Be 0
+        @(Get-SimExpected Ursachen | Where-Object Key -eq 'cache').Count | Should -Be 0; @(Get-SimExpected Tag | Where-Object Key -eq 'cache').Count | Should -Be 0
     }
 }

@@ -1,5 +1,6 @@
 #Requires -Version 5.1
 # WorkerPerf simulated data source: a deterministic 60-minute scenario ("Drehbuch") with eight scripted incidents
+# and a cache drive that runs short in its last 20 minutes
 # ("Stunde"), and two more for the size of the server: one scene per cause ("Ursachen") and a working day ("Tag").
 # Library: defines constants and functions only. State lives in $script: variables and is built by Initialize-WorkerPerfSource.
 # Every value is a pure function of the virtual clock: noise comes from a hash of time and key, cumulative process
@@ -31,6 +32,7 @@ $script:WorkerPerfSimHourWindows = [ordered]@{
     profile    = @{ A = 2400.0; B = 2460.0 }
     backend    = @{ A = 2820.0; B = 2910.0 }
     hang       = @{ A = 3178.0; B = 3180.0 }
+    cache      = @{ A = 2400.0; B = 3600.0 }
 }
 # Scenario "Ursachen" (size of the server): one scene per cause of a bottleneck, on the 25 sessions of the hour.
 #   host         every nexus.exe works more (CPU about 81 %) while the VMware host takes CPU time away
@@ -49,6 +51,7 @@ $script:WorkerPerfSimCauseWindows = [ordered]@{
     memcapacity = @{ A = 3000.0; B = 3200.0 }
     commit      = @{ A = 3300.0; B = 3480.0 }
 }
+$script:WorkerPerfSimCacheFastMB = 1800.0      # growth of the overflow file per minute in the window cache of the hour
 $script:WorkerPerfSimLeakMB = 20000.0          # working set simleak.exe gains in the first LeakRampSec of its window
 $script:WorkerPerfSimLeakRampSec = 120.0
 $script:WorkerPerfSimMemCapMB = 1200.0         # working set every nexus.exe gains in the window memcapacity
@@ -739,7 +742,12 @@ function Get-WorkerPerfFastSample {
         Add-WorkerPerfSimRead 'volumes'; Add-WorkerPerfSimRead 'shares'
     }
 
-    $cacheGrown = [int][Math]::Round(40.0 * [Math]::Max(0.0, $e) / 60.0)
+    # the overflow file of the write cache grows by 40 MB a minute; in the window cache (the hour) by 1800 MB a minute, so
+    # the cache drive runs short: the forecast warns from 2818 s on (ticks of 2 s), under 10 percent free from 3508 s on
+    $cw = $script:WorkerPerfSimWindows['cache']
+    $cacheFast = 0.0
+    if ($cw.B -gt $cw.A) { $cacheFast = [Math]::Max(0.0, [Math]::Min($e, $cw.B) - $cw.A) }
+    $cacheGrown = [int][Math]::Round((40.0 * ([Math]::Max(0.0, $e) - $cacheFast) + $script:WorkerPerfSimCacheFastMB * $cacheFast) / 60.0)
     return [pscustomobject]@{
         Time = $script:WorkerPerfSimNow
         CpuPct = [Math]::Round($cpuPct, 2); ProcQueue = $queue; StealPct = [Math]::Round($steal, 2)
@@ -1152,6 +1160,8 @@ function Get-WorkerPerfExpected {
             Users = @('user010', 'user011', 'user012') }
         @{ Key = 'print.spooler'; Kind = 'print'; Patterns = @('printdriver'); Before = $false; A = 2600; B = 2600; App = 'spoolsv.exe'; Driver = 'HP Universal Printing PCL 6 (Sim)'
             Count = 1; Users = @() }
+        # the cache drive runs short (window cache): first tick of the forecast to the end, two records (warning, limit)
+        @{ Key = 'cache'; Kind = 'cache'; Patterns = @(); Before = $false; A = 2818; B = 3600; App = $null; Driver = $null; Count = 2; Users = @() }
         @{ Key = 'before.shared.excel'; Kind = 'crash'; Patterns = @('sharedmodule'); Before = $true; A = -432000; B = -432000; App = 'EXCEL.EXE'; Driver = $null; Count = 1; Users = @('user001') }
         @{ Key = 'before.shared.word'; Kind = 'crash'; Patterns = @('sharedmodule'); Before = $true; A = -431000; B = -431000; App = 'WINWORD.EXE'; Driver = $null; Count = 1; Users = @('user002') }
         @{ Key = 'before.oneuser'; Kind = 'crash'; Patterns = @('oneuser'); Before = $true; A = -259200; B = -258000; App = 'nexus.exe'; Driver = $null; Count = 3; Users = @('user004') }
