@@ -185,5 +185,13 @@
     "companionMinutes": 2,
     "manyUsers": 3,
     "oneUserEvents": 3
+  },
+  "cache": {
+    "forecastWindowMinutes": 30,
+    "forecastMinMinutes": 10,
+    "forecastFullMinutes": 60,
+    "critFreePct": 10,
+    "critFreeGB": 2,
+    "groupMinutes": 30
   }
 }

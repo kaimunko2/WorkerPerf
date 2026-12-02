@@ -535,6 +535,81 @@ function New-WorkerPerfEventIncidents {
     }
 }
 
+# ---- incidents of the cache drive (write cache of MCS) ----
+
+function New-WorkerPerfCacheIncidents {
+    # Incidents of a scarce cache drive from the ticks (free space and size of the drive in MB; NaN marks a tick without
+    # a value, such ticks are passed over). A tick is critical when the free space is under CritFreePct percent of the
+    # drive (a drive without a size has no share) or under CritFreeGB. A tick warns by the forecast: the free space is
+    # compared with the oldest measured tick at most WindowMinutes back; when that tick is at least MinMinutes back and
+    # the free space fell since, the tick warns if free space divided by the fall per minute is under FullMinutes.
+    # Ticks that warn or are critical form one incident; a gap over GroupMinutes starts a new one. Severity 2 with a
+    # critical tick, else 1. An incident has every key of an incident of New-WorkerPerfEventIncidents (kind 'cache', no
+    # users, sessions or patterns) and Cache: Stage ('warn', 'crit'), WarnMs and CritMs (first tick of the stage, or
+    # $null), CritReason ('pct', 'gb', ''), FreeEndMB (last tick of the incident), FreeMinMB, TotalMB, and of the first
+    # warning tick DropMB, DropMinutes and FullMs (when the drive would have been full), Limits (the settings). Events
+    # holds one record per stage reached (kinds 'cache-warn', 'cache-crit'; no text). Numbered from FirstId by start.
+    # Plain pipeline output: wrap calls in @(...).
+    param([long[]]$TimeMs, [double[]]$FreeMB, [double[]]$TotalMB, $Settings, [int]$FirstId, [int]$OffsetMinutes = 0)
+    $n = 0
+    if ($null -ne $TimeMs) { $n = $TimeMs.Length }
+    if ($n -eq 0 -or $null -eq $FreeMB -or $null -eq $TotalMB) { return }
+    $windowMs = [double]$Settings.WindowMinutes * 60000; $gapMs = [double]$Settings.GroupMinutes * 60000
+    $minMinutes = [double]$Settings.MinMinutes; $fullMinutes = [double]$Settings.FullMinutes
+    $critPct = [double]$Settings.CritFreePct; $critMB = [double]$Settings.CritFreeGB * 1024.0
+    $runs = New-Object System.Collections.Generic.List[object]
+    $cur = $null; $lo = 0
+    for ($i = 0; $i -lt $n; $i++) {
+        $free = $FreeMB[$i]; $total = $TotalMB[$i]
+        if ($free -ne $free -or $total -ne $total) { continue }
+        $t = $TimeMs[$i]
+        # the oldest measured tick of the window (the index only moves forward)
+        while ($lo -lt $i -and (($t - $TimeMs[$lo]) -gt $windowMs -or $FreeMB[$lo] -ne $FreeMB[$lo] -or $TotalMB[$lo] -ne $TotalMB[$lo])) { $lo++ }
+        $reason = ''
+        if ($total -gt 0 -and (100.0 * $free / $total) -lt $critPct) { $reason = 'pct' } elseif ($free -lt $critMB) { $reason = 'gb' }
+        $warn = $false; $drop = 0.0; $span = 0.0; $fullMs = $null
+        $span = ($t - $TimeMs[$lo]) / 60000.0
+        if ($span -ge $minMinutes -and $FreeMB[$lo] -gt $free) {
+            $drop = $FreeMB[$lo] - $free
+            $left = $free / ($drop / $span)
+            if ($left -lt $fullMinutes) { $warn = $true; $fullMs = [long]($t + [long]($left * 60000)) }
+        }
+        if (-not $warn -and $reason.Length -eq 0) { continue }
+        if ($null -eq $cur -or ($t - $cur.EndMs) -gt $gapMs) {
+            $cur = @{ StartMs = $t; EndMs = $t; WarnMs = $null; CritMs = $null; CritReason = ''; FreeMinMB = $free; FreeEndMB = $free; TotalMB = $total
+                DropMB = $null; DropMinutes = $null; FullMs = $null }
+            $runs.Add($cur)
+        }
+        $cur.EndMs = $t; $cur.FreeEndMB = $free; $cur.TotalMB = $total
+        if ($free -lt $cur.FreeMinMB) { $cur.FreeMinMB = $free }
+        if ($warn -and $null -eq $cur.WarnMs) { $cur.WarnMs = $t; $cur.DropMB = $drop; $cur.DropMinutes = $span; $cur.FullMs = $fullMs }
+        if ($reason.Length -gt 0 -and $null -eq $cur.CritMs) { $cur.CritMs = $t; $cur.CritReason = $reason }
+    }
+    $id = $FirstId
+    foreach ($r in $runs) {
+        $records = New-Object System.Collections.Generic.List[object]
+        $stages = @(@{ Ms = $r.WarnMs; Kind = 'cache-warn'; Level = 3 }, @{ Ms = $r.CritMs; Kind = 'cache-crit'; Level = 2 })
+        foreach ($s in @($stages | Where-Object { $null -ne $_.Ms } | Sort-Object -Property @{ Expression = { [long]$_.Ms } }, @{ Expression = { -$_.Level } })) {
+            $records.Add(@{ TimeMs = [long]$s.Ms; OffsetMinutes = $OffsetMinutes; Log = ''; Source = 'WorkerPerf'; EventId = 0; Level = $s.Level; Group = 'storage'; Kind = $s.Kind
+                    App = ''; AppVersion = ''; Module = ''; ModuleVersion = ''; Code = ''; SessionIndex = -1; User = ''; Printer = ''; Driver = ''; Service = ''; Object = ''; Text = ''
+                    IncidentId = $id })
+        }
+        $crit = ($null -ne $r.CritMs)
+        @{
+            Id = $id; Kind = 'cache'; Key = ''; Group = 'storage'
+            StartMs = [long]$r.StartMs; EndMs = [long]$r.EndMs; Count = $records.Count
+            Events = $records.ToArray(); EventsTruncated = $false; Users = [string[]]@(); Sessions = [int[]]@()
+            InSession = $false; Severity = $(if ($crit) { 2 } else { 1 }); SessionUnknown = $false; NoUserSession = $false
+            Versions = [string[]]@(); Modules = @(); ModuleEvents = 0; SameModule = $false
+            Codes = @(); App = ''; Service = ''; Driver = ''; Printer = ''; Source = ''; Before = $false
+            Patterns = @(); Unchecked = @(); Overlap = @(); Companions = @()
+            Cache = @{ Stage = $(if ($crit) { 'crit' } else { 'warn' }); WarnMs = $r.WarnMs; CritMs = $r.CritMs; CritReason = $r.CritReason
+                FreeEndMB = $r.FreeEndMB; FreeMinMB = $r.FreeMinMB; TotalMB = $r.TotalMB; DropMB = $r.DropMB; DropMinutes = $r.DropMinutes; FullMs = $r.FullMs; Limits = $Settings }
+        }
+        $id++
+    }
+}
+
 # ---- patterns and plain text ----
 # Add-WorkerPerfEventPatterns compares event incidents with the measurement and with each other (spec 5.3, 5.5);
 # Get-WorkerPerfEventIncidentText needs WorkerPerf.Findings.ps1 (Format-WorkerPerfClock, Split-WorkerPerfSpanTemplate).

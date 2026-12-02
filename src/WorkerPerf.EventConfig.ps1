@@ -501,3 +501,33 @@ function Read-WorkerPerfEventSettings([string]$Path) {
     }
     return $out
 }
+
+# Block "cache" of thresholds.json: the rule for a scarce cache drive of MCS (New-WorkerPerfCacheIncidents).
+$script:WorkerPerfCacheSettingFields = @(
+    @{ Field = 'forecastWindowMinutes'; Name = 'WindowMinutes'; Default = 30 }
+    @{ Field = 'forecastMinMinutes'; Name = 'MinMinutes'; Default = 10 }
+    @{ Field = 'forecastFullMinutes'; Name = 'FullMinutes'; Default = 60 }
+    @{ Field = 'critFreePct'; Name = 'CritFreePct'; Default = 10 }
+    @{ Field = 'critFreeGB'; Name = 'CritFreeGB'; Default = 2 }
+    @{ Field = 'groupMinutes'; Name = 'GroupMinutes'; Default = 30 })
+
+function Read-WorkerPerfCacheSettings([string]$Path) {
+    # Settings of the cache drive rule from the block "cache" of a threshold file, read as Read-WorkerPerfEventSettings
+    # reads "events": a missing block or field (or null) takes the default, a value that is no positive number stops
+    # with the field name. The block is no threshold: it gives no row of the comparison of target and actual values.
+    $json = ConvertFrom-WorkerPerfJsonFile $Path
+    $block = Get-WorkerPerfField $json 'cache'
+    if ($null -ne $block -and $block -isnot [pscustomobject]) { throw "Schwellwert 'cache': der Block muss ein Objekt sein (Datei '$Path')." }
+    $out = @{}
+    foreach ($f in $script:WorkerPerfCacheSettingFields) {
+        $prop = $null
+        if ($null -ne $block) { $prop = $block.PSObject.Properties[$f.Field] }
+        if ($null -eq $prop -or $null -eq $prop.Value) { $out[$f.Name] = [double]$f.Default; continue }
+        $raw = $prop.Value
+        if ($raw -is [System.Collections.IEnumerable] -and $raw -isnot [string]) { throw "Schwellwert 'cache': Feld '$($f.Field)' ist keine Zahl ('Liste')." }
+        $v = ConvertTo-WorkerPerfThresholdNumber $raw 'cache' $f.Field
+        if ($v -le 0) { throw "Schwellwert 'cache': Feld '$($f.Field)' muss groesser als 0 sein ('$raw')." }
+        $out[$f.Name] = [double]$v
+    }
+    return $out
+}

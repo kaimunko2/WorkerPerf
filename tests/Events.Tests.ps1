@@ -1567,3 +1567,94 @@ Describe 'Muster mit weggelassenen Kategorien (Messkategorien Task 4)' {
         Get-Text $old | Should -Match 'Kein Muster erkannt\.$'
     }
 }
+
+Describe 'Vorfall des Cache-Laufwerks (Schreibcache 2b)' {
+    BeforeAll {
+        $script:CSet = Read-WorkerPerfCacheSettings (Join-Path $PSScriptRoot '../src/thresholds.json')
+        # Takte im Abstand von 5 s; Points: Stuetzpunkte (Minute, frei MB), dazwischen linear; ein Stuetzpunkt mit NaN gibt Luecken bis zum naechsten
+        function New-CacheTicks([double[][]]$Points, [double]$TotalMB = 61440) {
+            $end = [int]($Points[$Points.Count - 1][0] * 12); $t = New-Object long[] ($end + 1); $f = New-Object double[] ($end + 1); $tot = New-Object double[] ($end + 1)
+            for ($i = 0; $i -le $end; $i++) {
+                $min = $i / 12.0; $t[$i] = [long]($T0 + $i * 5000); $tot[$i] = $TotalMB
+                for ($p = 0; $p -lt $Points.Count - 1; $p++) { if ($min -ge $Points[$p][0] -and $min -le $Points[$p + 1][0]) { break } }
+                if ($p -ge $Points.Count - 1) { $p = $Points.Count - 2 }
+                $a = $Points[$p]; $b = $Points[$p + 1]
+                if ($a[1] -ne $a[1]) { $f[$i] = $(if ($min -ge $b[0]) { $b[1] } else { [double]::NaN }) }
+                else { $f[$i] = $a[1] + ($b[1] - $a[1]) * ($min - $a[0]) / ($b[0] - $a[0]) }
+            }
+            @{ T = $t; F = $f; Tot = $tot }
+        }
+        function Get-CacheInc($Ticks, $Settings = $CSet, [int]$FirstId = 5) {
+            , @(New-WorkerPerfCacheIncidents -TimeMs $Ticks.T -FreeMB $Ticks.F -TotalMB $Ticks.Tot -Settings $Settings -FirstId $FirstId -OffsetMinutes 60)
+        }
+    }
+    It 'liest die Einstellungen mit Vorgaben' {
+        $CSet.WindowMinutes | Should -Be 30; $CSet.MinMinutes | Should -Be 10; $CSet.FullMinutes | Should -Be 60
+        $CSet.CritFreePct | Should -Be 10; $CSet.CritFreeGB | Should -Be 2; $CSet.GroupMinutes | Should -Be 30
+        $f = Join-Path $TestDrive 'c.json'; [IO.File]::WriteAllText($f, '{"thresholds":[]}')
+        $s = Read-WorkerPerfCacheSettings $f; $s.WindowMinutes | Should -Be 30; $s.CritFreeGB | Should -Be 2; $s.Count | Should -Be 6
+        [IO.File]::WriteAllText($f, '{"thresholds":[],"cache":{"critFreePct":15,"forecastFullMinutes":120}}')
+        $s = Read-WorkerPerfCacheSettings $f; $s.CritFreePct | Should -Be 15; $s.FullMinutes | Should -Be 120; $s.MinMinutes | Should -Be 10
+        [IO.File]::WriteAllText($f, '{"thresholds":[],"cache":{"critFreePct":0}}'); { Read-WorkerPerfCacheSettings $f } | Should -Throw "Schwellwert 'cache': Feld 'critFreePct'*"
+        [IO.File]::WriteAllText($f, '{"thresholds":[],"cache":{"groupMinutes":"abc"}}'); { Read-WorkerPerfCacheSettings $f } | Should -Throw "*'groupMinutes'*"
+        [IO.File]::WriteAllText($f, '{"thresholds":[],"cache":[1]}'); { Read-WorkerPerfCacheSettings $f } | Should -Throw "Schwellwert 'cache'*Objekt*"
+    }
+    It 'meldet nichts ohne Messwert, ohne Abnahme und bei langsamer Abnahme' {
+        (Get-CacheInc (New-CacheTicks @(@(0, [double]::NaN), @(60, [double]::NaN)))).Count | Should -Be 0
+        (Get-CacheInc @{ T = [long[]]@(); F = [double[]]@(); Tot = [double[]]@() }).Count | Should -Be 0
+        (Get-CacheInc (New-CacheTicks @(@(0, 20000), @(60, 20000)))).Count | Should -Be 0
+        (Get-CacheInc (New-CacheTicks @(@(0, 20000), @(60, 30000)))).Count | Should -Be 0
+        (Get-CacheInc (New-CacheTicks @(@(0, 40960), @(60, 38560)))).Count | Should -Be 0
+    }
+    It 'warnt nach der Vorausschau erst ab zehn Minuten Messung' {
+        $i = Get-CacheInc (New-CacheTicks @(@(0, 20480), @(20, 11480)))                   # 450 MB je Minute
+        $i.Count | Should -Be 1; $c = $i[0].Cache
+        $i[0].Kind | Should -Be 'cache'; $i[0].Severity | Should -Be 1; $i[0].Id | Should -Be 5; $c.Stage | Should -Be 'warn'
+        $c.WarnMs | Should -Be ($T0 + 600000); $i[0].StartMs | Should -Be ($T0 + 600000); $i[0].EndMs | Should -Be ($T0 + 1200000)
+        $c.DropMinutes | Should -Be 10; $c.DropMB | Should -Be 4500; $c.CritMs | Should -BeNullOrEmpty; $c.CritReason | Should -Be ''
+        $c.FullMs | Should -Be ($T0 + 600000 + [long](15980 / 450 * 60000)); $c.FreeEndMB | Should -Be 11480; $c.FreeMinMB | Should -Be 11480; $c.TotalMB | Should -Be 61440
+        $c.Limits.FullMinutes | Should -Be 60
+        $i[0].Count | Should -Be 1; @($i[0].Events).Count | Should -Be 1; $e = $i[0].Events[0]
+        $e.Kind | Should -Be 'cache-warn'; $e.TimeMs | Should -Be $c.WarnMs; $e.OffsetMinutes | Should -Be 60; $e.Text | Should -Be ''; $e.Group | Should -Be 'storage'; $e.SessionIndex | Should -Be -1
+        # die Schluessel eines Vorfalls aus Ereignissen sind alle da
+        $ref = (Get-Inc @(New-Ev 0))[0]
+        foreach ($k in $ref.Keys) { $i[0].ContainsKey($k) | Should -BeTrue -Because $k }
+        @($i[0].Users).Count | Should -Be 0; @($i[0].Sessions).Count | Should -Be 0; @($i[0].Patterns).Count | Should -Be 0
+        $i[0].InSession | Should -BeFalse; $i[0].SessionUnknown | Should -BeFalse; $i[0].NoUserSession | Should -BeFalse; $i[0].Before | Should -BeFalse; $i[0].Key | Should -Be ''
+    }
+    It 'meldet die feste Grenze in Prozent und in GB' {
+        $i = Get-CacheInc (New-CacheTicks @(@(0, 5120), @(5, 5120)))
+        $i.Count | Should -Be 1; $i[0].Severity | Should -Be 2; $i[0].Cache.Stage | Should -Be 'crit'; $i[0].Cache.CritReason | Should -Be 'pct'
+        $i[0].Cache.WarnMs | Should -BeNullOrEmpty; $i[0].Cache.DropMB | Should -BeNullOrEmpty; $i[0].Cache.FullMs | Should -BeNullOrEmpty
+        $i[0].Cache.CritMs | Should -Be $T0; @($i[0].Events).Count | Should -Be 1; $i[0].Events[0].Kind | Should -Be 'cache-crit'; $i[0].StartMs | Should -Be $T0
+        $i = Get-CacheInc (New-CacheTicks @(@(0, 1945), @(5, 1945)) 15360)
+        $i[0].Cache.CritReason | Should -Be 'gb'
+        $i = Get-CacheInc (New-CacheTicks @(@(0, 0), @(5, 0)) 0)                             # Laufwerk ohne Groesse
+        $i.Count | Should -Be 1; $i[0].Cache.CritReason | Should -Be 'gb'
+        (Get-CacheInc (New-CacheTicks @(@(0, 6200), @(5, 6200)))).Count | Should -Be 0     # 10,09 % und ueber 2 GB
+    }
+    It 'bildet einen Vorfall, wenn die Warnung in die feste Grenze uebergeht' {
+        $i = Get-CacheInc (New-CacheTicks @(@(0, 20480), @(40, 2480)))
+        $i.Count | Should -Be 1; $i[0].Severity | Should -Be 2; $i[0].Cache.Stage | Should -Be 'crit'; $i[0].Cache.CritReason | Should -Be 'pct'
+        $i[0].Cache.WarnMs | Should -Be ($T0 + 600000); $i[0].Cache.CritMs | Should -BeGreaterThan $i[0].Cache.WarnMs
+        @($i[0].Events | ForEach-Object { $_.Kind }) | Should -Be @('cache-warn', 'cache-crit'); $i[0].Count | Should -Be 2
+        $i[0].Cache.FreeMinMB | Should -Be 2480
+    }
+    It 'trennt Vorfaelle erst bei einer Luecke ueber 30 Minuten' {
+        # schnelle Abnahme bis Minute 15, dann ruhig: die Vorausschau gilt, solange das Fenster die Abnahme sieht
+        $near = Get-CacheInc (New-CacheTicks @(@(0, 30000), @(15, 21000), @(35, 21000), @(50, 12000)))
+        $near.Count | Should -Be 1
+        $far = Get-CacheInc (New-CacheTicks @(@(0, 30000), @(15, 21000), @(90, 21000), @(105, 12000)))
+        $far.Count | Should -Be 2; $far[0].Id | Should -Be 5; $far[1].Id | Should -Be 6; $far[1].StartMs | Should -BeGreaterThan $far[0].EndMs
+        ($far[1].StartMs - $far[0].EndMs) | Should -BeGreaterThan (30 * 60000)
+    }
+    It 'uebergeht Takte ohne Messwert' {
+        $a = New-CacheTicks @(@(0, 20480), @(20, 11480)); $b = New-CacheTicks @(@(0, 20480), @(20, 11480))
+        foreach ($k in 30..50) { $b.F[$k] = [double]::NaN }
+        $ia = Get-CacheInc $a; $ib = Get-CacheInc $b
+        $ib.Count | Should -Be 1; $ib[0].StartMs | Should -Be $ia[0].StartMs; $ib[0].Cache.FullMs | Should -Be $ia[0].Cache.FullMs
+        # der aelteste Messwert im Fenster zaehlt: beginnt die Messung spaeter, beginnt auch die Wartezeit spaeter
+        $c = New-CacheTicks @(@(0, 20480), @(20, 11480)); foreach ($k in 0..59) { $c.F[$k] = [double]::NaN }
+        (Get-CacheInc $c)[0].StartMs | Should -Be ($T0 + 900000)
+    }
+}
