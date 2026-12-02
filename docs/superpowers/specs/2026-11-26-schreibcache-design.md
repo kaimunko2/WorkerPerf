@@ -95,6 +95,51 @@ möglichen Gründe: „Schreibvorgänge gingen auf das Cache-Laufwerk (der Cache
 nicht eingerichtet)“. Ein Maschinenkatalog kann MCS I/O auch nur mit dem Cache-Laufwerk nutzen; dann sagt das Wachstum
 der Datei nichts über einen Cache im Arbeitsspeicher.
 
+## Stufe 2b: melden – Kurzentwurf (02.12.2026)
+
+Vom Benutzer entschieden: Ereignis-Vorfall (Typ `ereignis`), keine Schwelle in `thresholds.json`.
+
+**Regel je Takt** (nur Takte mit Messwert; ohne Messwert kein Vorfall und kein Hinweis):
+
+- *kritisch:* frei unter 10 % der Größe des Cache-Laufwerks oder unter 2 GB;
+- *Warnung:* Vorausschau. Verglichen wird der freie Platz mit dem ältesten Messwert der letzten 30 Minuten; liegen
+  mindestens 10 Minuten dazwischen und ist der freie Platz gesunken, gilt: frei ÷ Abnahme je Minute unter 60 Minuten.
+
+**Vorfall:** Takte, für die die Regel gilt, bilden einen Vorfall; Lücken bis 30 Minuten trennen nicht. Beginn ist der
+erste, Ende der letzte solche Takt. Ein Vorfall, der die kritische Grenze erreicht, hat Schwere 2, sonst 1. Er hat die
+Art `cache`, keine Sitzungen, keine Benutzer, keine Muster. Als Belege trägt er ein bis zwei Einträge: „Warnung ab“ und
+„Kritisch ab“, jeweils mit Uhrzeit und Messwert. Neue Funktion `New-WorkerPerfCacheIncidents`; der Bericht hängt ihre
+Vorfälle hinter die Vorfälle aus Ereignissen. Der Schnelllauf und der Bericht zur Größe bleiben unberührt.
+
+**Zahlen:** neuer Block `cache` in `src/thresholds.json`, gelesen wie der Block `events` (fehlt er, gelten die
+Vorgaben): `forecastWindowMinutes` 30, `forecastMinMinutes` 10, `forecastFullMinutes` 60, `critFreePct` 10,
+`critFreeGB` 2. Der Block erzeugt keine Soll-Ist-Zeile.
+
+**Im Bericht:**
+
+- Name: „Cache-Laufwerk läuft voll“ (Warnung) oder „Cache-Laufwerk fast voll“ (kritisch); Kurzwort an der Zeitachse
+  „Schreibcache“. Statt „Vorfall aus Ereignissen“ steht bei dieser Art „Warnung aus Messwerten“.
+- Satz, Beispiel: „14:47–15:00: Das Cache-Laufwerk läuft voll. Frei zuletzt 3,3 von 60,0 GB (5,5 %); in den 30 Minuten
+  vor 14:47 nahm der freie Platz um 13,2 GB ab, bei diesem Tempo wäre das Laufwerk um 15:46 voll gewesen. Seit 14:58
+  unter der Grenze von 10 %.“
+- Details des Vorfalls: der Satz, die Zahlen (frei zuletzt, niedrigster Stand, Abnahme, Vorausschau, geltende Grenzen),
+  die Belege und ein Verweis auf den Abschnitt „Schreibcache (MCS)“ der Expertenansicht. Keine Liste „Muster“, keine
+  Ereignistabelle.
+- Sicht des Benutzers (neuer Text im Katalog): „Betrifft alle Sitzungen des Servers, sobald das Laufwerk voll ist.“
+
+**Lagebild:** eigener Teil „Cache-Laufwerk läuft voll (n)“ statt „Absturz oder Fehler“. Kritisch macht das Lagebild
+rot, eine Warnung allein gelb. Die Zeit des Vorfalls zählt nicht zu den „Minuten mit spürbarer Störung“ (eine Warnung
+ist noch keine Störung). In der Reihung steht er wie jeder Ereignis-Vorfall in der ersten Klasse, dort hinter den
+Vorfällen mit betroffenen Sitzungen.
+
+**Anleitung:** neue Situation `cache` in `src/guidance.de.json` (Bedeutung, Auswirkung, Prüfschritte, Abhilfen,
+Ansprechpartner); der vorhandene Schritt `disk.mcs-io-cache` verweist auf sie. Schritte mit Quelle bekommen Kennungen
+`cache.<name>` und Zeilen in `docs/guidance/quellen.md`.
+
+**Simulation:** Szene `cache` im Drehbuch „Stunde“: ab Minute 40 wächst die Überlaufdatei um 1,8 GB je Minute statt um
+40 MB. Warnung ab etwa Minute 47, kritisch ab etwa Minute 58, am Ende 3,3 GB frei. Die Drehbücher „Ursachen“ und „Tag“
+bleiben ohne Meldung. Die Demoseite zeigt damit einen Vorfall mehr.
+
 ## Offene Punkte
 
 - ein zweiter Server oder eine andere VDA-Version, um zu sehen, ob das Fehlen der Indikatoren die Regel ist;
