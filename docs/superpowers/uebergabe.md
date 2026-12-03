@@ -1,4 +1,4 @@
-# Übergabe an die nächste Sitzung (Stand 02.12.2026, nach Stufe 2b des Schreibcaches)
+# Übergabe an die nächste Sitzung (Stand 03.12.2026, nach Stufe 2b und den Kleinigkeiten des Schreibcaches)
 
 Diese Datei ersetzt die Historie der bisherigen Sitzung. Die lokalen Arbeitsordner unter `.superpowers/` sind nicht im
 Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan und im Entwurf.
@@ -22,7 +22,7 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
     im Entwurf `docs/superpowers/specs/2026-11-26-schreibcache-design.md` ausgewertet (Abschnitt „Ergebnis des
     Probelaufs“).
 - **Stufe 2a des Schreibcaches (01.12.2026, Plan `docs/superpowers/plans/2026-12-01-schreibcache-stufe2a.md`), auf dem
-  Entwicklungsbranch, noch nicht auf `main`:** drei Spalten am Ende von `ticks.csv` (`CacheFileMB`, `CacheFreeMB`,
+  Entwicklungsbranch, seit dem 02.12.2026 auf `main`:** drei Spalten am Ende von `ticks.csv` (`CacheFileMB`, `CacheFreeMB`,
   `CacheTotalMB`), Quelle `mcs.cache`, Berichtsdaten `cache` und `host.cacheFile`/`host.cacheFree`, Abschnitt
   „Schreibcache (MCS)“ in der Expertenansicht. Der Schnelllauf liest und zeigt nichts davon. Die Simulation hat in jedem
   Drehbuch ein Cache-Laufwerk von 60 GB, dessen Überlaufdatei um 40 MB je Minute wächst.
@@ -33,7 +33,7 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
   Zugriffsfehler; Laufwerk der Größe 0 zeigt „von 0,0 GB“; `-Skip Laufwerke` misst den Schreibcache weiter; einige
   Grenzfälle ohne eigenen Test.
 - **Stufe 2b des Schreibcaches (02.12.2026, Plan `docs/superpowers/plans/2026-12-02-schreibcache-stufe2b.md`), auf dem
-  Branch `claude/brave-newton-q8eptd`, noch nicht auf `main`:** der Bericht meldet ein knappes Cache-Laufwerk als
+  Branch `claude/brave-newton-q8eptd`, seit dem 02.12.2026 auf `main`:** der Bericht meldet ein knappes Cache-Laufwerk als
   Vorfall vom Typ `ereignis` mit der Art `cache` („Warnung aus Messwerten“). Warnung, wenn das Laufwerk beim Wachstum
   der letzten 30 Minuten in unter 60 Minuten voll wäre (frühestens nach 10 Minuten, nur bei Abnahme); kritisch unter
   10 % oder unter 2 GB frei. Die Zahlen stehen im Block `cache` von `src/thresholds.json`, ohne Soll-Ist-Zeile.
@@ -57,7 +57,7 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
   3. Bleibt: der Vorfall des Cache-Laufwerks steht in der Demo auf Rang 10 und schiebt den Ausfall der
      Druckwarteschlange auf Rang 11, also aus den zehn Karten.
 - **Kleinigkeiten nach dem Schreibcache (02.12.2026, Plan `docs/superpowers/plans/2026-12-02-kleinigkeiten-schreibcache.md`),
-  auf dem Branch `claude/brave-newton-q8eptd`, noch nicht auf `main`:**
+  auf dem Branch `claude/brave-newton-q8eptd`, seit dem 03.12.2026 auf `main`:**
   - Katalog: die Abhilfe „Katalog neu anlegen“ gilt außerhalb von Azure und Google Cloud; neue Abhilfe
     `cache.cache-werte-set-provscheme` mit der Quelle „Manage machine catalogs“ (dort lassen sich die Cache-Werte mit
     `Set-ProvScheme` ändern, nur für neue Maschinen, VDA 2308 oder neuer).
@@ -82,10 +82,10 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
   MCS, davon 1 nicht lesbar“ liest sich holprig; der Schnelllauf prüft den Block `cache` nicht; eine Kachel ohne
   gemessenen Takt im Zeitraum zeigt ohne Hinweis die ganze Messung. Die frühe Warnung in den Minuten 10 bis 30 am
   ersten echten Lauf beurteilen.
-- **Nächster Schritt:** Übernahme nach `main` nur mit ausdrücklichem OK für genau den Stand; danach der erste echte
-  Lauf auf einem Server mit MCS I/O.
-- **Stand `main`:** `2dc7090` (Stufe 2a und 2b mit der Vorausschau des letzten Takts, am 02.12.2026 mit OK des
-  Benutzers übernommen); die Übergabe selbst folgte danach mit OK.
+- **Nächster Schritt:** der erste echte Lauf auf einem Server mit MCS I/O. Weitere Übernahmen nach `main` wieder nur
+  mit ausdrücklichem OK für genau den Stand.
+- **Stand `main`:** gleich dem Entwicklungsbranch `claude/brave-newton-q8eptd`: Stufe 2a und 2b, die Kleinigkeiten
+  (`9735240`, am 03.12.2026 mit OK des Benutzers übernommen) und diese Übergabe.
 - Browser-Prüfungen dieser Umgebung: `checkAddress` scheitert um 1 px und bricht einen ganzen Lauf ab; deshalb
   `--only PER_SCHEME` je Schema und die einmaligen Prüfungen ohne `checkAddress` aufrufen.
 - **Gesammelte Kleinigkeiten dieser Bausteine:** der Katalogtest übersieht einen falsch geschriebenen Verweis in den
