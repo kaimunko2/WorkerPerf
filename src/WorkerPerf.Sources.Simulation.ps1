@@ -807,14 +807,28 @@ function Get-WorkerPerfSnapshot {
     $sessions = New-Object System.Collections.Generic.List[object]
     $sessions.Add([pscustomobject]@{ SessionId = 0; State = 'Disconnected'; WinStation = 'Services'; User = ''; Domain = ''; ClientName = ''
             LogonTime = [datetime]::MinValue; IdleSec = -1 })
-    $citrix = New-Object System.Collections.Generic.List[object]
-    if (Test-WorkerPerfSimMeasured 'Citrix') { Add-WorkerPerfSimRead 'citrix' }
     foreach ($s in $script:WorkerPerfSimSessions) {
         if (-not ($e -gt $s.LogonSec -and $e -le $s.LogoffSec)) { continue }
         $sid = [int]$s.Sid
         $sessions.Add([pscustomobject]@{ SessionId = $sid; State = 'Active'; WinStation = $s.WinStation; User = $s.User
                 Domain = $script:WorkerPerfSimDomain; ClientName = $s.Client; LogonTime = $script:WorkerPerfSimStart.AddSeconds($s.LogonSec)
                 IdleSec = [Math]::Round(30 * $nz[210 + $sid]) })
+    }
+
+    return @{ Time = $now; Processes = $procs.ToArray(); Sessions = $sessions.ToArray(); Citrix = @(Get-WorkerPerfCitrix) }
+}
+
+function Get-WorkerPerfCitrix {
+    param([object[]]$Sessions)
+    # The Citrix values alone, for a slot without a snapshot. Sessions is part of the interface; the simulation does not need it.
+    if (-not (Test-WorkerPerfSimMeasured 'Citrix')) { return @() }
+    Add-WorkerPerfSimRead 'citrix'
+    $e = Get-WorkerPerfSimElapsed
+    $nz = Get-WorkerPerfSimNoise $e
+    $citrix = New-Object System.Collections.Generic.List[object]
+    foreach ($s in $script:WorkerPerfSimSessions) {
+        if (-not ($e -gt $s.LogonSec -and $e -le $s.LogoffSec)) { continue }
+        $sid = [int]$s.Sid
         $rtt = 20 + 40 * $nz[240 + $sid]
         if ($sid -eq 21 -and (Test-WorkerPerfSimWindow 'homeoffice' $e)) { $rtt = 215 + 10 * $nz[240 + $sid] }
         $rtt = [Math]::Round($rtt)
@@ -824,7 +838,7 @@ function Get-WorkerPerfSnapshot {
         }
     }
 
-    return @{ Time = $now; Processes = $procs.ToArray(); Sessions = $sessions.ToArray(); Citrix = $citrix.ToArray() }
+    return $citrix.ToArray()
 }
 
 function Get-WorkerPerfServices {

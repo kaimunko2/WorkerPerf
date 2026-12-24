@@ -2945,6 +2945,14 @@ function Get-WorkerPerfSnapshot {
     return @{ Time = $time; Processes = $processes; Sessions = $sessions; Citrix = $citrix }
 }
 
+function Get-WorkerPerfCitrix {
+    param([object[]]$Sessions)
+    # The Citrix values alone, for a slot without a snapshot; Sessions: those of the last snapshot (they give the ICA counters
+    # their session).
+    if ($null -eq $script:WinState -or -not (Test-WorkerPerfWinMeasured 'Citrix')) { return @() }
+    return @(Get-WinCitrixRaw -Sessions $Sessions)
+}
+
 function Get-WorkerPerfServices {
     # PID -> 'Service1;Service2'; empty without Prozesse.
     if (-not (Test-WorkerPerfWinMeasured 'Prozesse')) { return @{} }

@@ -263,6 +263,19 @@ Describe 'Lastgrenze' {
         $g.ThrottledSeconds | Should -Be 360                                                               # die Fenster 3 bis 8
         $m = Get-WorkerPerfLoadGuardMeta $g $t.AddSeconds(570); $m.ThrottledSeconds | Should -Be 360; $m.LimitPct | Should -Be 2; $m.Changes.Count | Should -Be 4
     }
+    It 'versucht nach fuenf ruhigen Fenstern den kleineren Abstand und wartet nach einem Fehlversuch doppelt so lange' {
+        # Grundlast 1,4 % zwischen halber und ganzer Grenze: ohne Versuch bliebe die Drosselung fuer immer
+        $run = { param([double[]]$Pct)
+            $g = New-WorkerPerfLoadGuard -LimitPct 2 -Cores 4; $cpu = 0.0; $n = 0
+            [void](Update-WorkerPerfLoadGuard -State $g -Now $t -CpuSeconds 0)
+            foreach ($p in $Pct) { $n++; $cpu += $p * 2.4; Update-WorkerPerfLoadGuard -State $g -Now $t.AddSeconds(60 * $n) -CpuSeconds $cpu } }
+        @(& $run (@(2.1) + @(1.4) * 6)) -join '' | Should -Be '2222211'
+        @(& $run (@(2.1, 2.1) + @(1.4) * 11)) -join '' | Should -Be '2444442222211'
+        # der Versuch fuehrt sofort wieder ueber die Grenze: der naechste kommt nach zehn Fenstern
+        @(& $run (@(2.1) + @(1.4) * 5 + @(2.1) + @(1.4) * 11)) -join '' | Should -Be '222221222222222211'
+        # hielt der kleinere Abstand, zaehlt eine spaetere Spitze wieder als die erste
+        @(& $run (@(2.1) + @(1.4) * 10 + @(2.1) + @(1.4) * 5)) -join '' | Should -Be '22222111111222221'
+    }
     It 'zaehlt die laufende Drosselung bis zum Ende mit und laesst sich abschalten' {
         $g = New-WorkerPerfLoadGuard -LimitPct 2 -Cores 0                                                  # Kerne unbekannt: wie einer
         [void](Update-WorkerPerfLoadGuard -State $g -Now $t -CpuSeconds 0); Update-WorkerPerfLoadGuard -State $g -Now $t.AddSeconds(60) -CpuSeconds 30 | Should -Be 2

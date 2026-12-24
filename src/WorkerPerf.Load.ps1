@@ -1046,13 +1046,14 @@ function Import-WorkerPerfRun {
             if (-not [int]::TryParse($f[$cT], [ref]$t)) { continue }
             if ($t -lt $tickTArr[0] -or $t -gt $tickTArr[$nT - 1]) { continue }     # outside the selected range
             $sp = [Array]::BinarySearch($snapT, [int]$t)
-            if ($sp -lt 0) { $sp = -bnot $sp }
+            $between = ($sp -lt 0)      # started between two snapshots (load limit)
+            if ($between) { $sp = -bnot $sp }
             if ($sp -ge $nP) { continue }
             $pr = $probeByName[$f[$cName]]
             if ($null -eq $pr) {
                 $port = 0
                 if (-not [int]::TryParse($f[$cPort], [ref]$port)) { $port = 0 }
-                $pr = @{ Name = $f[$cName]; Role = $f[$cRole]; Host = $f[$cHost]; Port = $port; Ms = (New-WorkerPerfNanArray $nP); Error = (New-Object string[] $nP) }
+                $pr = @{ Name = $f[$cName]; Role = $f[$cRole]; Host = $f[$cHost]; Port = $port; Ms = (New-WorkerPerfNanArray $nP); Error = (New-Object string[] $nP); Between = @{}; Points = $null }
                 for ($i = 0; $i -lt $nP; $i++) { $pr.Error[$i] = '' }
                 $probeByName[$f[$cName]] = $pr; $probes.Add($pr)
             }
@@ -1064,14 +1065,17 @@ function Import-WorkerPerfRun {
                 $pr.Error[$sp] = $f[$cErr]
             }
             elseif ([double]::IsNaN($ms)) { continue }
-            if ([double]::IsNaN($pr.Ms[$sp]) -or $ms -gt $pr.Ms[$sp]) { $pr.Ms[$sp] = $ms }
+            if ($between) { if (-not $pr.Between.ContainsKey($t) -or $ms -gt $pr.Between[$t]) { $pr.Between[$t] = $ms } }
+            elseif ([double]::IsNaN($pr.Ms[$sp]) -or $ms -gt $pr.Ms[$sp]) { $pr.Ms[$sp] = $ms }
         }
     }
     finally { if ($null -ne $reader) { $reader.Dispose() } }
+    foreach ($pr in $probes) { $pr.Points = Join-WorkerPerfBetween $pr.Ms $pr.Between $snapT $snapMs $tickTArr $tickMsArr }
 
     $citrixAgg = @{}
     $citrixOrder = New-Object System.Collections.Generic.List[string]
     $ctxTmp = @{}      # session index -> RoundtripTime and the three latency metrics per snapshot
+    $ctxBetween = @{}  # the same by tick for values read between two snapshots (load limit)
     $latencyMetrics = 'NetworkLatency', 'Latency - Last Recorded', 'LatencyLastRecorded'
     $reader = $null      # opened first thing inside try, so that finally always closes it
     try {
@@ -1080,7 +1084,7 @@ function Import-WorkerPerfRun {
         $col = $csv.Col
         $cT = [int]$col['T']; $cSrc = [int]$col['Source']; $cSid = [int]$col['SessionId']; $cInst = [int]$col['Instance']
         $cMetric = [int]$col['Metric']; $cVal = [int]$col['Value']
-        $lastT = $null; $sp = -1
+        $lastT = $null; $sp = -1; $between = $false; $t = 0
         while ($null -ne $reader) {
             $line = $reader.ReadLine()
             if ($null -eq $line) { break }
@@ -1094,7 +1098,8 @@ function Import-WorkerPerfRun {
                 $lastT = $tText; $sp = -1; $t = 0
                 if ([int]::TryParse($tText, [ref]$t) -and $t -ge $tickTArr[0] -and $t -le $tickTArr[$nT - 1]) {
                     $sp = [Array]::BinarySearch($snapT, [int]$t)
-                    if ($sp -lt 0) { $sp = -bnot $sp }
+                    $between = ($sp -lt 0)
+                    if ($between) { $sp = -bnot $sp }
                     if ($sp -ge $nP) { $sp = -1 }
                 }
             }
@@ -1130,8 +1135,14 @@ function Import-WorkerPerfRun {
                 else { $li = [array]::IndexOf($latencyMetrics, $metric); if ($li -ge 0) { $slot = $li + 1 } }
                 if ($slot -ge 0) {
                     if (-not $ctxTmp.ContainsKey($sessIdx)) { $ctxTmp[$sessIdx] = @((New-WorkerPerfNanArray $nP), (New-WorkerPerfNanArray $nP), (New-WorkerPerfNanArray $nP), (New-WorkerPerfNanArray $nP)) }
-                    $arr = $ctxTmp[$sessIdx][$slot]
-                    if ([double]::IsNaN($arr[$sp])) { $arr[$sp] = $val }
+                    if ($between) {
+                        if (-not $ctxBetween.ContainsKey($sessIdx)) { $ctxBetween[$sessIdx] = @(@{}, @{}, @{}, @{}) }
+                        if (-not $ctxBetween[$sessIdx][$slot].ContainsKey($t)) { $ctxBetween[$sessIdx][$slot][$t] = $val }
+                    }
+                    else {
+                        $arr = $ctxTmp[$sessIdx][$slot]
+                        if ([double]::IsNaN($arr[$sp])) { $arr[$sp] = $val }
+                    }
                 }
             }
         }
@@ -1152,6 +1163,12 @@ function Import-WorkerPerfRun {
             $lat = $nan
             for ($m = 1; $m -le 3; $m++) { if ([double]::IsNaN($lat)) { $lat = $tmp[$m][$p] } }
             $s.Latency[$p] = $lat
+        }
+        if ($ctxBetween.ContainsKey([int]$si)) {
+            $more = $ctxBetween[[int]$si]; $latBetween = @{}
+            for ($m = 3; $m -ge 1; $m--) { foreach ($k in $more[$m].Keys) { $latBetween[$k] = $more[$m][$k] } }
+            $s['RttPoints'] = Join-WorkerPerfBetween $s.Rtt $more[0] $snapT $snapMs $tickTArr $tickMsArr
+            $s['LatencyPoints'] = Join-WorkerPerfBetween $s.Latency $latBetween $snapT $snapMs $tickTArr $tickMsArr
         }
     }
 
@@ -1612,6 +1629,23 @@ function Get-WorkerPerfCacheSummary([double[]]$FileMB, [double[]]$FreeMB, [doubl
     return $out
 }
 
+function Join-WorkerPerfBetween([double[]]$PerSnap, [hashtable]$Between, [int[]]$SnapT, [long[]]$SnapMs, [int[]]$TickT, [long[]]$TickMs) {
+    # Values read between two snapshots (Between: tick -> value), as the load limit leaves them. Returns all points at their own
+    # time for the findings (TimeMs, Value), $null without values in between; the series per snapshot keeps the highest value
+    # up to its snapshot.
+    if ($Between.Count -eq 0) { return $null }
+    $points = New-Object 'System.Collections.Generic.SortedDictionary[long,double]'
+    for ($p = 0; $p -lt $PerSnap.Length; $p++) { if (-not [double]::IsNaN($PerSnap[$p])) { $points[$SnapMs[$p]] = $PerSnap[$p] } }
+    foreach ($t in $Between.Keys) {
+        $value = [double]$Between[$t]
+        $i = [Array]::BinarySearch($TickT, [int]$t)
+        if ($i -ge 0) { $points[$TickMs[$i]] = $value }
+        $sp = -bnot [Array]::BinarySearch($SnapT, [int]$t)
+        if ($sp -ge 0 -and $sp -lt $PerSnap.Length -and ([double]::IsNaN($PerSnap[$sp]) -or $value -gt $PerSnap[$sp])) { $PerSnap[$sp] = $value }
+    }
+    return @{ TimeMs = [long[]]@($points.Keys); Value = [double[]]@($points.Values) }
+}
+
 function Get-WorkerPerfSeries {
     param($Model, $Thresholds)
     $list = New-Object System.Collections.Generic.List[object]
@@ -1634,9 +1668,16 @@ function Get-WorkerPerfSeries {
             TimeMs = $TimeMs; ElapsedSec = $ElapsedSec; Value = $Value; Ops = $Ops
         })
     }
-    # keeps only the snapshot points with a value; ElapsedSec is the distance to the previous kept point
+    # keeps only the snapshot points with a value; ElapsedSec is the distance to the previous kept point. Points: the values at
+    # their own time where some were read between two snapshots (Join-WorkerPerfBetween).
     $addSparse = {
-        param($Id, $Resource, $Scope, $Instance, $Label, $SessionIndex, [double[]]$PerSnap)
+        param($Id, $Resource, $Scope, $Instance, $Label, $SessionIndex, [double[]]$PerSnap, $Points)
+        if ($null -ne $Points) {
+            $at = [long[]]$Points.TimeMs; $sec = New-Object double[] $at.Length; $sec[0] = [double]$snap.ElapsedSec[0]
+            for ($i = 1; $i -lt $at.Length; $i++) { $sec[$i] = ($at[$i] - $at[$i - 1]) / 1000.0 }
+            & $add $Id $Resource $Scope $Instance $Label $SessionIndex $at $sec ([double[]]$Points.Value) $null
+            return
+        }
         $times = New-Object System.Collections.Generic.List[long]
         $elapsed = New-Object System.Collections.Generic.List[double]
         $vals = New-Object System.Collections.Generic.List[double]
@@ -1678,11 +1719,11 @@ function Get-WorkerPerfSeries {
     }
 
     foreach ($s in $Model.Sessions) {
-        & $addSparse 'ica.rtt' 'network' 'session' $s.Label $s.Label $s.Index $s.Rtt
-        & $addSparse 'ica.latency' 'network' 'session' $s.Label $s.Label $s.Index $s.Latency
+        & $addSparse 'ica.rtt' 'network' 'session' $s.Label $s.Label $s.Index $s.Rtt $s['RttPoints']
+        & $addSparse 'ica.latency' 'network' 'session' $s.Label $s.Label $s.Index $s.Latency $s['LatencyPoints']
     }
     foreach ($pr in $Model.Probes) {
-        & $addSparse 'probe.connect' 'endpoint' 'global' $pr.Name $pr.Label -1 $pr.Ms
+        & $addSparse 'probe.connect' 'endpoint' 'global' $pr.Name $pr.Label -1 $pr.Ms $pr['Points']
     }
     $list.ToArray()
 }

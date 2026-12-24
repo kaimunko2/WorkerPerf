@@ -80,7 +80,8 @@
 .PARAMETER MaxCpuPct
     Limit of the CPU time of the capture itself, in percent of the CPU capacity of the server, measured over 60 s
     (0-100, default 2, 0 = no limit). Above it the snapshots are taken half as often (at most down to a quarter) and the
-    dense snapshots pause; below half of the limit the interval goes back step by step. The fast cadence stays as it is.
+    dense snapshots pause; when the load has fallen the interval goes back step by step. The fast cadence, the Citrix values
+    and the connect probes keep their interval, so the load can stay above the limit when they alone exceed it.
     meta.json (LoadGuard) and the report name the time. The work Windows does for the capture in other processes is not part
     of this number.
 
@@ -350,7 +351,7 @@ function Save-Meta {
 # A failing call of the data source: counted per source in meta.json, one warning per source, the capture goes on.
 $sourceNames = @{ fast = 'schneller Takt'; snapshot = 'Prozess-Schnappschuss'; services = 'Dienste'; probes = 'Antwortzeit-Proben'
     events = 'Ereignisprotokoll'; diskspace = 'freier Speicherplatz'; eventsbefore = 'Ereignisse vor der Messung'
-    printdrivers = 'Druckertreiber'; printqueues = 'Druckwarteschlangen'; health = 'Zustandsbild'; loadguard = 'Lastgrenze' }
+    printdrivers = 'Druckertreiber'; printqueues = 'Druckwarteschlangen'; health = 'Zustandsbild'; loadguard = 'Lastgrenze'; citrix = 'Citrix-Werte' }
 function Register-SourceError([string]$Source, $ErrorRecord) {
     # Ctrl+C is not a failure of the source
     if ($ErrorRecord.Exception -is [System.Management.Automation.PipelineStoppedException]) { throw $ErrorRecord.Exception }
@@ -530,6 +531,7 @@ try {
         $endAt = $(if ($DurationMinutes -gt 0) { $startUtc.AddMinutes($DurationMinutes) } else { [datetime]::MaxValue })
         $scheduled = $startUtc.AddSeconds($FastIntervalSeconds)
         $nextRegular = $startUtc.AddSeconds($IntervalSeconds)
+        $nextValues = $nextRegular      # the slot of Citrix values, probes and print queues: never stretched
         $lastEvents = $startTime
         $probeT = 0
         $sw = New-Object System.Diagnostics.Stopwatch
@@ -589,6 +591,16 @@ try {
                     }
                 }
                 catch { Register-SourceError 'printqueues' $_ }
+            }
+        }
+        # The Citrix values of a slot, with the tick they belong to.
+        $writeCitrix = {
+            param($Rows)
+            if ($null -eq $wCitrix) { return }
+            foreach ($c in @($Rows)) {
+                if ($null -eq $c) { continue }
+                $wCitrix.WriteLine([string]::Concat($T, ',', (Format-WorkerPerfCsvText ([string]$c.Source)), ',', (Format-WorkerPerfCsvText ([string]$c.SessionId)), ',',
+                        (Format-WorkerPerfCsvText ([string]$c.Instance)), ',', (Format-WorkerPerfCsvText ([string]$c.Metric)), ',', (Format-WorkerPerfNumber $c.Value 2)))
             }
         }
         $eventsReady = $true
@@ -687,11 +699,7 @@ try {
                                     (Format-WorkerPerfCsvText ([string]$s.Domain)), ',', (Format-WorkerPerfCsvText ([string]$s.State)), ',',
                                     (Format-WorkerPerfCsvText ([string]$s.WinStation)), ',', (Format-WorkerPerfCsvText ([string]$s.ClientName)), ',', $logon, ',', $idle))
                         }
-                        foreach ($c in @($snap.Citrix)) {
-                            if ($null -eq $c -or $null -eq $wCitrix) { continue }
-                            $wCitrix.WriteLine([string]::Concat($T, ',', (Format-WorkerPerfCsvText ([string]$c.Source)), ',', (Format-WorkerPerfCsvText ([string]$c.SessionId)), ',',
-                                    (Format-WorkerPerfCsvText ([string]$c.Instance)), ',', (Format-WorkerPerfCsvText ([string]$c.Metric)), ',', (Format-WorkerPerfNumber $c.Value 2)))
-                        }
+                        . $writeCitrix $snap.Citrix
 
                         $snapTime = [datetime]$snap.Time
                         $snapUtc = $snapTime.ToUniversalTime()
@@ -712,6 +720,7 @@ try {
                         # the events and queues were read above, inside its measured duration)
                         if ($null -eq $snap) { . $readSlot }
                         if ($null -ne $wProbes) { try { Start-WorkerPerfProbes; $probeT = $T } catch { Register-SourceError 'probes' $_ } }
+                        $nextValues = (Get-WorkerPerfNextTick -Scheduled $nextRegular -Now $now -IntervalSeconds $IntervalSeconds).Next
                         $nextRegular = (Get-WorkerPerfNextTick -Scheduled $nextRegular -Now $now -IntervalSeconds ($IntervalSeconds * $loadFactor)).Next
                     }
                     foreach ($w in $allWriters) { $w.Flush() }
@@ -730,6 +739,15 @@ try {
                             break
                         }
                     }
+                }
+                elseif ($now -ge $nextValues) {
+                    # Only while the load limit stretches the snapshots: what incidents are found by besides the fast cadence keeps
+                    # its interval (a finding needs several values in a row), and it costs little.
+                    if ($null -ne $wCitrix) { try { . $writeCitrix (Get-WorkerPerfCitrix -Sessions @($lastSnap.Sessions)) } catch { Register-SourceError 'citrix' $_ } }
+                    . $readSlot
+                    if ($null -ne $wProbes) { try { Start-WorkerPerfProbes; $probeT = $T } catch { Register-SourceError 'probes' $_ } }
+                    $nextValues = (Get-WorkerPerfNextTick -Scheduled $nextValues -Now $now -IntervalSeconds $IntervalSeconds).Next
+                    foreach ($w in $allWriters) { $w.Flush() }
                 }
             }
 

@@ -1123,6 +1123,14 @@ $tb = @($xb.QueryList.Query.Select)[0].InnerText; $te = @($xe.QueryList.Query.Se
         @($ev.Kind) | Should -Be @('scan-start', 'scan-end')
         $ev[0].Source | Should -Be 'Microsoft-Windows-Windows Defender'; $ev[0].Text | Should -Be 'Die Ueberpruefung wurde gestartet.'; $ev[0].Log | Should -Be 'defender'
     }
+    It 'liest zwischen zwei Schnappschuessen nur die Citrix-Werte, mit den Sitzungen des letzten' {
+        [void](Initialize-WorkerPerfSource -StartTime ([datetime]::Now) -CitrixMetricFilter 'Latency|Round' 3>$null)
+        $snap = Get-WorkerPerfSnapshot -Kind K; $script:WinFake.Calls = @{}
+        $rows = @(Get-WorkerPerfCitrix -Sessions @($snap.Sessions))
+        @($rows | ForEach-Object { '{0}|{1}|{2}' -f $_.Source, $_.SessionId, $_.Metric }) | Should -Be @($snap.Citrix | ForEach-Object { '{0}|{1}|{2}' -f $_.Source, $_.SessionId, $_.Metric })
+        @($script:WinFake.Calls.Keys | Where-Object { $_ -match 'Win32_Process|native:processes|MSFT_' }).Count | Should -Be 0
+        [void](Initialize-WorkerPerfSource -StartTime ([datetime]::Now) -Skip Citrix 3>$null); @(Get-WorkerPerfCitrix).Count | Should -Be 0
+    }
     It 'liefert Prozesse und Sitzungen, wenn die Citrix-Abfrage scheitert' {
         [void](Initialize-WorkerPerfSource -StartTime ([datetime]::Now) -CitrixMetricFilter 'Latency|Round' 3>$null)
         $script:WinFake.FailCitrix = $true; $script:WinFake.FailRead = 'ICA Session'

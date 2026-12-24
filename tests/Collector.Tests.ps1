@@ -457,6 +457,24 @@ function Get-WorkerPerfCollectorCpuSeconds { $e = Get-WorkerPerfSimElapsed; retu
         $Load[0].Meta.LoadGuard.LimitPct | Should -Be 0; $Load[0].Meta.LoadGuard.ThrottledSeconds | Should -Be 0; @($Load[0].Meta.LoadGuard.Changes).Count | Should -Be 0
         @($Load[0].Snaps | Where-Object Kind -in 'R', 'K').Count | Should -Be 240
     }
+    It 'behaelt in der Drosselung den Takt der Citrix-Werte und Proben und findet dieselben Vorfaelle daraus' {
+        # die Aufzeichnung liegt die ganze Stunde ueber der Grenze: Schnappschuesse nur noch jede Minute
+        $always = New-PatchedSource (Join-Path $TestDrive 'srcalways') @'
+function Get-WorkerPerfCollectorCpuSeconds { return (Get-WorkerPerfSimElapsed) * 0.1 * $script:WorkerPerfSimCores }
+'@
+        $dir = [string](@(& $always -Simulate -DurationMinutes 60 -OutputPath (Join-Path $TestDrive 'always') 6>$null 3>$null) | Select-Object -Last 1)
+        @(Import-Csv (Join-Path $dir 'snapshots.csv')).Count | Should -BeLessThan 70
+        foreach ($file in 'citrix.csv', 'probes.csv') {
+            $ticks = @(Import-Csv (Join-Path $dir $file) | ForEach-Object { [int]$_.T } | Sort-Object -Unique); $ticks.Count | Should -BeGreaterOrEqual 239 -Because $file
+            $wide = 0; for ($i = 1; $i -lt $ticks.Count; $i++) { $wide = [Math]::Max($wide, $ticks[$i] - $ticks[$i - 1]) }; $wide | Should -BeLessOrEqual 8 -Because $file
+        }
+        . (Join-Path $PSScriptRoot 'LoadHelpers.ps1'); . (Join-Path $PSScriptRoot '../src/WorkerPerf.Findings.ps1'); $src = Join-Path $PSScriptRoot '../src'
+        $th = Read-WorkerPerfThresholds (Join-Path $src 'thresholds.json')
+        $of = { param($Run) $m = Import-WorkerPerfRun -Path $Run -Thresholds $th -Roles @(); @(Get-WorkerPerfFindings -Series @(Get-WorkerPerfSeries $m $th) -Thresholds $th | Where-Object { $_.SignalId -in 'probe.connect', 'ica.rtt', 'ica.latency' } |
+                    ForEach-Object { '{0}|{1}|{2}' -f $_.SignalId, $_.Instance, $_.Severity }) }
+        $want = @(& $of $Load[0].Run); $want.Count | Should -BeGreaterThan 1; @($want -like 'probe.connect*').Count | Should -BeGreaterThan 0
+        @(& $of $dir) | Should -Be $want
+    }
     It 'nennt die Drosselung im Bericht' {
         $q = $LoadData.quality.loadGuard; $q.limitPct | Should -Be 2; $q.throttledMin | Should -BeGreaterThan 2.8; $q.snapSec | Should -Be 60; $q.firstMs | Should -BeGreaterThan $LoadData.meta.start
         $D0 = Get-Content (Join-Path $Load[0].Run 'meta.json') -Raw | ConvertFrom-Json; $D0.LoadGuard | Should -Not -BeNullOrEmpty

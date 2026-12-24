@@ -199,13 +199,15 @@ function New-WorkerPerfLoadGuard {
     # regular snapshots are stretched (1, 2 or 4); above 1 the burst rests as well. Changes: one entry per new factor.
     param([double]$LimitPct, [int]$Cores)
     return @{ LimitPct = $LimitPct; Cores = [Math]::Max(1, $Cores); Factor = 1; HasBase = $false; Since = [datetime]::MinValue; CpuSeconds = 0.0
-        ThrottledSeconds = 0.0; Changes = (New-Object System.Collections.Generic.List[object]) }
+        CalmWindows = 0; WaitWindows = 5; Trial = $false; ThrottledSeconds = 0.0; Changes = (New-Object System.Collections.Generic.List[object]) }
 }
 
 function Update-WorkerPerfLoadGuard {
     # Once per window the CPU time since the last window is compared with the limit: above it the factor doubles, below half of
     # it it halves (twice as many snapshots at most double the load, so the way back does not lead over the limit again).
-    # Returns the factor. The first call sets the base.
+    # Between the two the load of the fast cadence, which never changes, may hold it for good: after WaitWindows windows in a
+    # row at or below the limit the next lower factor is tried. When a trial leads over the limit within as many windows, the
+    # next one waits twice as long (5, 10, 20, at most 40 windows). Returns the factor. The first call sets the base.
     param($State, [datetime]$Now, [double]$CpuSeconds, [int]$WindowSeconds = 60)
 
     if ($State.LimitPct -le 0) { return 1 }
@@ -216,8 +218,19 @@ function Update-WorkerPerfLoadGuard {
     if ($State.Factor -gt 1) { $State.ThrottledSeconds += $sec }
     $State.Since = $Now; $State.CpuSeconds = $CpuSeconds
     $factor = $State.Factor
-    if ($pct -gt $State.LimitPct) { $factor = [Math]::Min(4, 2 * $factor) }
-    elseif ($pct -lt 0.5 * $State.LimitPct) { $factor = [int][Math]::Max(1, $factor / 2) }
+    if ($pct -gt $State.LimitPct) {
+        $factor = [Math]::Min(4, 2 * $factor)
+        $State.WaitWindows = $(if ($State.Trial) { [Math]::Min(40, 2 * $State.WaitWindows) } else { 5 })
+        $State.Trial = $false; $State.CalmWindows = 0
+    }
+    else {
+        $State.CalmWindows++
+        if ($State.Trial -and $State.CalmWindows -ge $State.WaitWindows) { $State.Trial = $false }
+        if ($factor -gt 1 -and ($pct -lt 0.5 * $State.LimitPct -or $State.CalmWindows -ge $State.WaitWindows)) {
+            $State.Trial = ($pct -ge 0.5 * $State.LimitPct)
+            $factor = [int]($factor / 2); $State.CalmWindows = 0
+        }
+    }
     if ($factor -ne $State.Factor) {
         $State.Factor = $factor
         $State.Changes.Add([ordered]@{ Time = $Now.ToString('o', [Globalization.CultureInfo]::InvariantCulture); Factor = $factor; CpuPct = [Math]::Round($pct, 2) })
