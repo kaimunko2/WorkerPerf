@@ -22,6 +22,9 @@ BeforeAll {
     $script:VollCounts = Get-LineCounts $Runs.Voll
     function Get-Shape([string]$Run) {   # Dateien mit Zeilenzahl und meta.json ohne die Zeiten des Laufs
         $m = Get-Meta $Run; foreach ($k in 'StartTime', 'EndTime') { $m.PSObject.Properties.Remove($k) }
+        # die Laeufe entstehen in eigenen Prozessen: die Reihenfolge der Felder einer Hashtabelle ist dort nicht dieselbe
+        foreach ($p in $m.Sources.PSObject.Properties) { $p.Value = '{0}|{1}' -f $p.Value.Available, $p.Value.Detail }
+        $m.Sources = @($m.Sources.PSObject.Properties | ForEach-Object { '{0}={1}' -f $_.Name, $_.Value } | Sort-Object)
         (@(Get-ChildItem $Run -Filter *.csv | Sort-Object Name | ForEach-Object { '{0}:{1}' -f $_.Name, @(Get-Content $_.FullName).Count }) -join ' ') + "`n" + ($m | ConvertTo-Json -Depth 8 -Compress)
     }
 }
@@ -111,7 +114,7 @@ Describe 'Aufzeichnung mit -Skip' {
         $m = Get-Meta $Runs.Voll; $names = @($m.PSObject.Properties.Name)
         Get-CsvNames $Runs.Voll | Should -Be @($WorkerPerfHeaders.Keys | Sort-Object)
         # Aussage angepasst: EventReadCounts und LookbackReadCounts kamen nach dem Plan dazu; Skip steht hinter ihnen
-        $names | Should -Be @('SchemaVersion', 'Computer', 'OS', 'LogicalProcessors', 'PhysicalMemoryMB', 'CoreBusyPct', 'FastIntervalSeconds', 'IntervalSeconds', 'BurstIntervalSeconds', 'BurstHoldSeconds', 'MaxSizeMB',      # Aussage geaendert (Groesse Task 2): CoreBusyPct
+        $names | Should -Be @('SchemaVersion', 'Computer', 'OS', 'LogicalProcessors', 'PhysicalMemoryMB', 'CoreBusyPct', 'FastIntervalSeconds', 'IntervalSeconds', 'BurstIntervalSeconds', 'BurstHoldSeconds', 'MaxSizeMB', 'LoadGuard',      # Aussage geaendert (Groesse Task 2): CoreBusyPct
             'StartTime', 'EndTime', 'EndReason', 'EndMessage', 'Ticks', 'Snapshots', 'SkippedTicks', 'Simulated', 'HealthOnly', 'IncludeCommandLine', 'EventLookbackDays', 'LookbackCapped', 'EventReadCounts', 'LookbackReadCounts', 'Skip', 'CollectorPid', 'Endpoints', 'Sources', 'SourceErrors')
         @($m.Skip).Count | Should -Be 0; $m.EventLookbackDays | Should -Be 7; @($m.Endpoints).Count | Should -Be 3
         $m.HealthOnly | Should -BeFalse
@@ -197,7 +200,7 @@ Describe 'Berichtsdaten mit weggelassenen Kategorien' {
         $fields = @($D.Voll.PSObject.Properties.Name)
         # Aussage angepasst (final residuals): the final fix wave put the field unrecorded after skipped (empty here: the logs were recorded)
         @($D.Voll.skipped).Count | Should -Be 0; @($D.Voll.unrecorded).Count | Should -Be 0
-        @($fields[($fields.IndexOf('skipped') + 1)..($fields.Count - 1)]) | Should -Be @('unrecorded', 'guidance', 'lagebild', 'order', 'cards', 'more', 'copyAll')
+        @($fields[($fields.IndexOf('skipped') + 1)..($fields.Count - 1)]) | Should -Be @('unrecorded', 'guidance', 'lagebild', 'order', 'groups', 'copyAll')
     }
     It 'nennt fuer weggelassene Ereignisse keine Zaehler der Messung und laesst den Rueckblick leer, wenn er weggelassen ist' {
         # ohne Ereignisse: die Zaehler der Messung fehlen (die Seite sagt dann nichts ueber sie, skipped nennt den Grund);

@@ -77,6 +77,13 @@
 .PARAMETER MaxSizeMB
     Stop when the run folder reaches this size (default 500).
 
+.PARAMETER MaxCpuPct
+    Limit of the CPU time of the capture itself, in percent of the CPU capacity of the server, measured over 60 s
+    (0-100, default 2, 0 = no limit). Above it the snapshots are taken half as often (at most down to a quarter) and the
+    dense snapshots pause; below half of the limit the interval goes back step by step. The fast cadence stays as it is.
+    meta.json (LoadGuard) and the report name the time. The work Windows does for the capture in other processes is not part
+    of this number.
+
 .PARAMETER ThresholdFile
     Thresholds and trigger signals. Default: thresholds.json next to this script.
 
@@ -120,7 +127,7 @@
     Reads only the health picture, the lookback and the print driver list and ends; no measurement. With it apply
     -OutputPath, -AppsFile, -EventLookbackDays and -Skip: -Skip Rueckblick and -Skip Drucken shorten the run, the other
     categories are accepted and have no effect. -Skip Zustand and the parameters of the measurement (-FastIntervalSeconds,
-    -IntervalSeconds, -BurstIntervalSeconds, -BurstHoldSeconds, -DurationMinutes, -MaxSizeMB, -ThresholdFile,
+    -IntervalSeconds, -BurstIntervalSeconds, -BurstHoldSeconds, -DurationMinutes, -MaxSizeMB, -MaxCpuPct, -ThresholdFile,
     -EndpointFile, -IncludeCommandLine, -NoCitrix, -CitrixMetricFilter) are refused. When the health picture could not be
     read or written, the last line says so: Schnelllauf beendet ohne Zustandsbild.
 
@@ -158,6 +165,7 @@ param(
     [ValidateRange(0, 86400)][int]$BurstHoldSeconds = 60,
     [ValidateRange(0, 100000)][double]$DurationMinutes = 0,
     [ValidateRange(1, 1000000)][double]$MaxSizeMB = 500,
+    [ValidateRange(0, 100)][double]$MaxCpuPct = 2,
     [string]$ThresholdFile,
     [string]$EndpointFile,
     [string]$AppsFile,
@@ -196,7 +204,7 @@ if ($Health -and $leftOut -contains 'Zustand') { throw '-Health und -Skip Zustan
 # anything is created.
 if ($HealthOnly) {
     if ($leftOut -contains 'Zustand') { throw '-HealthOnly und -Skip Zustand schliessen sich aus: der Schnelllauf besteht aus dem Zustandsbild.' }
-    $measurementOnly = @(@('FastIntervalSeconds', 'IntervalSeconds', 'BurstIntervalSeconds', 'BurstHoldSeconds', 'DurationMinutes', 'MaxSizeMB', 'ThresholdFile',
+    $measurementOnly = @(@('FastIntervalSeconds', 'IntervalSeconds', 'BurstIntervalSeconds', 'BurstHoldSeconds', 'DurationMinutes', 'MaxSizeMB', 'MaxCpuPct', 'ThresholdFile',
             'EndpointFile', 'IncludeCommandLine', 'NoCitrix', 'CitrixMetricFilter') | Where-Object { $PSBoundParameters.ContainsKey($_) })
     if ($measurementOnly.Count -gt 0) {
         throw ('-HealthOnly liest nur das Zustandsbild, den Rueckblick und die Treiberliste; nicht zusammen mit: {0}.' -f ((@($measurementOnly) | ForEach-Object { '-' + $_ }) -join ', '))
@@ -313,6 +321,7 @@ $meta = [ordered]@{
     BurstIntervalSeconds = $BurstIntervalSeconds
     BurstHoldSeconds     = $BurstHoldSeconds
     MaxSizeMB            = $MaxSizeMB
+    LoadGuard            = $null
     StartTime            = $startTime.ToString('o', $inv)
     EndTime              = $null
     EndReason            = $null
@@ -341,7 +350,7 @@ function Save-Meta {
 # A failing call of the data source: counted per source in meta.json, one warning per source, the capture goes on.
 $sourceNames = @{ fast = 'schneller Takt'; snapshot = 'Prozess-Schnappschuss'; services = 'Dienste'; probes = 'Antwortzeit-Proben'
     events = 'Ereignisprotokoll'; diskspace = 'freier Speicherplatz'; eventsbefore = 'Ereignisse vor der Messung'
-    printdrivers = 'Druckertreiber'; printqueues = 'Druckwarteschlangen'; health = 'Zustandsbild' }
+    printdrivers = 'Druckertreiber'; printqueues = 'Druckwarteschlangen'; health = 'Zustandsbild'; loadguard = 'Lastgrenze' }
 function Register-SourceError([string]$Source, $ErrorRecord) {
     # Ctrl+C is not a failure of the source
     if ($ErrorRecord.Exception -is [System.Management.Automation.PipelineStoppedException]) { throw $ErrorRecord.Exception }
@@ -414,6 +423,7 @@ $snapCount = 0
 $regularCount = 0
 $skipped = 0
 $eventsReady = $false
+$loadGuard = $null
 try {
     if (-not $HealthOnly) { [void](Copy-Item -LiteralPath $ThresholdFile -Destination (Join-Path $runDir 'thresholds.json')) }
     # the application list as given, so that the report rates with the list the health picture was read with
@@ -479,6 +489,10 @@ try {
         # event cursor stays at the start time, so no event between the two is lost.
         $scheduleStart = Get-WorkerPerfNow
 
+        # the load limit stretches the regular interval up to fourfold
+        $maxFactor = $(if ($MaxCpuPct -gt 0) { 4 } else { 1 })
+        $loadGuard = New-WorkerPerfLoadGuard -LimitPct $MaxCpuPct -Cores $cores
+
         # Baseline: one fast sample to establish the cumulative counters, one snapshot to book every process.
         $prevSample = Get-WorkerPerfFastSample
         # Without Prozesse no service map, no process rows and no memory of processes (events then find no session through
@@ -495,11 +509,12 @@ try {
         # process is gone from the snapshot after its crash), and the user in the last snapshot that succeeded.
         $lastSnap = $base
         if ($withProcesses) {
-            $procMemory = New-WorkerPerfProcessMemory -KeepSeconds ([Math]::Max(600, 3 * $IntervalSeconds))
+            $procMemory = New-WorkerPerfProcessMemory -KeepSeconds ([Math]::Max(600, 3 * $IntervalSeconds * $maxFactor))
             Update-WorkerPerfProcessMemory -Memory $procMemory -Processes @($base.Processes) -Time ([datetime]$base.Time)
         }
-        # an event is logged at most one regular interval after the last snapshot that saw its process (plus slack)
-        $eventGapSeconds = 2 * $IntervalSeconds + 5
+        # an event is logged at most one regular interval (stretched by the load limit) after the last snapshot that saw its
+        # process (plus slack)
+        $eventGapSeconds = 2 * $IntervalSeconds * $maxFactor + 5
 
         # Scheduling and durations are computed in UTC, so a step of the local clock (end of daylight saving time) neither
         # stalls the capture nor distorts ElapsedSec. The source keeps its own local times: they go to the files, to
@@ -509,6 +524,9 @@ try {
         $lastSnapTryUtc = $prevSnapUtc
         $startUtc = ConvertTo-WorkerPerfUtc $scheduleStart
         $burstState = New-WorkerPerfBurstState
+        $loadFactor = 1
+        [void](Update-WorkerPerfLoadGuard -State $loadGuard -Now $startUtc -CpuSeconds (Get-WorkerPerfCollectorCpuSeconds))
+        $nextGuard = $startUtc.AddSeconds(60)
         $endAt = $(if ($DurationMinutes -gt 0) { $startUtc.AddMinutes($DurationMinutes) } else { [datetime]::MaxValue })
         $scheduled = $startUtc.AddSeconds($FastIntervalSeconds)
         $nextRegular = $startUtc.AddSeconds($IntervalSeconds)
@@ -609,10 +627,27 @@ try {
                     Write-WorkerPerfProbeRows $probeResults $probeT
                 }
 
+                # ---- load limit: once a minute ----
+                if ($MaxCpuPct -gt 0 -and $now -ge $nextGuard) {
+                    $nextGuard = $now.AddSeconds(60)
+                    try {
+                        $factor = Update-WorkerPerfLoadGuard -State $loadGuard -Now $now -CpuSeconds (Get-WorkerPerfCollectorCpuSeconds)
+                        if ($factor -ne $loadFactor) {
+                            if ($loadFactor -eq 1) { Write-Host ('Lastgrenze {0} % erreicht: Schnappschuesse seltener, Verdichtung ruht.' -f $MaxCpuPct) }
+                            elseif ($factor -eq 1) { Write-Host 'Last der Messung wieder niedrig: Schnappschuesse im gewohnten Abstand.' }
+                            $loadFactor = $factor
+                            # on record even if the capture is killed later
+                            $meta.LoadGuard = Get-WorkerPerfLoadGuardMeta $loadGuard $now
+                            Save-Meta
+                        }
+                    }
+                    catch { Register-SourceError 'loadguard' $_ }
+                }
+
                 # ---- snapshot ----
                 # No burst snapshots before the first regular one: that one must be a keyframe.
                 $due = Get-WorkerPerfSnapshotDue -Now $now -NextRegular $nextRegular -LastSnapshot $lastSnapTryUtc `
-                    -BurstActive ($burstActive -and $regularCount -gt 0) -BurstIntervalSeconds $BurstIntervalSeconds
+                    -BurstActive ($burstActive -and $regularCount -gt 0 -and $loadFactor -eq 1) -BurstIntervalSeconds $BurstIntervalSeconds
                 if ($due -ne 'none') {
                     $regular = ($due -eq 'regular')
                     $keyframe = ($regular -and ($regularCount % 20) -eq 0)
@@ -677,7 +712,7 @@ try {
                         # the events and queues were read above, inside its measured duration)
                         if ($null -eq $snap) { . $readSlot }
                         if ($null -ne $wProbes) { try { Start-WorkerPerfProbes; $probeT = $T } catch { Register-SourceError 'probes' $_ } }
-                        $nextRegular = (Get-WorkerPerfNextTick -Scheduled $nextRegular -Now $now -IntervalSeconds $IntervalSeconds).Next
+                        $nextRegular = (Get-WorkerPerfNextTick -Scheduled $nextRegular -Now $now -IntervalSeconds ($IntervalSeconds * $loadFactor)).Next
                     }
                     foreach ($w in $allWriters) { $w.Flush() }
 
@@ -743,6 +778,7 @@ finally {
         $meta.Ticks = $tickCount
         $meta.Snapshots = $snapCount
         $meta.SkippedTicks = $skipped
+        if ($null -ne $loadGuard) { $meta.LoadGuard = Get-WorkerPerfLoadGuardMeta $loadGuard (ConvertTo-WorkerPerfUtc (Get-WorkerPerfNow)) }
         Save-Meta
     }
     catch { $problems.Add('meta.json konnte nicht abgeschlossen werden: ' + $_.Exception.Message) }

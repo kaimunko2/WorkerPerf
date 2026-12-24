@@ -593,6 +593,11 @@ function Get-WorkerPerfNow {
     return $script:WorkerPerfSimNow
 }
 
+function Get-WorkerPerfCollectorCpuSeconds {
+    # The virtual clock runs far ahead of the CPU time of the simulation: the simulated capture costs nothing.
+    return 0.0
+}
+
 function Wait-WorkerPerfTick {
     param([datetime]$Until, [string]$StopFlagPath)
     # The virtual clock jumps to the requested time.

@@ -4,7 +4,7 @@
 # performance counters are read through System.Diagnostics.PerformanceCounterCategory with their English names, which
 # works in every display language. What can be checked without Windows (instance names, profile container mapping,
 # conversion of counter values, Citrix rows, events) sits in pure functions; the Windows calls are thin wrappers that
-# the tests replace (Open-/Read-WorkerPerfWinCategory, Get-WorkerPerfWinSampleValue, Get-CimInstance, Get-WinEvent -ListLog,
+# the tests replace (Open-/Read-WorkerPerfWinCategory, Get-WorkerPerfWinSampleValue, Read-/Test-WorkerPerfWinProcessList, Get-CimInstance, Get-WinEvent -ListLog,
 # Open-WorkerPerfEventReader, Get-WinSessionRaw, Get-WorkerPerfSidAccount and the registry readers of printing). The events come from the logs,
 # providers and ids of the event catalogue (events.json, WorkerPerf.EventConfig.ps1 must be dot-sourced before).
 # The health picture (Get-WorkerPerfHealth) reads only, within a time budget, through further thin calls
@@ -497,6 +497,220 @@ namespace WorkerPerf
                 x = x.InnerException;
             }
             return e.GetType().Name;
+        }
+    }
+}
+'@
+
+# C# source of the counter calculation: the values of one counter for all its instances in one call. The same rules as
+# Get-WorkerPerfWinCounterValues, which calls it for real readings (a few hundred instances per tick, each of them several
+# calls in PowerShell).
+$script:WorkerPerfCounterSource = @'
+using System;
+using System.Collections;
+using System.Diagnostics;
+
+namespace WorkerPerf
+{
+    public static class CounterMath
+    {
+        // instance -> value (double). mode: 0 calculated value, 1 a raw value that did not change is 0, 2 milliseconds of the
+        // elapsed wall time in percent (no value without elapsed time or when the counter went back). An instance without a
+        // previous reading is left out.
+        public static Hashtable Values(InstanceDataCollection previous, InstanceDataCollection current, int mode)
+        {
+            Hashtable values = new Hashtable(StringComparer.OrdinalIgnoreCase);
+            if (previous == null || current == null) return values;
+            foreach (InstanceData now in current.Values)
+            {
+                InstanceData before = previous[now.InstanceName];
+                if (before == null) continue;
+                CounterSample a = before.Sample, b = now.Sample;
+                if (mode == 1 && a.RawValue == b.RawValue) { values[now.InstanceName] = 0.0; continue; }
+                if (mode == 2)
+                {
+                    double ms = (b.TimeStamp100nSec - a.TimeStamp100nSec) / 10000.0;
+                    if (ms > 0 && b.RawValue >= a.RawValue) values[now.InstanceName] = (b.RawValue - a.RawValue) / ms * 100.0;
+                    continue;
+                }
+                values[now.InstanceName] = (double)CounterSample.Calculate(a, b);
+            }
+            return values;
+        }
+    }
+}
+'@
+
+# C# source of the process list: one call to Windows (NtQuerySystemInformation, SystemProcessInformation) instead of the WMI
+# class Win32_Process, which reads the same table but costs the WMI host a few hundred milliseconds per snapshot. The rows
+# carry the property names of Win32_Process. Path and name of a process never change: the path is asked once per process.
+$script:WorkerPerfProcessListSource = @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace WorkerPerf
+{
+    public class ProcessRow
+    {
+        public uint ProcessId { get; set; }
+        public uint ParentProcessId { get; set; }
+        public string Name { get; set; }
+        public uint SessionId { get; set; }
+        public ulong KernelModeTime { get; set; }
+        public ulong UserModeTime { get; set; }
+        public ulong WorkingSetSize { get; set; }
+        public ulong PrivatePageCount { get; set; }
+        public ulong ReadTransferCount { get; set; }
+        public ulong WriteTransferCount { get; set; }
+        public ulong ReadOperationCount { get; set; }
+        public ulong WriteOperationCount { get; set; }
+        public uint HandleCount { get; set; }
+        public uint ThreadCount { get; set; }
+        public DateTime? CreationDate { get; set; }
+        public string ExecutablePath { get; set; }
+        public string CommandLine { get; set; }
+    }
+
+    public static class ProcessList
+    {
+        const int SystemProcessInformation = 5;
+        const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
+        const int MaxBuffer = 256 * 1024 * 1024;
+        const uint ProcessQueryLimitedInformation = 0x1000;
+
+        [DllImport("ntdll.dll")]
+        static extern int NtQuerySystemInformation(int infoClass, IntPtr buffer, int length, out int needed);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern IntPtr OpenProcess(uint access, bool inherit, uint processId);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool QueryFullProcessImageNameW(IntPtr process, uint flags, StringBuilder name, ref uint size);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool CloseHandle(IntPtr handle);
+
+        static byte[] _buffer = new byte[1024 * 1024];
+        static Dictionary<uint, KeyValuePair<DateTime?, string>> _paths = new Dictionary<uint, KeyValuePair<DateTime?, string>>();
+
+        // The processes of now, without the idle process (its "CPU time" is the idle time of the machine).
+        public static ProcessRow[] Read()
+        {
+            while (true)
+            {
+                int needed, status;
+                GCHandle pin = GCHandle.Alloc(_buffer, GCHandleType.Pinned);
+                try
+                {
+                    IntPtr at = pin.AddrOfPinnedObject();
+                    status = NtQuerySystemInformation(SystemProcessInformation, at, _buffer.Length, out needed);
+                    if (status == 0)
+                    {
+                        ProcessRow[] rows = Parse(_buffer, needed > 0 && needed <= _buffer.Length ? needed : _buffer.Length, at.ToInt64(), IntPtr.Size);
+                        AddPaths(rows, QueryPath);
+                        return rows;
+                    }
+                }
+                finally { pin.Free(); }
+                if (status != StatusInfoLengthMismatch) throw new InvalidOperationException("NtQuerySystemInformation: 0x" + status.ToString("X8"));
+                // new processes may start before the next call: some room more than asked for
+                long size = Math.Max((long)needed, _buffer.Length) + 256 * 1024;
+                if (size > MaxBuffer) throw new InvalidOperationException("NtQuerySystemInformation: " + size + " Bytes");
+                _buffer = new byte[size];
+            }
+        }
+
+        // The records (SYSTEM_PROCESS_INFORMATION) of a buffer that lies at address; pointerSize 8 or 4. Every offset is checked:
+        // a buffer that ends early or does not have this layout throws instead of giving wrong values.
+        public static ProcessRow[] Parse(byte[] buffer, int length, long address, int pointerSize)
+        {
+            if (pointerSize != 8 && pointerSize != 4) throw new ArgumentOutOfRangeException("pointerSize");
+            bool wide = pointerSize == 8;
+            int size = wide ? 256 : 184;
+            if (length > buffer.Length) throw new InvalidDataException("Prozessliste: Puffer zu kurz");
+            List<ProcessRow> rows = new List<ProcessRow>();
+            int at = 0;
+            while (true)
+            {
+                if (at < 0 || at > length - size) throw new InvalidDataException("Prozessliste: unvollstaendiger Eintrag");
+                uint pid = (uint)Pointer(buffer, at + (wide ? 80 : 68), wide);
+                if (pid != 0)
+                {
+                    ProcessRow r = new ProcessRow();
+                    r.ProcessId = pid;
+                    r.ParentProcessId = (uint)Pointer(buffer, at + (wide ? 88 : 72), wide);
+                    r.ThreadCount = BitConverter.ToUInt32(buffer, at + 4);
+                    long created = BitConverter.ToInt64(buffer, at + 32);
+                    r.CreationDate = Local(created);
+                    r.UserModeTime = BitConverter.ToUInt64(buffer, at + 40);
+                    r.KernelModeTime = BitConverter.ToUInt64(buffer, at + 48);
+                    r.Name = Text(buffer, length, address, BitConverter.ToUInt16(buffer, at + 56), Pointer(buffer, at + (wide ? 64 : 60), wide));
+                    r.HandleCount = BitConverter.ToUInt32(buffer, at + (wide ? 96 : 76));
+                    r.SessionId = BitConverter.ToUInt32(buffer, at + (wide ? 100 : 80));
+                    r.WorkingSetSize = Pointer(buffer, at + (wide ? 144 : 104), wide);
+                    r.PrivatePageCount = Pointer(buffer, at + (wide ? 200 : 132), wide);
+                    int io = at + (wide ? 208 : 136);
+                    r.ReadOperationCount = BitConverter.ToUInt64(buffer, io);
+                    r.WriteOperationCount = BitConverter.ToUInt64(buffer, io + 8);
+                    r.ReadTransferCount = BitConverter.ToUInt64(buffer, io + 24);
+                    r.WriteTransferCount = BitConverter.ToUInt64(buffer, io + 32);
+                    rows.Add(r);
+                }
+                uint next = BitConverter.ToUInt32(buffer, at);
+                if (next == 0) return rows.ToArray();
+                if (next < size || next > (uint)(length - at)) throw new InvalidDataException("Prozessliste: unvollstaendiger Eintrag");
+                at += (int)next;
+            }
+        }
+
+        // The path of every row: asked once per process (id and start time: Windows gives an id again after its process ended);
+        // processes that are gone are forgotten.
+        public static void AddPaths(ProcessRow[] rows, Func<uint, string> query)
+        {
+            Dictionary<uint, KeyValuePair<DateTime?, string>> now = new Dictionary<uint, KeyValuePair<DateTime?, string>>(rows.Length);
+            foreach (ProcessRow r in rows)
+            {
+                KeyValuePair<DateTime?, string> known;
+                if (!_paths.TryGetValue(r.ProcessId, out known) || known.Key != r.CreationDate)
+                    known = new KeyValuePair<DateTime?, string>(r.CreationDate, query(r.ProcessId));
+                r.ExecutablePath = known.Value;
+                now[r.ProcessId] = known;
+            }
+            _paths = now;
+        }
+
+        static ulong Pointer(byte[] buffer, int at, bool wide)
+        {
+            return wide ? BitConverter.ToUInt64(buffer, at) : BitConverter.ToUInt32(buffer, at);
+        }
+
+        // local time to the microsecond, as Win32_Process gives it (a capture that falls back to WMI keeps knowing its processes)
+        static DateTime? Local(long fileTime)
+        {
+            if (fileTime <= 0) return null;
+            return DateTime.FromFileTimeUtc(fileTime - fileTime % 10).ToLocalTime();
+        }
+
+        static string Text(byte[] buffer, int length, long address, int bytes, ulong pointer)
+        {
+            if (bytes == 0 || pointer == 0) return "";
+            long at = unchecked((long)pointer - address);
+            if (at < 0 || at > length - bytes || bytes % 2 != 0) throw new InvalidDataException("Prozessliste: Name ausserhalb des Puffers");
+            return Encoding.Unicode.GetString(buffer, (int)at, bytes);
+        }
+
+        // null where Windows gives none (protected processes, a process that has ended)
+        static string QueryPath(uint processId)
+        {
+            IntPtr process = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+            if (process == IntPtr.Zero) return null;
+            try
+            {
+                StringBuilder name = new StringBuilder(32768);
+                uint size = (uint)name.Capacity;
+                return QueryFullProcessImageNameW(process, 0, name, ref size) ? name.ToString(0, (int)size) : null;
+            }
+            finally { CloseHandle(process); }
         }
     }
 }
@@ -1066,11 +1280,16 @@ function Get-WorkerPerfWinCounterValues {
     # with InstanceName and Sample). Instances without a previous reading are left out. get_Item, as in the probe
     # script: the string indexers of the ReadCategory collections lower-case the name like their keys.
     param($Previous, $Current, [string[]]$Counters, [switch]$ZeroUnchanged, [switch]$MsPercent)
+    # Real readings are calculated in compiled code (WorkerPerf.CounterMath); without it, and for the readings of the tests,
+    # the same rules run here.
     $out = @{}
+    $math = $script:WinCounterMath
+    $mode = $(if ($ZeroUnchanged) { 1 } elseif ($MsPercent) { 2 } else { 0 })
     foreach ($cn in $Counters) {
         $values = @{}
         $c2 = $Current.get_Item($cn)
         $c1 = $Previous.get_Item($cn)
+        if ($null -ne $math -and $null -ne $c1 -and $c2 -is [System.Diagnostics.InstanceDataCollection]) { $out[$cn] = $math::Values($c1, $c2, $mode); continue }
         if ($null -ne $c2 -and $null -ne $c1) {
             foreach ($i2 in $c2.Values) {
                 $name = [string]$i2.InstanceName
@@ -1785,6 +2004,44 @@ function Register-WorkerPerfNativeTypes {
     return $wtsError
 }
 
+$script:WinCounterMath = $null
+function Register-WorkerPerfCounterType {
+    # Compiles the counter calculation once; without it Get-WorkerPerfWinCounterValues calculates in PowerShell.
+    try {
+        if (-not ('WorkerPerf.CounterMath' -as [type])) {
+            # Windows PowerShell references the assembly of the counters by itself
+            $more = @{}
+            if ($PSVersionTable.PSEdition -eq 'Core') { $more['ReferencedAssemblies'] = @([System.Diagnostics.CounterSample].Assembly.Location, [System.Collections.DictionaryBase].Assembly.Location) }
+            Add-Type -TypeDefinition $script:WorkerPerfCounterSource -Language CSharp -ErrorAction Stop @more
+        }
+        $script:WinCounterMath = 'WorkerPerf.CounterMath' -as [type]
+    }
+    catch {
+        $script:WinCounterMath = $null
+        Write-WarningOnce 'countermath' "Schnelle Berechnung der Leistungsindikatoren nicht verfuegbar; die Aufzeichnung rechnet in PowerShell und braucht etwas mehr CPU: $($_.Exception.Message)"
+    }
+}
+
+function Read-WorkerPerfWinProcessList {
+    # The processes directly from Windows; throws where this is not possible.
+    return [WorkerPerf.ProcessList]::Read()
+}
+
+function Test-WorkerPerfWinProcessList {
+    # '' when the process list can be read directly from Windows and names the collector itself with its session and start
+    # time, else the reason: a layout other than the one expected must not give wrong values.
+    try {
+        if (-not ('WorkerPerf.ProcessList' -as [type])) { Add-Type -TypeDefinition $script:WorkerPerfProcessListSource -Language CSharp -ErrorAction Stop }
+        $rows = @(Read-WorkerPerfWinProcessList)
+        $me = [System.Diagnostics.Process]::GetCurrentProcess()
+        $own = @($rows | Where-Object { $_.ProcessId -eq $me.Id })
+        if ($own.Count -ne 1 -or $own[0].SessionId -ne $me.SessionId -or $own[0].CreationDate -isnot [datetime] -or
+            [Math]::Abs(($own[0].CreationDate - $me.StartTime).TotalSeconds) -gt 2 -or $own[0].WorkingSetSize -eq 0) { return 'die Angaben zum eigenen Prozess stimmen nicht' }
+        return ''
+    }
+    catch { return $_.Exception.Message }
+}
+
 function Register-WorkerPerfProbeType {
     if (-not ('WorkerPerf.Probe' -as [type])) { Add-Type -TypeDefinition $script:WorkerPerfProbeSource -Language CSharp }
 }
@@ -1914,10 +2171,53 @@ function Get-WorkerPerfPrintDriverAttribute($Driver) {
 }
 
 function Get-WinProcessRaw {
-    # PID 0 (Idle) is excluded: its "CPU time" is the idle time of the machine.
+    # The processes with the properties of Win32_Process. Read directly from Windows; when that fails, from WMI for the rest
+    # of the capture. PID 0 (Idle) is excluded: its "CPU time" is the idle time of the machine.
+    $st = $script:WinState
+    if ($st['ProcessNative']) {
+        try {
+            $rows = @(Read-WorkerPerfWinProcessList)
+            if ($st.IncludeCommandLine) { Add-WorkerPerfWinCommandLines $st $rows }
+            return $rows
+        }
+        catch { Set-WorkerPerfWinProcessWmi $st $_.Exception.Message }
+    }
     $props = @($script:WorkerPerfWinProcessProperties)
-    if ($script:WinState.IncludeCommandLine) { $props += 'CommandLine' }
+    if ($st.IncludeCommandLine) { $props += 'CommandLine' }
     return @(Get-CimInstance -ClassName Win32_Process -Property $props -Filter 'ProcessId <> 0' -OperationTimeoutSec $script:WorkerPerfWinCimTimeoutSec -ErrorAction Stop)
+}
+
+function Set-WorkerPerfWinProcessWmi($State, [string]$Reason) {
+    # The process list comes from WMI from now on: said once, and noted in the source entry of meta.json.
+    $State['ProcessNative'] = $false
+    if ($null -ne $State['ProcessSource']) { $State['ProcessSource']['Detail'] = 'Win32_Process'; $State['ProcessSource']['Method'] = 'wmi' }
+    Write-WarningOnce 'process.native' "Prozessliste nicht direkt von Windows lesbar; sie kommt ueber WMI und kostet je Schnappschuss mehr CPU: $Reason"
+}
+
+function Add-WorkerPerfWinCommandLines($State, [object[]]$Rows) {
+    # The command line of every row from WMI, asked once per process (id and start time). A few new processes are asked by their
+    # id, many (the first snapshot) in one query. When WMI fails they stay empty and are asked again at the next snapshot.
+    $known = $State['CommandLines']
+    $now = @{}
+    $new = New-Object System.Collections.Generic.List[object]
+    foreach ($r in $Rows) {
+        $key = '{0}|{1}' -f $r.ProcessId, $(if ($r.CreationDate -is [datetime]) { $r.CreationDate.Ticks } else { 0 })
+        if ($null -ne $known -and $known.ContainsKey($key)) { $r.CommandLine = $known[$key]; $now[$key] = $known[$key] }
+        else { $new.Add(@{ Key = $key; Row = $r }) }
+    }
+    if ($new.Count -gt 0) {
+        $filter = 'ProcessId <> 0'
+        if ($new.Count -le 40) { $filter = (@($new | ForEach-Object { 'ProcessId = {0}' -f $_.Row.ProcessId }) -join ' OR ') }
+        try {
+            $lines = @{}
+            foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, CommandLine -Filter $filter -OperationTimeoutSec $script:WorkerPerfWinCimTimeoutSec -ErrorAction Stop)) {
+                $lines[[string]$p.ProcessId] = $p.CommandLine
+            }
+            foreach ($n in $new) { $n.Row.CommandLine = $lines[[string]$n.Row.ProcessId]; $now[$n.Key] = $n.Row.CommandLine }
+        }
+        catch { Write-WarningOnce 'process.commandline' "Befehlszeilen nicht lesbar; die Aufzeichnung laeuft weiter: $($_.Exception.Message)" }
+    }
+    $State['CommandLines'] = $now
 }
 
 function Get-WinSessionRaw {
@@ -2324,6 +2624,7 @@ function Initialize-WorkerPerfSource {
     }
     $wtsError = Register-WorkerPerfNativeTypes
     if ($leftOut -notcontains 'Gegenstellen') { Register-WorkerPerfProbeType }
+    if (-not $HealthOnly) { Register-WorkerPerfCounterType }
     if ($withEventLogs) { Register-WorkerPerfSidType }
 
     $cs = @(Get-CimInstance -ClassName Win32_ComputerSystem -OperationTimeoutSec $script:WorkerPerfWinCimTimeoutSec -ErrorAction Stop)[0]
@@ -2422,7 +2723,13 @@ function Initialize-WorkerPerfSource {
         else { $sources['probe.connect'] = @{ Available = $false; Detail = 'keine Gegenstellen (endpoints.json fehlt oder ist leer)' } }
     }
 
-    if ($leftOut -notcontains 'Prozesse') { $sources['process'] = @{ Available = $true; Detail = 'Win32_Process' } }
+    if ($leftOut -notcontains 'Prozesse') {
+        $sources['process'] = @{ Available = $true; Detail = 'Windows (NtQuerySystemInformation)'; Method = 'native' }
+        $state['ProcessSource'] = $sources['process']
+        $state['ProcessNative'] = $true
+        $reason = [string](Test-WorkerPerfWinProcessList)
+        if ($reason) { Set-WorkerPerfWinProcessWmi $state $reason }
+    }
     # the sessions are a signal of the measurement: the quick run writes no entry (the health picture has its own)
     if (-not $HealthOnly) {
         if ($script:WtsAvailable) { $sources['sessions'] = @{ Available = $true; Detail = 'WTS-Schnittstelle' } }
@@ -2536,6 +2843,11 @@ function Initialize-WorkerPerfSource {
 function Get-WorkerPerfNow {
     # Local time of the server (Kind Local): written to the files and compared with process start times.
     return [datetime]::Now
+}
+
+function Get-WorkerPerfCollectorCpuSeconds {
+    # CPU time of the capture itself since its start.
+    return [System.Diagnostics.Process]::GetCurrentProcess().TotalProcessorTime.TotalSeconds
 }
 
 function Wait-WorkerPerfTick {

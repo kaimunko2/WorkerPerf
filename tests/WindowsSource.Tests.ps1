@@ -261,6 +261,39 @@ Describe 'Windows-Datenquelle: Umrechnung der Leistungsindikatoren' {
         $z = Get-WorkerPerfWinCounterValues -Previous $prev -Current $cur -Counters @('Max Input Delay', 'fehlt') -ZeroUnchanged
         $z['Max Input Delay']['2'] | Should -Be 0; $z['Max Input Delay']['3'] | Should -Be 31; $z['fehlt'].Count | Should -Be 0
     }
+    It 'rechnet in kompiliertem Code dieselben Werte wie in PowerShell' {
+        # Linux kennt die Typen der Leistungsindikatoren nur dem Namen nach: derselbe Quelltext rechnet hier mit nachgebauten Typen
+        $fakes = @"
+using System; using System.Collections;
+namespace WpFakePerf {
+    public struct CounterSample { public long RawValue; public long BaseValue; public long TimeStamp100nSec;
+        public CounterSample(long raw, long bas, long time) { RawValue = raw; BaseValue = bas; TimeStamp100nSec = time; }
+        public static float Calculate(CounterSample a, CounterSample b) { return b.TimeStamp100nSec == a.TimeStamp100nSec ? 0f : (float)((b.RawValue - a.RawValue) / ((b.TimeStamp100nSec - a.TimeStamp100nSec) / 1e7)); } }
+    public class InstanceData { public string InstanceName { get; set; } public CounterSample Sample { get; set; } public InstanceData(string n, CounterSample s) { InstanceName = n; Sample = s; } }
+    public class InstanceDataCollection { Hashtable t = new Hashtable(); public ICollection Values { get { return t.Values; } }
+        public InstanceData this[string n] { get { return (InstanceData)t[n.ToLowerInvariant()]; } } public void Add(InstanceData d) { t[d.InstanceName.ToLowerInvariant()] = d; } }
+}
+"@
+        if (-not ('WpFakePerf.CounterMath' -as [type])) {
+            $source = $script:WorkerPerfCounterSource.Replace("using System;`n", '').Replace("using System.Collections;`n", '').Replace("using System.Diagnostics;`n", '').Replace('namespace WorkerPerf', 'namespace WpFakePerf')
+            $source | Should -Not -Match 'using |System\.Diagnostics'
+            Add-Type -Language CSharp -TypeDefinition ($fakes + $source) -ErrorAction Stop
+        }
+        $mk = { param([object[]]$Rows) $c = [WpFakePerf.InstanceDataCollection]::new(); foreach ($r in $Rows) { $c.Add([WpFakePerf.InstanceData]::new($r[0], [WpFakePerf.CounterSample]::new($r[1], 1, $r[2]))) }; $c }
+        $one = & $mk @(@('2:7964 <EXCEL.EXE>', 1000, 10000000), @('_Total', 500000, 10000000), @('gleich', 77, 10000000), @('zurueck', 900, 10000000), @('stehend', 5, 10000000), @('weg', 1, 10000000))
+        $two = & $mk @(@('2:7964 <excel.exe>', 4000, 30000000), @('_Total', 500030, 30000000), @('gleich', 77, 30000000), @('zurueck', 100, 30000000), @('stehend', 9, 10000000), @('neu', 5, 30000000))
+        function Get-WorkerPerfWinSampleValue($Previous, $Current) { [WpFakePerf.CounterSample]::Calculate($Previous, $Current) }
+        foreach ($mode in 0, 1, 2) {
+            $ps = (Get-WorkerPerfWinCounterValues -Previous @{ x = $one } -Current @{ x = $two } -Counters @('x') -ZeroUnchanged:($mode -eq 1) -MsPercent:($mode -eq 2))['x']
+            $cs = [WpFakePerf.CounterMath]::Values($one, $two, $mode)
+            (@($cs.Keys | Sort-Object) -join '|') | Should -Be (@($ps.Keys | Sort-Object) -join '|') -Because "Art $mode"
+            foreach ($k in $ps.Keys) { $cs[$k] | Should -Be $ps[$k] -Because "Art ${mode}: $k"; $cs[$k] | Should -BeOfType [double] }
+            $cs.ContainsKey('neu') | Should -BeFalse; $cs.ContainsKey('_TOTAL') | Should -BeTrue
+        }
+        [WpFakePerf.CounterMath]::Values($null, $two, 0).Count | Should -Be 0
+        # der Quelltext uebersetzt auch mit den echten Typen
+        $script:WarnedOnce = @{}; Register-WorkerPerfCounterType; [string]$script:WinCounterMath | Should -Be 'WorkerPerf.CounterMath'
+    }
     It 'rechnet die entzogene CPU-Zeit aus Millisekunden in Prozent um' {
         # Groessenordnung des Pruefergebnisses: der Rohwert waechst um 15 in gut 1 s (erfundene Zahlen)
         $p = ConvertTo-WorkerPerfStealPct -Raw1 500000 -Raw2 500015 -Time1 100000000000000000 -Time2 100000000010010000
@@ -823,7 +856,7 @@ $tb = @($xb.QueryList.Query.Select)[0].InnerText; $te = @($xe.QueryList.Query.Se
         (Initialize-WorkerPerfSource -StartTime ([datetime]::Now) -Skip Citrix 3>$null).Sources.Contains('ica.rtt') | Should -BeFalse
     }
     It 'macht fuer <Skip> keinen Windows-Aufruf der Kategorie' -TestCases @(
-        @{ Skip = 'Prozesse'; Action = { Get-WorkerPerfFastSample; Get-WorkerPerfSnapshot -Kind K; Get-WorkerPerfServices }; Absent = 'Win32_Process|Win32_Service|Input Delay per Process' }
+        @{ Skip = 'Prozesse'; Action = { Get-WorkerPerfFastSample; Get-WorkerPerfSnapshot -Kind K; Get-WorkerPerfServices }; Absent = 'native:processes|Win32_Service|Input Delay per Process' }
         @{ Skip = 'Laufwerke'; Action = { Get-WorkerPerfFastSample; Get-WorkerPerfSnapshot -Kind K }; Absent = 'LogicalDisk|SMB Client Shares|MSFT_Disk|MSFT_Partition' }
         @{ Skip = 'Citrix'; Action = { Get-WorkerPerfSnapshot -Kind K }; Absent = 'ICA Session|Citrix_Euem' }
         @{ Skip = 'Ereignisse'; Action = { Get-WorkerPerfEvents -Since ([datetime]::Now.AddMinutes(-5)) }; Absent = '^winevent:read' }
@@ -845,7 +878,7 @@ $tb = @($xb.QueryList.Query.Select)[0].InnerText; $te = @($xe.QueryList.Query.Se
             [void](Initialize-WorkerPerfSource -StartTime ([datetime]::Now) -EventConfig $Cfg -Endpoints $ep -Skip $s 3>$null)
             [void](Get-WorkerPerfEventsBefore -Days 7 -Until ([datetime]::Now) 3>$null); [void](Get-WorkerPerfPrintDrivers 3>$null)
             @($script:WinFake.Calls.Keys) }
-        $absent = '^(check|open|perf):(LogicalDisk|SMB Client Shares|User Input Delay per Process|ICA Session)$|^cim:(Win32_Process|Win32_Service|MSFT_Disk|MSFT_Partition)$|Citrix_Euem'
+        $absent = '^(check|open|perf):(LogicalDisk|SMB Client Shares|User Input Delay per Process|ICA Session)$|^cim:(Win32_Process|Win32_Service|MSFT_Disk|MSFT_Partition)$|^native:processes$|Citrix_Euem'
         # gemessen: Initialize oeffnet die Indikatoren der Kategorien, die Profilcontainer und die Citrix-Klasse
         $measured = @(& $calls @())
         foreach ($k in 'open:LogicalDisk', 'open:SMB Client Shares', 'open:User Input Delay per Process', 'open:ICA Session', 'cim:MSFT_Disk', 'cimclass:Citrix_Euem_RoundTrip') {
@@ -910,7 +943,79 @@ $tb = @($xb.QueryList.Query.Select)[0].InnerText; $te = @($xe.QueryList.Query.Se
         $info.Sources.Contains('probe.connect') | Should -BeFalse
         # nur Gegenstellen fehlt: die anderen Kategorien fragen weiter ab
         [void](Get-WorkerPerfFastSample); [void](Get-WorkerPerfSnapshot -Kind K)
-        foreach ($k in 'perf:LogicalDisk', 'cim:Win32_Process', 'perf:ICA Session') { $script:WinFake.Calls.Keys | Should -Contain $k }
+        foreach ($k in 'perf:LogicalDisk', 'native:processes', 'perf:ICA Session') { $script:WinFake.Calls.Keys | Should -Contain $k }
+    }
+    It 'liest die Prozessliste aus dem Puffer von Windows (<Bits> Bit)' -TestCases @(@{ Bits = 64 }, @{ Bits = 32 }) {
+        if (-not ('WorkerPerf.ProcessList' -as [type])) { Add-Type -TypeDefinition $script:WorkerPerfProcessListSource -Language CSharp -ErrorAction Stop }
+        $wide = $Bits -eq 64; $ptr = $(if ($wide) { 8 } else { 4 }); $base = 0x20000
+        $start = [datetime]::new(2026, 1, 15, 8, 0, 0, [DateTimeKind]::Utc).AddTicks(1234567)
+        # ein Eintrag: Kopf, zwei Threads, Name; wie NtQuerySystemInformation ihn liefert
+        $entry = { param($Id, $Parent, $Name, $Session, $Last, $At, $Created)
+            $text = [Text.Encoding]::Unicode.GetBytes($Name); $head = $(if ($wide) { 256 } else { 184 }); $size = $head + 2 * 80 + [Math]::Ceiling($text.Length / 8) * 8
+            $b = [byte[]]::new($size)
+            $put = { param($o, $v) $x = [BitConverter]::GetBytes($v); [Array]::Copy($x, 0, $b, $o, $x.Length) }
+            $word = { param($o64, $o32, [ulong]$v) if ($wide) { & $put $o64 $v } else { & $put $o32 ([uint32]$v) } }
+            & $put 0 ([uint32]$(if ($Last) { 0 } else { $size })); & $put 4 ([uint32]2)
+            & $put 32 ([long]$Created); & $put 40 ([long]20000000); & $put 48 ([long]10000000)
+            & $put 56 ([uint16]$text.Length); & $put 58 ([uint16]$text.Length); & $word 64 60 ($base + $At + $head + 160)
+            & $word 80 68 $Id; & $word 88 72 $Parent; & $put $(if ($wide) { 96 } else { 76 }) ([uint32]300); & $put $(if ($wide) { 100 } else { 80 }) ([uint32]$Session)
+            & $word 144 104 209715200; & $word 200 132 157286400
+            $io = $(if ($wide) { 208 } else { 136 }); $n = 0; foreach ($v in 11, 12, 13, 14, 15, 16) { & $put ($io + 8 * $n) ([long]$v); $n++ }
+            [Array]::Copy($text, 0, $b, $head + 160, $text.Length); , $b }
+        $idle = & $entry 0 0 '' 0 $false 0 0
+        $excel = & $entry 7964 900 'EXCEL.EXE' 2 $false $idle.Length $start.ToFileTimeUtc()
+        $last = & $entry 4 0 'System' 0 $true ($idle.Length + $excel.Length) 0
+        $buffer = [byte[]]($idle + $excel + $last)
+        $rows = @([WorkerPerf.ProcessList]::Parse($buffer, $buffer.Length, $base, $ptr))
+        ($rows | ForEach-Object { $_.ProcessId }) -join ',' | Should -Be '7964,4'                    # ohne den Leerlaufprozess
+        $e = $rows[0]; $e.Name | Should -Be 'EXCEL.EXE'; $e.ParentProcessId | Should -Be 900; $e.SessionId | Should -Be 2
+        $e.KernelModeTime | Should -Be 10000000; $e.UserModeTime | Should -Be 20000000; $e.WorkingSetSize | Should -Be 200MB; $e.PrivatePageCount | Should -Be 150MB
+        $e.ReadOperationCount | Should -Be 11; $e.WriteOperationCount | Should -Be 12; $e.ReadTransferCount | Should -Be 14; $e.WriteTransferCount | Should -Be 15
+        $e.HandleCount | Should -Be 300; $e.ThreadCount | Should -Be 2
+        $e.CreationDate.Kind | Should -Be 'Local'; $e.CreationDate.ToUniversalTime().Ticks | Should -Be ($start.Ticks - 7)      # auf die Mikrosekunde, wie WMI
+        $rows[1].CreationDate | Should -BeNullOrEmpty
+        foreach ($p in $script:WorkerPerfWinProcessProperties + 'CommandLine') { $e.PSObject.Properties[$p] | Should -Not -BeNullOrEmpty -Because $p }
+        # Review Focus: ein abgeschnittener oder anders aufgebauter Puffer bricht ab, statt falsche Werte zu liefern
+        foreach ($cut in 100, ($idle.Length + 40), ($buffer.Length - 200)) { { [WorkerPerf.ProcessList]::Parse($buffer, $cut, $base, $ptr) } | Should -Throw -Because "abgeschnitten bei $cut" }
+        { [WorkerPerf.ProcessList]::Parse($buffer, $buffer.Length, ($base + 1MB), $ptr) } | Should -Throw                          # Name ausserhalb des Puffers
+        $bad = [byte[]]$buffer.Clone(); [Array]::Copy([BitConverter]::GetBytes([uint32]8), 0, $bad, 0, 4); { [WorkerPerf.ProcessList]::Parse($bad, $bad.Length, $base, $ptr) } | Should -Throw
+    }
+    It 'fragt den Pfad je Prozess einmal ab, eine wiederverwendete PID neu' {                      # Review Focus: PID-Wiederverwendung
+        if (-not ('WorkerPerf.ProcessList' -as [type])) { Add-Type -TypeDefinition $script:WorkerPerfProcessListSource -Language CSharp -ErrorAction Stop }
+        $asked = [System.Collections.Generic.List[uint32]]::new(); $t = [datetime]'2026-01-15 08:00'
+        $query = [Func[uint32, string]] { param($id) $asked.Add($id); "C:\p$($asked.Count).exe" }
+        $row = { param($id, $at) $r = [WorkerPerf.ProcessRow]::new(); $r.ProcessId = $id; $r.CreationDate = $at; $r }
+        $a = [WorkerPerf.ProcessRow[]]@((& $row 7001 $t), (& $row 7002 $t)); [WorkerPerf.ProcessList]::AddPaths($a, $query)
+        $b = [WorkerPerf.ProcessRow[]]@((& $row 7001 $t), (& $row 7002 $t.AddSeconds(5))); [WorkerPerf.ProcessList]::AddPaths($b, $query)
+        $asked -join ',' | Should -Be '7001,7002,7002'; $b[0].ExecutablePath | Should -Be 'C:\p1.exe'; $b[1].ExecutablePath | Should -Be 'C:\p3.exe'
+        [WorkerPerf.ProcessList]::AddPaths([WorkerPerf.ProcessRow[]]@(), $query); [WorkerPerf.ProcessList]::AddPaths($a, $query); $asked.Count | Should -Be 5      # beendete Prozesse sind vergessen
+    }
+    It 'nimmt WMI, wenn die Prozessliste nicht direkt lesbar ist, und sagt es einmal' {           # Review Focus: direkte Abfrage nicht verfuegbar
+        $info = Initialize-WorkerPerfSource -StartTime ([datetime]::Now) 3>$null
+        $info.Sources['process'].Method | Should -Be 'native'; $first = @((Get-WorkerPerfSnapshot -Kind K).Processes)
+        $first.Count | Should -Be 2; $script:WinFake.Calls.Keys | Should -Not -Contain 'cim:Win32_Process'
+        $script:WinFake.ProcessListFail = 'Puffer unlesbar'
+        $out = @(1..3 | ForEach-Object { Get-WorkerPerfSnapshot -Kind R } 3>&1)
+        @($out | Where-Object { $_ -is [System.Management.Automation.WarningRecord] -and $_.Message -match 'WMI.*Puffer unlesbar' }).Count | Should -Be 1
+        $script:WinFake.Calls['native:processes'] | Should -Be 2; $script:WinFake.Calls['cim:Win32_Process'] | Should -Be 3
+        $info.Sources['process'].Method | Should -Be 'wmi'; $info.Sources['process'].Detail | Should -Be 'Win32_Process'
+        # vom Start an nicht lesbar: nie versucht
+        Reset-WinStandIns; $script:WinFake.NoProcessList = 'nicht vorhanden'
+        $info = Initialize-WorkerPerfSource -StartTime ([datetime]::Now) 3>$null; $info.Sources['process'].Method | Should -Be 'wmi'; $info.Sources['process'].Available | Should -BeTrue
+        @((Get-WorkerPerfSnapshot -Kind K).Processes).Count | Should -Be 2; $script:WinFake.Calls.Keys | Should -Not -Contain 'native:processes'
+    }
+    It 'fragt Befehlszeilen nur fuer neue Prozesse ab' {
+        [void](Initialize-WorkerPerfSource -StartTime ([datetime]::Now) -IncludeCommandLine 3>$null)
+        $filters = [System.Collections.Generic.List[string]]::new()
+        $script:WinFakeLines = $filters
+        function Get-CimInstance { param($ClassName, $Property, $Filter, $OperationTimeoutSec, $ErrorAction) $script:WinFakeLines.Add($Filter); if ($script:WinFake['LinesFail']) { throw 'WMI antwortet nicht' }
+            foreach ($id in 900, 7964) { [pscustomobject]@{ ProcessId = [uint32]$id; CommandLine = "zeile $id" } } }
+        $st = $script:WinState
+        $rows = { param([int[]]$Ids) $l = foreach ($i in $Ids) { $r = [WorkerPerf.ProcessRow]::new(); $r.ProcessId = $i; $r.CreationDate = $script:WinFake.ProcessStart; $r }; Add-WorkerPerfWinCommandLines $st @($l); @($l | ForEach-Object { [string]$_.CommandLine }) -join '|' }
+        $script:WinFake['LinesFail'] = $true; & $rows 900, 7964 3>$null | Should -Be '|'; $script:WinFake['LinesFail'] = $false       # WMI faellt aus: beim naechsten Mal wieder gefragt
+        & $rows 900, 7964 | Should -Be 'zeile 900|zeile 7964'; & $rows 900, 7964 | Should -Be 'zeile 900|zeile 7964'; & $rows 900, 7964, 55 | Should -Be 'zeile 900|zeile 7964|'
+        $filters -join ';' | Should -Be 'ProcessId = 900 OR ProcessId = 7964;ProcessId = 900 OR ProcessId = 7964;ProcessId = 55'
+        & $rows (@(900, 7964) + (1..60 | ForEach-Object { 10000 + $_ })) | Out-Null; $filters[3] | Should -Be 'ProcessId <> 0'
     }
     It 'fragt ohne Laufwerke im schnellen Takt keine Sitzungen ab' {   # Abschlussrunde (Task 2, geparkt)
         # gemessen: ein neu eingehaengter UPM-Container fragt im schnellen Takt die Sitzungen ab (WTS), bis der naechste
@@ -935,7 +1040,7 @@ $tb = @($xb.QueryList.Query.Select)[0].InnerText; $te = @($xe.QueryList.Query.Se
         @(Get-WorkerPerfEvents -Since ([datetime]::Now.AddMinutes(-5)) 3>$null).Count | Should -Be 0
         @((Get-WorkerPerfEventsBefore -Days 7 -Until ([datetime]::Now) 3>$null).Events).Count | Should -Be 0
         @(Get-WorkerPerfPrintDrivers 3>$null).Count | Should -Be 0; @(Get-WorkerPerfPrintQueues 3>$null).Count | Should -Be 0
-        @($script:WinFake.Calls.Keys | Where-Object { $_ -match 'Win32_Process|Win32_Service|per Process|LogicalDisk|SMB Client|MSFT_|ICA Session|Citrix_Euem|Print Queue|^winevent|^registry:print' }) | Should -BeNullOrEmpty
+        @($script:WinFake.Calls.Keys | Where-Object { $_ -match 'Win32_Process|native:processes|Win32_Service|per Process|LogicalDisk|SMB Client|MSFT_|ICA Session|Citrix_Euem|Print Queue|^winevent|^registry:print' }) | Should -BeNullOrEmpty
         $s.CpuPct | Should -Be 27.5; @($s.InputSessions).Count | Should -Be 2; @($snap.Sessions).Count | Should -Be 2; @($snap.Processes).Count | Should -Be 0
         foreach ($id in 'process', 'disk.latency', 'ica.rtt', 'print.drivers', 'probe.connect', 'events.application') { $info.Sources.Contains($id) | Should -BeFalse -Because $id }
         $info.Sources['input.session'].Available | Should -BeTrue
@@ -1094,7 +1199,7 @@ Describe 'Schnelllauf mit der Windows-Datenquelle und nachgestellten Windows-Auf
     It 'liest keinen Leistungsindikator der Messung, keine Prozesse und keine Citrix-Werte der Messung' {
         # Print Queue liest das Zustandsbild (Zahl der Warteschlangen); die Indikatoren der Basis werden nie gelesen
         @($Calls | Where-Object { $_ -like 'perf:*' -and $_ -ne 'perf:Print Queue' }) | Should -BeNullOrEmpty
-        @($Calls | Where-Object { $_ -match '^(check|open|perf):(LogicalDisk|SMB Client Shares|User Input Delay per Process|ICA Session)$|^cim:Win32_Process$|Citrix_Euem' }) | Should -BeNullOrEmpty
+        @($Calls | Where-Object { $_ -match '^(check|open|perf):(LogicalDisk|SMB Client Shares|User Input Delay per Process|ICA Session)$|^cim:Win32_Process$|^native:processes$|Citrix_Euem' }) | Should -BeNullOrEmpty
         $Calls | Should -Contain 'winevent:read'; $Calls | Should -Contain 'cim:MSFT_PrinterDriver'
     }
     It 'prueft und oeffnet keine Indikatoren der Messung und nennt in Sources nur, was er liest' {   # Fix-Runde 1, Punkt 2

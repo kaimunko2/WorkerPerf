@@ -427,3 +427,38 @@ Describe 'Relativ angegebene Dateien' {                                         
         @(Get-Content $seen) | Should -Be @('Oracle-Listener', 'FortiGate-Proxy', 'Dateiserver')
     }
 }
+Describe 'Lastgrenze der Aufzeichnung' {
+    BeforeAll {
+        # die Aufzeichnung selbst braucht von Minute 10 bis 12 zehn Prozent des Servers, sonst fast nichts
+        $capture = New-PatchedSource (Join-Path $TestDrive 'srcload') @'
+function Get-WorkerPerfCollectorCpuSeconds { $e = Get-WorkerPerfSimElapsed; return [Math]::Max(0.0, [Math]::Min(120.0, $e - 600)) * 0.1 * $script:WorkerPerfSimCores }
+'@
+        [cultureinfo]::CurrentCulture = [cultureinfo]'de-DE'
+        $script:Load = @{}
+        foreach ($limit in 2, 0) {
+            $out = @(& $capture -Simulate -DurationMinutes 60 -MaxCpuPct $limit -OutputPath (Join-Path $TestDrive "load$limit") 6>$null 3>$null)
+            $dir = [string]($out | Select-Object -Last 1)
+            $script:Load[$limit] = @{ Run = $dir; Meta = (Get-Content (Join-Path $dir 'meta.json') -Raw | ConvertFrom-Json); Snaps = @(Import-Csv (Join-Path $dir 'snapshots.csv')) }
+        }
+        $script:LoadReport = Join-Path $TestDrive 'load.html'
+        [void](& (Join-Path $PSScriptRoot '../src/New-WorkerPerfReport.ps1') -Path $Load[2].Run -OutFile $LoadReport -RoleFile (New-SimRoleFile (Join-Path $TestDrive 'roles.load.json')) 6>$null)
+        $script:LoadData = Get-ReportData $LoadReport
+    }
+    It 'dehnt die Schnappschuesse und laesst den schnellen Takt, wie er ist' {
+        $m = $Load[2].Meta; $m.Ticks | Should -Be 1800; $m.SkippedTicks | Should -Be 0; $m.LoadGuard.LimitPct | Should -Be 2
+        @($m.LoadGuard.Changes | ForEach-Object { $_.Factor }) | Should -Be @(2, 4, 2, 1); $m.LoadGuard.ThrottledSeconds | Should -BeGreaterThan 170
+        $gaps = @($Load[2].Snaps | Where-Object { [double]::Parse($_.ElapsedSec, [cultureinfo]::InvariantCulture) -gt 16.5 }); $gaps.Count | Should -BeGreaterThan 2
+        ($gaps | ForEach-Object { [double]::Parse($_.ElapsedSec, [cultureinfo]::InvariantCulture) } | Measure-Object -Maximum).Maximum | Should -BeLessOrEqual 62
+        # in der Drosselung kein dichter Schnappschuss
+        $from = [DateTimeOffset]$m.LoadGuard.Changes[0].Time; $to = [DateTimeOffset]$m.LoadGuard.Changes[3].Time
+        @($Load[2].Snaps | Where-Object { $x = [DateTimeOffset]::Parse($_.Timestamp, [cultureinfo]::InvariantCulture); $_.Kind -eq 'B' -and $x -gt $from.AddSeconds(1) -and $x -lt $to.AddSeconds(-1) }).Count | Should -Be 0
+    }
+    It 'misst mit -MaxCpuPct 0 ohne Grenze' {
+        $Load[0].Meta.LoadGuard.LimitPct | Should -Be 0; $Load[0].Meta.LoadGuard.ThrottledSeconds | Should -Be 0; @($Load[0].Meta.LoadGuard.Changes).Count | Should -Be 0
+        @($Load[0].Snaps | Where-Object Kind -in 'R', 'K').Count | Should -Be 240
+    }
+    It 'nennt die Drosselung im Bericht' {
+        $q = $LoadData.quality.loadGuard; $q.limitPct | Should -Be 2; $q.throttledMin | Should -BeGreaterThan 2.8; $q.snapSec | Should -Be 60; $q.firstMs | Should -BeGreaterThan $LoadData.meta.start
+        $D0 = Get-Content (Join-Path $Load[0].Run 'meta.json') -Raw | ConvertFrom-Json; $D0.LoadGuard | Should -Not -BeNullOrEmpty
+    }
+}

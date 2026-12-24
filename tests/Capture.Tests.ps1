@@ -248,3 +248,27 @@ Describe 'New-WorkerPerfWriters -Only' {
         $w.Count | Should -Be 0; @(Get-ChildItem $dir3).Count | Should -Be 0
     }
 }
+Describe 'Lastgrenze' {
+    It 'dehnt die Schnappschuesse ueber der Grenze und geht unter der Haelfte stufenweise zurueck' {
+        # 4 Kerne, Grenze 2 %: 60 s Fenster = 240 s CPU-Zeit, die Grenze liegt bei 4,8 s
+        $g = New-WorkerPerfLoadGuard -LimitPct 2 -Cores 4; $cpu = 100.0
+        Update-WorkerPerfLoadGuard -State $g -Now $t -CpuSeconds $cpu | Should -Be 1                      # der erste Aufruf setzt nur den Stand
+        Update-WorkerPerfLoadGuard -State $g -Now $t.AddSeconds(30) -CpuSeconds 200 | Should -Be 1       # vor Ablauf des Fensters
+        $want = @(@(4.8, 1), @(6, 2), @(3, 2), @(9, 4), @(9, 4), @(2.4, 4), @(2.3, 2), @(1, 1), @(0, 1)); $n = 0
+        foreach ($w in $want) {
+            $n++; $cpu += $w[0]
+            Update-WorkerPerfLoadGuard -State $g -Now $t.AddSeconds(60 * $n) -CpuSeconds $cpu | Should -Be $w[1] -Because "Fenster $n"
+        }
+        @($g.Changes | ForEach-Object { '{0}|{1}' -f $_.Factor, $_.CpuPct.ToString([cultureinfo]::InvariantCulture) }) | Should -Be @('2|2.5', '4|3.75', '2|0.96', '1|0.42')
+        $g.ThrottledSeconds | Should -Be 360                                                               # die Fenster 3 bis 8
+        $m = Get-WorkerPerfLoadGuardMeta $g $t.AddSeconds(570); $m.ThrottledSeconds | Should -Be 360; $m.LimitPct | Should -Be 2; $m.Changes.Count | Should -Be 4
+    }
+    It 'zaehlt die laufende Drosselung bis zum Ende mit und laesst sich abschalten' {
+        $g = New-WorkerPerfLoadGuard -LimitPct 2 -Cores 0                                                  # Kerne unbekannt: wie einer
+        [void](Update-WorkerPerfLoadGuard -State $g -Now $t -CpuSeconds 0); Update-WorkerPerfLoadGuard -State $g -Now $t.AddSeconds(60) -CpuSeconds 30 | Should -Be 2
+        (Get-WorkerPerfLoadGuardMeta $g $t.AddSeconds(75)).ThrottledSeconds | Should -Be 15
+        $off = New-WorkerPerfLoadGuard -LimitPct 0 -Cores 4
+        foreach ($i in 0..3) { Update-WorkerPerfLoadGuard -State $off -Now $t.AddSeconds(60 * $i) -CpuSeconds (100 * $i) | Should -Be 1 }
+        $m = Get-WorkerPerfLoadGuardMeta $off $t.AddSeconds(240); $m.ThrottledSeconds | Should -Be 0; $m.Changes.Count | Should -Be 0; $m.LimitPct | Should -Be 0
+    }
+}

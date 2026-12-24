@@ -194,6 +194,45 @@ function Get-WorkerPerfSnapshotDue {
     return 'none'
 }
 
+function New-WorkerPerfLoadGuard {
+    # The limit of the capture's own CPU time, in percent of the CPU capacity of the server (0 = no limit). Factor: how far the
+    # regular snapshots are stretched (1, 2 or 4); above 1 the burst rests as well. Changes: one entry per new factor.
+    param([double]$LimitPct, [int]$Cores)
+    return @{ LimitPct = $LimitPct; Cores = [Math]::Max(1, $Cores); Factor = 1; HasBase = $false; Since = [datetime]::MinValue; CpuSeconds = 0.0
+        ThrottledSeconds = 0.0; Changes = (New-Object System.Collections.Generic.List[object]) }
+}
+
+function Update-WorkerPerfLoadGuard {
+    # Once per window the CPU time since the last window is compared with the limit: above it the factor doubles, below half of
+    # it it halves (twice as many snapshots at most double the load, so the way back does not lead over the limit again).
+    # Returns the factor. The first call sets the base.
+    param($State, [datetime]$Now, [double]$CpuSeconds, [int]$WindowSeconds = 60)
+
+    if ($State.LimitPct -le 0) { return 1 }
+    if (-not $State.HasBase) { $State.HasBase = $true; $State.Since = $Now; $State.CpuSeconds = $CpuSeconds; return $State.Factor }
+    $sec = ($Now - $State.Since).TotalSeconds
+    if ($sec -lt $WindowSeconds) { return $State.Factor }
+    $pct = 100.0 * ($CpuSeconds - $State.CpuSeconds) / ($sec * $State.Cores)
+    if ($State.Factor -gt 1) { $State.ThrottledSeconds += $sec }
+    $State.Since = $Now; $State.CpuSeconds = $CpuSeconds
+    $factor = $State.Factor
+    if ($pct -gt $State.LimitPct) { $factor = [Math]::Min(4, 2 * $factor) }
+    elseif ($pct -lt 0.5 * $State.LimitPct) { $factor = [int][Math]::Max(1, $factor / 2) }
+    if ($factor -ne $State.Factor) {
+        $State.Factor = $factor
+        $State.Changes.Add([ordered]@{ Time = $Now.ToString('o', [Globalization.CultureInfo]::InvariantCulture); Factor = $factor; CpuPct = [Math]::Round($pct, 2) })
+    }
+    return $factor
+}
+
+function Get-WorkerPerfLoadGuardMeta {
+    # The field LoadGuard of meta.json; Now counts the time since the last window as well.
+    param($State, [datetime]$Now)
+    $sec = [double]$State.ThrottledSeconds
+    if ($State.Factor -gt 1 -and $State.HasBase) { $sec += [Math]::Max(0.0, ($Now - $State.Since).TotalSeconds) }
+    return [ordered]@{ LimitPct = $State.LimitPct; ThrottledSeconds = [Math]::Round($sec); Changes = [object[]]$State.Changes.ToArray() }
+}
+
 function Get-WorkerPerfNextTick {
     param([datetime]$Scheduled, [datetime]$Now, [double]$IntervalSeconds)
 

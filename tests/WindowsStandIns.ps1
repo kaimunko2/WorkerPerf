@@ -10,6 +10,8 @@ function Reset-WinStandIns {
     $ops = @{ 'C:' = 10.0; 'D:' = 2.0; 'HarddiskVolume1' = 0.0; 'C:\Users\mueller_UPM_local\UpmTempMount' = 25.0
         'C:\Users\gast_UPM_local\UpmTempMount' = 1.0; '_Total' = 38.0 }
     $script:WinFake = @{
+        # NoProcessList: the reason why the process list cannot be read directly; ProcessListFail: its read throws this
+        NoProcessList = ''; ProcessListFail = ''; ProcessStart = [datetime]::Now.AddHours(-2)
         Reads = 0; DiskQueries = 0; FailRead = ''; FailCitrix = $false; EuemClass = $true; ThrowCheck = ''; ManyEvents = 0; FailStorage = $false
         # every log of events.json exists; DisabledLogs exist but are switched off
         Logs = @(Get-WinStandInCatalogueLogs); DisabledLogs = @(); EventQueries = 0; RecordId = 0; Queries = [System.Collections.Generic.List[string]]::new()
@@ -19,7 +21,7 @@ function Reset-WinStandIns {
         FailLogs = @{}; ReadFailOnce = [System.Collections.Generic.List[long]]::new(); ReadFailAlways = @(); Unformattable = @()
         OpenReaders = 0; OpenRecords = 0; ReadCalls = 0
         # Calls: every stand-in counts its call by key (check:/open:/perf:<category>, cim:/cimclass:<class>, winevent:list,
-        # winevent:read, winevent:oldest, wts, registry:print, registry:<key>, native:perfinfo, native:power, native:filters,
+        # winevent:read, winevent:oldest, wts, native:processes, registry:print, registry:<key>, native:perfinfo, native:power, native:filters,
         # com:tasks, file:version, registrykey:<key>, file:probe, file:dirs, com:task), so a test
         # can see which Windows calls a source made
         Calls = @{}
@@ -394,6 +396,22 @@ function Get-WorkerPerfWinSampleValue($Previous, $Current) { return $Current.Val
 function Get-WorkerPerfWinInstantValue($Sample) { return $Sample.Value }
 function Get-WorkerPerfWinCounterNames($Category) { return [string[]]@($script:WinFake.Perf[$Category.CategoryName].Keys) }
 function Get-WorkerPerfDosDevice([string]$Name) { return $script:WinFake.Devices[$Name] }
+function New-WinStandInProcesses {
+    $start = $script:WinFake.ProcessStart
+    foreach ($p in @(@(900, 'svchost.exe', 0), @(7964, 'EXCEL.EXE', 2))) {
+        [pscustomobject]@{ ProcessId = [uint32]$p[0]; ParentProcessId = [uint32]4; Name = $p[1]; SessionId = [uint32]$p[2]
+            KernelModeTime = [uint64](1e7 * $script:WinFake.Reads); UserModeTime = [uint64](2e7 * $script:WinFake.Reads)
+            WorkingSetSize = [uint64]200MB; PrivatePageCount = [uint64]150MB; ReadTransferCount = [uint64](1MB * $script:WinFake.Reads); WriteTransferCount = [uint64]0
+            ReadOperationCount = [uint64]$script:WinFake.Reads; WriteOperationCount = [uint64]0; HandleCount = [uint32]300; ThreadCount = [uint32]12
+            CreationDate = $start; ExecutablePath = 'C:\Programme\' + $p[1]; CommandLine = $null }
+    }
+}
+function Test-WorkerPerfWinProcessList { return $script:WinFake.NoProcessList }
+function Read-WorkerPerfWinProcessList {
+    Add-WinStandInCall 'native:processes'
+    if ($script:WinFake.ProcessListFail) { throw $script:WinFake.ProcessListFail }
+    New-WinStandInProcesses
+}
 function Get-WinSessionRaw { Add-WinStandInCall 'wts'; return $script:WinFake.Sessions.ToArray() }
 function Get-WorkerPerfHealthSessions {
     Add-WinStandInCall 'wts'
@@ -430,14 +448,7 @@ function Get-CimInstance {
             [pscustomobject]@{ Caption = 'Microsoft Windows Server 2022 Standard'; Version = '10.0.20348'; LastBootUpTime = [datetime]::Now.AddDays(-2); SystemDrive = 'C:' }
         }
         'Win32_Process' {
-            $start = [datetime]::Now.AddHours(-2)
-            foreach ($p in @(@(900, 'svchost.exe', 0), @(7964, 'EXCEL.EXE', 2))) {
-                [pscustomobject]@{ ProcessId = [uint32]$p[0]; ParentProcessId = [uint32]4; Name = $p[1]; SessionId = [uint32]$p[2]
-                    KernelModeTime = [uint64](1e7 * $script:WinFake.Reads); UserModeTime = [uint64](2e7 * $script:WinFake.Reads)
-                    WorkingSetSize = [uint64]200MB; PrivatePageCount = [uint64]150MB; ReadTransferCount = [uint64](1MB * $script:WinFake.Reads); WriteTransferCount = [uint64]0
-                    ReadOperationCount = [uint64]$script:WinFake.Reads; WriteOperationCount = [uint64]0; HandleCount = [uint32]300; ThreadCount = [uint32]12
-                    CreationDate = $start; ExecutablePath = 'C:\Programme\' + $p[1]; CommandLine = $null }
-            }
+            New-WinStandInProcesses
         }
         'Win32_Service' {
             # without a filter every service; with the filter of Get-WorkerPerfServices exactly RpcSs and Spooler, as before
