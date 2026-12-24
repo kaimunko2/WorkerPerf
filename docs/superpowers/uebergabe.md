@@ -1,19 +1,43 @@
-# Übergabe an die nächste Sitzung (Stand 03.12.2026, nach Stufe 2b und den Kleinigkeiten des Schreibcaches)
+# Übergabe an die nächste Sitzung (Stand 24.12.2026, nach „Eine Ansicht“ und dem sparsameren Collector)
 
 Diese Datei ersetzt die Historie der bisherigen Sitzung. Die lokalen Arbeitsordner unter `.superpowers/` sind nicht im
 Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan und im Entwurf.
 
 ## 1. Stand
 
-- Entwicklungsbranch dieser Sitzung: `claude/eloquent-cori-yzz28w` (ausgehend von `bfaab24`). Am 26.11.2026 mit OK des Benutzers nach
-  `main` übernommen (Merge `99673d0`); beide Branches stehen gleich. Weitere Übernahmen wieder erst nach OK.
-- **Fertig auf dem Entwicklungsbranch (26.11.2026):**
+**Neuester Baustein (24.12.2026): eine Ansicht, sparsamer Collector, schnellere Auswertung.** Entwurf
+`docs/superpowers/specs/2026-12-24-eine-ansicht-design.md`, Plan `docs/superpowers/plans/2026-12-24-eine-ansicht.md`
+(8 Tasks, alle umgesetzt), Branch `claude/friendly-pascal-o5vs56`, **noch nicht auf `main`**.
+
+- **Bericht:** eine Ansicht statt „Geführt | Experte“: Suche, Lagebild mit „Zuerst: …“, Zeitleiste, links die Liste
+  (`D.groups`), rechts der gewählte Vorfall, darunter „Alle Messwerte“ zugeklappt. Höchstens drei Prüfschritte sichtbar;
+  Schritte, die das Zustandsbild mit „In Ordnung“ beantwortet hat, stehen unter „Schon geprüft“ (Feld `health` im
+  Katalog, `guide.known` in den Berichtsdaten). Adresse: `i`, `a`, `m=1`, `t0`, `t1`; `v=expert` und `v=guided` gehen
+  weiter. Karten, Kennzahl-Kacheln und die dunkle Darstellung sind entfallen.
+- **Collector:** Prozessliste über `NtQuerySystemInformation` (`WorkerPerf.ProcessList`, Selbstprüfung beim Start,
+  dauerhafter Rückfall auf WMI), Zählerrechnung in `WorkerPerf.CounterMath`, Lastgrenze `-MaxCpuPct` (Standard 2, 0 =
+  aus). `meta.json`: `LoadGuard`, `Sources.process.Method`. Das Dateiformat 3 bleibt.
+- **Auswertung:** weniger doppelte Arbeit bei nachweislich gleichen Daten; das Profil ist flach, mehr ist ohne Umbau
+  nicht zu holen.
+- **Nur auf einem echten Server zu klären** (steht in „Offene Punkte“ des README): ob die direkte Prozessliste dort
+  läuft (`Method` = `native`), was sie und die Zähler wirklich sparen, ob die Lastgrenze je erreicht wird.
+- **Prüfstand:** alle 24 Pester-Suiten einmal komplett; zwei rote Aussagen waren Testerwartungen (Zeilenlänge im Nachweis,
+  drei statt fünf Schritte im Kopiertext) und sind korrigiert. Nach der Korrekturrunde liefen die betroffenen Suiten und
+  alle Browser-Prüfungen hell und dunkel erneut, ohne Fehler.
+- **Ein Reviewer, drei wichtige Befunde, alle behoben:** Die Lastgrenze hätte Vorfälle aus Citrix-Werten und
+  Verbindungsproben verschluckt (beide behalten jetzt ihren Takt; die Auswertung liest Werte zwischen zwei
+  Schnappschüssen mit, `Join-WorkerPerfBetween`); sie blieb nach einer lauten Minute für immer an (jetzt Rückkehr auf
+  Probe nach 5, 10, 20, höchstens 40 Minuten); die Suche fand Begleiter eines Vorfalls nicht (jetzt ab 5 % Anteil).
+
+**Frühere Bausteine**
+
+- **Fertig (26.11.2026), auf `main`:**
   - die Punkte 1–3 aus Lauf 3 (Präfix `*1`, Speichermangel als ein chronischer Vorfall, Burst begrenzt);
   - der Baustein „Größe des Servers“, Tasks 1–12 des Plans `docs/superpowers/plans/2026-11-14-servergroesse.md`:
     Katalog `src/sizing.de.json`, fünf neue Messwerte, Einordnung je Vorfall im normalen Bericht, Größenbericht
     `src/New-WorkerPerfSizingReport.ps1` mit eigener Seite, Prüfskript, README, Demo-Seiten;
   - eine Gesamtprüfung durch einen Reviewer und eine Korrekturrunde (sieben Befunde behoben).
-- **Fertig (27.–30.11.2026), am 01.12.2026 mit OK des Benutzers nach `main` übernommen; beide Branches stehen gleich:**
+- **Fertig (27.–30.11.2026), seit dem 01.12.2026 auf `main`:**
   - Baustein „Kennungen im Katalog“ (Plan `docs/superpowers/plans/2026-11-26-katalogkennungen.md`): Feld `id` an 213
     Schritten, Nachweis über Kennungen, ein Reviewer, Korrekturen. Komplette Suite auf `b8a024d`: 2149 bestanden,
     1 Fehler (zu lange Zeile im Nachweis), behoben in `ccd8977`; danach liefen nur die Tests zum Nachweis.
@@ -21,10 +45,10 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
     Prüfung `mcs.cache` im Prüfskript, ein Reviewer, vier Befunde behoben. Der Probelauf des Benutzers vom 30.11. ist
     im Entwurf `docs/superpowers/specs/2026-11-26-schreibcache-design.md` ausgewertet (Abschnitt „Ergebnis des
     Probelaufs“).
-- **Stufe 2a des Schreibcaches (01.12.2026, Plan `docs/superpowers/plans/2026-12-01-schreibcache-stufe2a.md`), auf dem
-  Entwicklungsbranch, seit dem 02.12.2026 auf `main`:** drei Spalten am Ende von `ticks.csv` (`CacheFileMB`, `CacheFreeMB`,
+- **Stufe 2a des Schreibcaches (01.12.2026, Plan `docs/superpowers/plans/2026-12-01-schreibcache-stufe2a.md`),
+  seit dem 02.12.2026 auf `main`:** drei Spalten am Ende von `ticks.csv` (`CacheFileMB`, `CacheFreeMB`,
   `CacheTotalMB`), Quelle `mcs.cache`, Berichtsdaten `cache` und `host.cacheFile`/`host.cacheFree`, Abschnitt
-  „Schreibcache (MCS)“ in der Expertenansicht. Der Schnelllauf liest und zeigt nichts davon. Die Simulation hat in jedem
+  „Schreibcache (MCS)“ unter „Alle Messwerte“. Der Schnelllauf liest und zeigt nichts davon. Die Simulation hat in jedem
   Drehbuch ein Cache-Laufwerk von 60 GB, dessen Überlaufdatei um 40 MB je Minute wächst.
   Ein Reviewer, drei Befunde behoben (Druck, „zuletzt gemessen“, Wortlaut des Hinweises). Komplette Suite auf `758296d`:
   2171 bestanden, 2 Fehler (Wortregel „Schreibcache“ im Katalogtest, Quellenangabe der Simulation), beide behoben;
@@ -41,7 +65,8 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
     in `src/WorkerPerf.EventConfig.ps1`, Berichtsfeld `event.cache`, Aufruf in `src/New-WorkerPerfReport.ps1` nur bei
     gemessenem `mcs.cache`.
   - Anleitung: Situation `cache` in `src/guidance.de.json` (drei Kennungen `cache.*` im Nachweis), Bedingung
-    `cache.critical`, Sicht des Benutzers `userView.eventCache`, Teil `lagebild.partCache`, Kennzahl `kpis.cache`. Der
+    `cache.critical`, Sicht des Benutzers `userView.eventCache`, Teil `lagebild.partCache`, Zählwert `kpis.cache` (die Seite zeigt
+    die Zählwerte seit dem 24.12.2026 nicht mehr einzeln). Der
     Vorfall zählt weder zu „Absturz oder Fehler“ noch zu den Minuten mit spürbarer Störung; kritisch färbt rot.
   - Seite: `renderCacheDetail` in `src/report-template.html`, Prüfung `checkCacheIncident`.
   - Simulation: Szene `cache` im Drehbuch „Stunde“ (ab Minute 40 wächst die Überlaufdatei um 1,8 GB je Minute); die
@@ -54,8 +79,6 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
      Moment des Vorfalls). Neues Feld `event.cache.forecastAt`; die Demo nennt jetzt 35,5 GB in 30 Minuten.
   2. Bleibt wie entschieden: ein einzelner großer Schreibvorgang in den Minuten 10 bis 30 kann die Warnung auslösen,
      derselbe später nicht (das Fenster ist anfangs kurz). Beim ersten echten Lauf beobachten.
-  3. Bleibt: der Vorfall des Cache-Laufwerks steht in der Demo auf Rang 10 und schiebt den Ausfall der
-     Druckwarteschlange auf Rang 11, also aus den zehn Karten.
 - **Kleinigkeiten nach dem Schreibcache (02.12.2026, Plan `docs/superpowers/plans/2026-12-02-kleinigkeiten-schreibcache.md`),
   auf dem Branch `claude/brave-newton-q8eptd`, seit dem 03.12.2026 auf `main`:**
   - Katalog: die Abhilfe „Katalog neu anlegen“ gilt außerhalb von Azure und Google Cloud; neue Abhilfe
@@ -84,8 +107,7 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
   ersten echten Lauf beurteilen.
 - **Nächster Schritt:** der erste echte Lauf auf einem Server mit MCS I/O. Weitere Übernahmen nach `main` wieder nur
   mit ausdrücklichem OK für genau den Stand.
-- **Stand `main`:** gleich dem Entwicklungsbranch `claude/brave-newton-q8eptd`: Stufe 2a und 2b, die Kleinigkeiten
-  (`9735240`, am 03.12.2026 mit OK des Benutzers übernommen) und diese Übergabe.
+- **Stand `main`:** `9e2fc7b` (Stufe 2a und 2b, Kleinigkeiten, Übergabe vom 03.12.2026).
 - Browser-Prüfungen dieser Umgebung: `checkAddress` scheitert um 1 px und bricht einen ganzen Lauf ab; deshalb
   `--only PER_SCHEME` je Schema und die einmaligen Prüfungen ohne `checkAddress` aufrufen.
 - **Gesammelte Kleinigkeiten dieser Bausteine:** der Katalogtest übersieht einen falsch geschriebenen Verweis in den
@@ -120,10 +142,8 @@ Kleinigkeiten, gesammelt und nicht umgesetzt:
 - Der Collector braucht auch für den Schnelllauf einen gültigen Katalog `sizing.de.json`.
 - Ein Katalog mit genau einer Annahme wird abgelehnt.
 - Stufe „deutlich“ der Kapazität zählt verstreute Takte; zwei Schleifen in `tests/Sizing.Tests.ps1` können leer laufen.
-- Weiter offen aus Lauf 3: Obergrenze für die Ereignisabfrage; Zwischenspeicher für Stammdaten der Prozesse.
+- Weiter offen aus Lauf 3: Obergrenze für die Ereignisabfrage.
 - `src/*.html`-Vorlagen und Demo-Seiten brauchen eine Ausnahme in `.gitignore` (Regel `*.html`).
-- Die drei Kacheln der Größe stehen in einer eigenen Zeile unter den Diagrammen der Expertenansicht (`#sizeTiles`): im
-  Kachelblock hätten sie die Vorgabe „zwei Kachelzeilen auf dem ersten Bildschirm“ gebrochen.
 - Browserprüfung `checkAddress` scheitert in der Cloud-Umgebung um 1 px am Suchfeld der Sitzungen (259 statt 258), mit
   dem Stand von `main` genauso (Schriftart der Umgebung). Sie wurde nicht geändert; alle anderen Prüfungen sind grün.
 - Auf dem alten Stand `bfaab24` waren zwei Prüfungen rot, die dieser Baustein korrigiert hat: der Zählwert der Rohwerte im
@@ -161,7 +181,7 @@ Ab jetzt gilt:
   - Er zeigt den Gesamtstatus der Pläne und Tasks als Balken mit ✔/⏳/○/⏸/⚠ und die geschätzte Restzeit.
   - Längere Erklärtexte entfallen.
 - **Git:**
-  - Entwickeln und pushen auf dem Branch, den die Sitzung vorgibt (zuletzt `claude/eloquent-cori-yzz28w`).
+  - Entwickeln und pushen auf dem Branch, den die Sitzung vorgibt (zuletzt `claude/friendly-pascal-o5vs56`).
   - Auf `main` nur nach ausdrücklichem OK des Benutzers für genau diesen Stand.
   - Kein Pull Request ohne Auftrag.
 - **Commits:** englisch, im Imperativ. Sie enden mit den Zeilen, die die Sitzung als Attribution vorgibt. Kein Modellname in Code, Kommentaren oder Dokumenten.

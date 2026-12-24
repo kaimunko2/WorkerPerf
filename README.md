@@ -155,7 +155,7 @@ Gegenstellen für die Verbindungsproben (Datenbank, Proxy, Dateiserver …) steh
 | `-BurstHoldSeconds` | so lange nach dem letzten Auslöser bleibt die Verdichtung aktiv, Standard 60 s |
 | `-DurationMinutes` | Laufzeit; 0 = bis zum manuellen Stopp |
 | `-MaxSizeMB` | Höchstgröße des Aufzeichnungsordners, Standard 500 MB |
-| `-MaxCpuPct` | Lastgrenze: höchstens so viel Prozent der CPU des Servers verbraucht der Collector-Prozess, gemittelt über 60 s, 0–100, Standard 2; 0 schaltet sie aus (siehe [Lastgrenze](#lastgrenze)) |
+| `-MaxCpuPct` | Lastgrenze in Prozent der CPU des Servers: Verbraucht der Collector-Prozess im Mittel über 60 s mehr, werden die Schnappschüsse seltener. 0–100, Standard 2; 0 schaltet sie aus (siehe [Lastgrenze](#lastgrenze)) |
 | `-ThresholdFile` | Schwellwerte und Auslöser-Signale, Standard `thresholds.json` neben dem Skript |
 | `-EndpointFile` | Gegenstellen für die Proben, Standard `endpoints.json` neben dem Skript; fehlt sie, gibt es keine Proben |
 | `-AppsFile` | Anwendungsliste für den Bereich „Anwendungen“ des Zustandsbilds, Standard `apps.json` neben dem Skript (siehe [Die Anwendungsliste](#die-anwendungsliste-appsjson)); der Collector legt eine Kopie in den Aufzeichnungsordner |
@@ -812,7 +812,7 @@ Katalog nicht.
 Der Collector ist ein einzelner Prozess `powershell.exe`, der nur liest und in den Ausgabeordner schreibt. Was er auf
 einem Windows-Server kostet, zeigten bisher drei Läufe im November 2026: im längsten (rund drei Stunden) etwa **3 % der
 CPU**, mit häufiger Verdichtung. Seitdem ist die Verdichtung begrenzt, die Prozessliste kommt direkt von Windows, die
-Zähler rechnet übersetzter Code, und eine [Lastgrenze](#lastgrenze) hält den Collector im Zaum. **Wie viel das spart, ist
+Zähler rechnet übersetzter Code, und bei hoher eigener Last macht der Collector seltener Schnappschüsse ([Lastgrenze](#lastgrenze)). **Wie viel das spart, ist
 auf einem echten Server noch nicht nachgemessen.** Dieser Abschnitt beschreibt, was der Collector wann tut, was das Prüfskript auf dem geprüften VDA
 (6 vCPUs, 11 Sitzungen, rund 800 Prozesse) dazu gemessen hat, und woran man die Last während einer Messung abliest.
 Zahlen ohne Messung sind als Schätzung gekennzeichnet.
@@ -862,9 +862,14 @@ ganzen Servers).
 
 - **Über der Grenze** verdoppelt sich der Abstand der regulären Schnappschüsse, nach einer weiteren Minute darüber noch
   einmal (höchstens das Vierfache, also alle 60 s statt alle 15 s), und die Verdichtung ruht.
-- **Unter der Hälfte der Grenze** geht es in denselben Schritten zurück.
-- **Der schnelle Takt bleibt immer gleich.** Vorfälle werden deshalb weiter erkannt; gröber wird nur die Zuordnung zu
-  Prozessen und Sitzungen in dieser Zeit.
+- **Zurück** geht es in denselben Schritten: sofort, wenn die Last unter die Hälfte der Grenze fällt, sonst nach fünf
+  ruhigen Minuten auf Probe. Führt die Probe wieder über die Grenze, wartet der Collector doppelt so lange bis zur
+  nächsten (höchstens 40 Minuten).
+- **Unverändert bleiben** der schnelle Takt, die Citrix-Werte, die Verbindungsproben und die Druckwarteschlangen. Aus
+  ihnen entstehen die Vorfälle; gröber wird nur die Zuordnung zu Prozessen und Sitzungen in dieser Zeit.
+
+Die Grenze ist deshalb keine harte Obergrenze: Kosten allein der schnelle Takt und diese Werte mehr, bleibt die Last
+darüber. Dann hilft `-FastIntervalSeconds 3` oder `5`.
 
 Der Bericht sagt unter „Messqualität" und in der Fußzeile, ob und wie lange gedrosselt wurde; `meta.json` hält jede Stufe
 mit Uhrzeit fest (`LoadGuard`). Mitgezählt wird nur der Prozess des Collectors, nicht die Arbeit von `WmiPrvSE.exe` und
@@ -1060,9 +1065,10 @@ gemessen".
 
 ### Suche
 
-Das Feld oben rechts sucht nach einem **Benutzer**, einer **Anwendung**, jedem anderen Wort eines Vorfalls oder einer
-**Uhrzeit** (`14:35` oder `14.35`: die Vorfälle bis 15 Minuten davor und danach). Die Liste zeigt dann nur die Treffer und
-nennt ihre Zahl. Darunter führen Knöpfe zu den Messwerten der gefundenen Sitzungen und Anwendungen. So lässt sich ein
+Das Feld oben rechts sucht nach einem **Benutzer**, einer **Anwendung**, einem Wort aus Titel, Ursache oder Schwere eines
+Vorfalls oder einer **Uhrzeit** (`14:35` oder `14.35`: die Vorfälle bis 15 Minuten davor und danach). Eine Anwendung wird
+auch als Begleiter gefunden, ab 5 % Anteil an der Last des Vorfalls. Die Liste zeigt dann nur die Treffer und nennt ihre
+Zahl. Darunter führen Knöpfe zu den Messwerten der gefundenen Sitzungen und Anwendungen. So lässt sich ein
 Benutzer auch dann ansehen, wenn er in keinem Vorfall vorkommt. Die Eingabetaste öffnet den ersten Treffer, ↓ springt in
 die Liste, Esc leert das Feld.
 
@@ -1244,7 +1250,7 @@ nennt. Die verwendete Fassung steht in den Daten des Berichts.
   den allgemeinen Schritten. Allgemeine Elemente aus der Praxis stehen nach diesen Hinweisen.
 - **Platzhalter** wie `{user}`, `{app}`, `{value}`, `{target}`, `{from}`, `{duration}`, `{endpoint}` füllt die
   Auswertung aus dem Vorfall. Fehlt ein Wert, entfällt das ganze Element; der Bericht zeigt keinen Text mit Lücke.
-- **`health`** (freiwillig, nur an einem Prüfschritt): die Prüfung des Zustandsbilds, die dieselbe Frage beantwortet. Ergab
+- **`health`** (freiwillig, an Prüfschritten und Vorschlägen): die Prüfung des Zustandsbilds, die dieselbe Frage beantwortet. Ergab
   sie „In Ordnung", steht der Schritt mit dem Ergebnis unter „Schon geprüft" statt in der Liste.
 - **`impactVariants`** (freiwillig): andere Fassungen der Wirkung mit Bedingungen. Die erste, deren Bedingungen alle
   zutreffen, ersetzt `impact`; so behauptet der Satz keine Verzögerung, die nicht gemessen wurde.
