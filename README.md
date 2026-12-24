@@ -21,10 +21,15 @@
 >   [Auswirkung der Messung auf den Server](#auswirkung-der-messung-auf-den-server).
 > - Auswertung, Befund-Logik und Bericht sind fertig und mit der Simulation getestet; mit ihr lässt sich die ganze
 >   Kette [ohne VDA ausprobieren](#ohne-vda-ausprobieren).
-> - **Geführter Bericht:** Der Bericht öffnet mit einem Lagebild und Vorfallskarten; jeder Vorfall hat Prüfschritte,
->   Vorschläge zur Abhilfe, die meisten mit Quelle, und einen Text zum Kopieren. Die Expertenansicht zeigt alle
->   Messwerte für einen gemeinsamen Zeitraum (siehe [Der Bericht](#der-bericht)). Fertig und mit der Simulation
->   getestet; die Texte der Anleitung sind erst an echten Aufzeichnungen zu bewerten.
+> - **Ein Bericht, eine Ansicht:** links die Vorfälle nach Wichtigkeit, rechts der gewählte Vorfall mit Verursacher,
+>   höchstens drei nächsten Schritten, Vorschlägen zur Abhilfe (die meisten mit Quelle) und einem Text zum Kopieren.
+>   Alle Messwerte stehen zugeklappt darunter; eine Suche findet Benutzer, Anwendung oder Uhrzeit (siehe
+>   [Der Bericht](#der-bericht)). Fertig und mit der Simulation getestet; die Texte der Anleitung sind erst an echten
+>   Aufzeichnungen zu bewerten.
+> - **Sparsamer Collector:** Prozessliste direkt von Windows statt über WMI, Rechenarbeit der Zähler in übersetztem
+>   Code und eine Lastgrenze (`-MaxCpuPct`, Standard 2 %). Mit nachgestellten Windows-Aufrufen getestet; **auf einem
+>   echten Server noch nicht gelaufen**, die Ersparnis ist dort noch nicht gemessen (siehe
+>   [Offene Punkte](#offene-punkte)).
 > - **Ereignisse, Abstürze und Drucken:** Auswertung und Bericht sind fertig und mit der Simulation getestet
 >   ([Vorfälle aus Ereignissen](#vorfälle-aus-ereignissen)). Die Windows-Datenquelle liest alle Protokolle aus
 >   `events.json`, den Rückblick, die Treiberliste und die Zähler der Druckwarteschlangen. **Auf dem Test-Server ist dieser
@@ -53,9 +58,10 @@ Zustand des Druckens. Dazu liest die Messung beim Start den **Zustand des Server
 Treiberbestand, Schutzprodukte oder Reserven) und bewertet ihn gegen Empfehlungen mit Quelle.
 
 Der Bericht ist für Administratoren geschrieben, die ein gemeldetes Problem selbst eingrenzen wollen: Er öffnet mit
-einem Lagebild, ordnet die Vorfälle nach Wichtigkeit und nennt zu jedem Vorfall Prüfschritte, mögliche Abhilfe als
-Vorschlag und an wen man sich wendet. Jeder Vorfall und die ganze Messung lassen sich als kurzer Text in ein Ticket
-kopieren. Eine Expertenansicht zeigt alle Messwerte, Diagramme und Tabellen für einen frei wählbaren Zeitraum.
+einem Lagebild und dem wichtigsten Vorfall, ordnet die Vorfälle nach Wichtigkeit und nennt zu jedem Vorfall den
+Verursacher, Prüfschritte, mögliche Abhilfe als Vorschlag und an wen man sich wendet. Jeder Vorfall und die ganze
+Messung lassen sich als kurzer Text in ein Ticket kopieren. „Alle Messwerte“ zeigt Diagramme und Tabellen für einen frei
+wählbaren Zeitraum.
 
 - Keine Installation, keine Module, kein Agent: drei PowerShell-Skripte (ab Windows PowerShell 5.1) –
   Prüfskript, Collector und Auswertung.
@@ -117,8 +123,8 @@ die Ereignisse bis 5 s vor dem Abruf, weil Windows ein Ereignis erst bis zu etwa
 Zeitstempel sichtbar macht; beim Ende der Aufzeichnung (Dauer, `stop.flag`, Größengrenze, Fehler, Strg+C, soweit das
 Aufräumen noch läuft) folgt ein letzter Abruf ohne diesen Abstand. Der Collector schaltet dafür kein Protokoll ein und
 ändert keine Einstellung; ein abgeschaltetes Protokoll liest nur der Rückblick, für die Ereignisse, die es noch
-enthält. **Stand:** Die Windows-Datenquelle liest das alles; auf einem echten Server ist sie dafür noch nicht
-gelaufen (siehe [Datenquellen](#datenquellen)).
+enthält. **Stand:** Die Windows-Datenquelle liest das alles; auf dem Test-Server ist dieser Teil mitgelaufen (siehe
+[Offene Punkte](#offene-punkte)).
 
 **Rückblick auf nicht persistenten Servern:** Ein Server, der bei jedem Neustart neu aus dem Master-Image entsteht
 (etwa mit Machine Creation Services, nicht persistent), verliert dabei seine Ereignisprotokolle: Sie liegen auf der
@@ -149,6 +155,7 @@ Gegenstellen für die Verbindungsproben (Datenbank, Proxy, Dateiserver …) steh
 | `-BurstHoldSeconds` | so lange nach dem letzten Auslöser bleibt die Verdichtung aktiv, Standard 60 s |
 | `-DurationMinutes` | Laufzeit; 0 = bis zum manuellen Stopp |
 | `-MaxSizeMB` | Höchstgröße des Aufzeichnungsordners, Standard 500 MB |
+| `-MaxCpuPct` | Lastgrenze: höchstens so viel Prozent der CPU des Servers verbraucht der Collector-Prozess, gemittelt über 60 s, 0–100, Standard 2; 0 schaltet sie aus (siehe [Lastgrenze](#lastgrenze)) |
 | `-ThresholdFile` | Schwellwerte und Auslöser-Signale, Standard `thresholds.json` neben dem Skript |
 | `-EndpointFile` | Gegenstellen für die Proben, Standard `endpoints.json` neben dem Skript; fehlt sie, gibt es keine Proben |
 | `-AppsFile` | Anwendungsliste für den Bereich „Anwendungen“ des Zustandsbilds, Standard `apps.json` neben dem Skript (siehe [Die Anwendungsliste](#die-anwendungsliste-appsjson)); der Collector legt eine Kopie in den Aufzeichnungsordner |
@@ -258,7 +265,7 @@ PowerShell 7); unter Windows PowerShell 5.1 kann sie dafür eine Minute oder lä
 | `-From`, `-To` | nur Messungen in diesem Zeitraum bewerten, als Ortszeit des gemessenen Servers; liegt der Zeitraum außerhalb der Aufzeichnung, nennt die Meldung deren Zeitraum |
 | `-ThresholdFile` | Schwellwerte, Standard `thresholds.json` neben dem Skript |
 | `-RoleFile` | Rollen (Hauptanwendung, Sicherheit, Profil, Citrix, System, Drucken), Standard `roles.json` neben dem Skript |
-| `-GuidanceFile` | Katalog der Anleitung (Situationen, Prüfschritte, Vorschläge, Texte des geführten Berichts), Standard `guidance.de.json` neben dem Skript; siehe [Der Katalog der Anleitung](#der-katalog-der-anleitung) |
+| `-GuidanceFile` | Katalog der Anleitung (Situationen, Prüfschritte, Vorschläge, Texte des Berichts), Standard `guidance.de.json` neben dem Skript; siehe [Der Katalog der Anleitung](#der-katalog-der-anleitung) |
 | `-SizingFile` | Katalog der Größe des Servers (Klassen der Einordnung, ihre Schwellen und Quellen), Standard `sizing.de.json` neben dem Skript; siehe [Größe des Servers](#größe-des-servers) |
 | `-AppsFile` | Liste der Standardanwendungen mit den Namen ihrer Prozesse und den Proben des Zustandsbilds (für die Bedingungen `app.<Anwendung>` des Katalogs der Anleitung und den Bereich „Anwendungen“ des Zustandsbilds), Standard `apps.json` neben dem Skript; siehe [Die Anwendungsliste](#die-anwendungsliste-appsjson) |
 | `-HealthFile` | Katalog des Zustandsbilds (Bereiche, Schwellen, Prüfungen, Texte), Standard `health.de.json` neben dem Skript; siehe [Der Katalog des Zustandsbilds](#der-katalog-des-zustandsbilds-healthdejson) |
@@ -485,7 +492,7 @@ Der Bereich „Anwendungen“ wächst, **ohne dass Code geändert wird**. Die Da
 |---|---|
 | `key` | Kennung aus Buchstaben und Ziffern, einmalig; der Katalog verweist mit ihr auf die Anwendung |
 | `label` | Bezeichnung im Bericht |
-| `processes` | Namen der Prozesse; der geführte Bericht wählt damit bei einem Vorfall die Anleitung zur verursachenden Anwendung (Bedingung `app.<Kennung>`) |
+| `processes` | Namen der Prozesse; der Bericht wählt damit bei einem Vorfall die Anleitung zur verursachenden Anwendung (Bedingung `app.<Kennung>`) |
 | `installed` | Probe, an der sich erkennen lässt, ob die Anwendung installiert ist; ohne sie liest das Zustandsbild die Anwendung nicht |
 | `probes` | die Werte, die das Zustandsbild für sie liest; je Probe `id` (Buchstaben und Ziffern, mit Kleinbuchstaben beginnend), `label`, `kind` und die Angaben der Leseart |
 
@@ -566,21 +573,23 @@ dass nicht geprüft ist, ob dazu Ereignisse vorliegen.
 
 ### Was der Bericht zeigt
 
-- **Die Zeile „Zustand des Servers"** steht in der geführten Ansicht zwischen den Hinweisen und der Zeitleiste: eine
-  Zusammenfassung („2 Bereiche zum Handeln, 4 zum Prüfen, 5 in Ordnung") und **elf Kacheln**, eine je Bereich, in
-  fester Reihenfolge mit Einstufung und Zählung.
-- **Die Bereichsansicht** öffnet eine Kachel. Sie zeigt die Prüfungen des Bereichs, die auffälligen zuerst; je
-  Prüfung Befund, Einstufung, „Was bedeutet das?", „Was tun?" und Quelle mit Art und Datum. Auffällige und nicht
-  prüfbare Prüfungen sind aufgeklappt, „In Ordnung" und „Trifft nicht zu" eingeklappt. Am Ende steht „Nicht
-  abgedeckt": was der Bereich nicht liest. Die Adresse hält den Bereich fest (`#v=guided&a=<Bereich>`); Esc und die
-  Zurück-Taste schließen die Ansicht, und der Fokus kehrt zur Kachel zurück. Nennt eine Adresse einen Vorfall und einen
-  Bereich, öffnet sie den Vorfall.
-- **„Dazu im Zustandsbild"** steht in der Vorfallsansicht zwischen „Was ist zu tun" und „Wer war betroffen". Der
+- **„Zustand des Servers"** steht in der Liste unter den Vorfällen: eine Zusammenfassung („2 Bereiche zum Handeln, 4 zum
+  Prüfen, 5 in Ordnung") und darunter die Bereiche mit Befund, je mit Einstufung und Zählung. Die Bereiche ohne Befund
+  stehen zugeklappt darunter („5 Bereiche ohne Befund"). Zusammen sind es immer elf, in fester Reihenfolge.
+- **Die Bereichsansicht** öffnet ein Klick auf einen Bereich, an der Stelle des gewählten Vorfalls. Sie zeigt die
+  Prüfungen des Bereichs, die auffälligen zuerst; je Prüfung Befund, Einstufung, „Was bedeutet das?", „Was tun?" und
+  Quelle mit Art und Datum. Auffällige und nicht prüfbare Prüfungen sind aufgeklappt, „In Ordnung" und „Trifft nicht zu"
+  eingeklappt. Am Ende steht „Nicht abgedeckt": was der Bereich nicht liest. Die Adresse hält den Bereich fest
+  (`#a=<Bereich>`); Esc und die Zurück-Taste schließen die Ansicht, und der Fokus kehrt zum Bereich in der Liste zurück.
+  Nennt eine Adresse einen Vorfall und einen Bereich, öffnet sie den Vorfall.
+- **„Schon geprüft"** beim gewählten Vorfall nennt Prüfschritte, die das Zustandsbild schon mit „In Ordnung" beantwortet
+  hat (siehe [Der gewählte Vorfall](#der-gewählte-vorfall)).
+- **„Dazu im Zustandsbild"** steht beim gewählten Vorfall zwischen „Was ist zu tun" und „Wer war betroffen". Der
   Abschnitt nennt die Prüfungen, deren Bezug zur Art oder zum Muster des Vorfalls passt und die nicht „In Ordnung"
   sind. Sie **können beitragen**; ein Beleg für die Ursache sind sie nie, und der Bericht nennt sie nicht so. Passt
   keine, entfällt der Abschnitt. „Im Zustandsbild öffnen" führt in die Bereichsansicht; die Zurück-Taste kehrt zum
   Vorfall zurück.
-- **Der Reiter „Zustand"** der Expertenansicht listet alle Prüfungen in einer Tabelle (Bereich, Prüfung, Wert,
+- **Der Reiter „Zustand"** unter „Alle Messwerte" listet alle Prüfungen in einer Tabelle (Bereich, Prüfung, Wert,
   Einstufung, Art, Quelle), filterbar nach Einstufung und Bereich, darunter „Gelesene Werte": die Rohwerte, auch
   solche ohne Prüfung im Katalog. Das Zustandsbild ist ein Stand zum Lesezeitpunkt und gilt **unabhängig vom gewählten
   Zeitraum**; der Reiter trägt den Vermerk „unabhängig vom gewählten Zeitraum".
@@ -593,7 +602,7 @@ dass nicht geprüft ist, ob dazu Ereignisse vorliegen.
 - **Ältere Aufzeichnungen:** Fehlt `health.json`, und nennt `Skip` die Kategorie nicht, heißt das „Zustandsbild nicht
   erfasst"; der Bericht meldet es weder als gemessen noch als weggelassen. Ist das Lesen beim Start gescheitert, sagt
   er das; ist die Datei nicht lesbar, steht „Zustandsbild nicht lesbar". Alles andere am Bericht bleibt wie gewohnt.
-- **Weggelassen** (`-Skip Zustand`): an Stelle der Zeile und des Reiters steht „nicht gelesen", der Kopf nennt die
+- **Weggelassen** (`-Skip Zustand`): an Stelle des Abschnitts und des Reiters steht „nicht gelesen", der Kopf nennt die
   Kategorie unter „Weggelassen (-Skip)".
 
 ### Zustandsbericht ohne Messung (Schnelllauf)
@@ -617,19 +626,18 @@ ließ sich das Zustandsbild nicht lesen oder schreiben, sagt die letzte Zeile �
   `-Simulate` ist ebenfalls möglich und verlangt keine Dauer.
 - **Der Collector lehnt ab:** `-Skip Zustand` (der Schnelllauf besteht aus dem Zustandsbild) und die Parameter der
   Messung `-FastIntervalSeconds`, `-IntervalSeconds`, `-BurstIntervalSeconds`, `-BurstHoldSeconds`,
-  `-DurationMinutes`, `-MaxSizeMB`, `-ThresholdFile`, `-EndpointFile`, `-IncludeCommandLine`, `-NoCitrix` und
-  `-CitrixMetricFilter`.
+  `-DurationMinutes`, `-MaxSizeMB`, `-MaxCpuPct`, `-ThresholdFile`, `-EndpointFile`, `-IncludeCommandLine`, `-NoCitrix`
+  und `-CitrixMetricFilter`.
 - **Das Auswertungsskript lehnt bei einem Schnelllauf ab:** `-From`, `-To`, `-FocusUser`, `-ReportedTime` und
   `-TopProcesses`. Alle anderen Parameter gelten: `-OutFile`, `-ThresholdFile` (für die Einstellungen der Ereignisse
   und die Bezeichnungen der Quellen), `-RoleFile`, `-GuidanceFile`, `-AppsFile`, `-HealthFile`, `-Mask` und `-MaskMapFile`.
   `-Mask` wirkt wie bei jedem Bericht.
 
-Der Bericht trägt im Kopf „Zustandsbericht ohne Messung" und zeigt die Zeile „Zustand des Servers" mit den
-Bereichsansichten, den **Rückblick** auf die Tage „vor dem Lesen" (mit dem Hinweis, wie weit die Protokolle reichen),
-die Druckertreiber, die Abschnitte „Drucken" und „Quellen" und in der Expertenansicht nur die Reiter „Drucken", „Vor
-dem Lesen", „Zustand" und „Quellen". **Er lässt jeden Messteil weg:** Lagebild, Kennzahlen, Vorfallskarten, Zeitleiste,
-Diagramme, Kacheln und Tabellen der Messwerte, Zeitraumleiste, Sitzungen, Anwendungen, Prozesse, Messqualität. Es steht
-nirgends „keine Vorfälle", weil nichts gemessen wurde.
+Der Bericht trägt im Kopf „Zustandsbericht ohne Messung" und zeigt links „Zustand des Servers" mit den
+Bereichen und den **Rückblick** auf die Tage „vor dem Lesen" (mit dem Hinweis, wie weit die Protokolle reichen),
+rechts den ersten Bereich mit Handlungsbedarf und unter „Alle Messwerte" nur die Reiter „Drucken", „Vor dem Lesen", „Zustand" und „Quellen". **Er lässt jeden Messteil weg:** Lagebild, Zeitleiste,
+Vorfälle der Messung, Diagramme, Kacheln und Tabellen der Messwerte, Zeitraumleiste, Sitzungen, Anwendungen, Prozesse,
+Messqualität. Es steht nirgends „keine Vorfälle", weil nichts gemessen wurde.
 
 ### Maskierung des Zustandsbilds
 
@@ -687,8 +695,8 @@ der Reihenfolge ihres Vorrangs; der VMware-Host steht vorn, weil er jede andere 
 | 9 | Arbeitsspeicher: genutzt, kein Mangel | ein Arbeitsspeicher-Vorfall ohne die Klassen 6 bis 8 | nichts nötig: Windows nutzt freien Speicher, ein Mangel zeigt sich erst am Auslagern |
 | 10 | Nicht entscheidbar | eine Messung fehlt (ältere Aufzeichnung, `-Skip Prozesse`, keine VMware Tools) oder die Werte widersprechen sich | der Bericht nennt die fehlende Messung |
 
-Im Bericht steht die Einordnung in der Vorfallsansicht unter „Wer oder was hat es verursacht“ (mit der Richtung und den
-Quellen je Klasse), in der Vorfallsspalte der Expertenansicht und als eigene Zeile im Kopiertext. Die Klassen
+Im Bericht steht die Einordnung beim gewählten Vorfall unter „Wer oder was hat es verursacht“ (mit der Richtung und den
+Quellen je Klasse), in der Liste der Vorfälle und als eigene Zeile im Kopiertext. Die Klassen
 „VMware-Host“ und „Leistung je Kern“ stellen einen eigenen Prüfschritt an den Anfang der Anleitung. Die Bildung der
 Vorfälle bleibt, wie sie ist; es gibt keinen neuen Auslöser.
 
@@ -711,9 +719,9 @@ Der Collector zeichnet im schnellen Takt fünf Werte mehr auf. Sie gehören zur 
   steht in den Datenquellen als nicht verfügbar.
 - Eine ältere Aufzeichnung ohne die fünf Spalten bleibt lesbar. Die Einordnung sagt dann, welche Unterscheidung ohne
   diese Werte nicht möglich ist.
-- `cpu.perf` und `cpu.utility` tragen keine Klasse: kein Hersteller belegt, was sie in einer VMware-VM bedeuten. Die
-  Expertenansicht zeigt sie in der Kachel „Leistungsanteil“ ohne Bewertung, daneben die Kacheln „Stärkster Kern“ und
-  „Kerne voll“.
+- `cpu.perf` und `cpu.utility` tragen keine Klasse: kein Hersteller belegt, was sie in einer VMware-VM bedeuten. Der
+  Bericht zeigt sie unter „Alle Messwerte“ in der Kachel „Leistungsanteil“ ohne Bewertung, daneben die Kacheln
+  „Stärkster Kern“ und „Kerne voll“.
 
 ### Der Größenbericht
 
@@ -802,8 +810,10 @@ Katalog nicht.
 ## Auswirkung der Messung auf den Server
 
 Der Collector ist ein einzelner Prozess `powershell.exe`, der nur liest und in den Ausgabeordner schreibt. Was er auf
-einem Windows-Server kostet, ist **noch nicht gemessen**, weil die Windows-Datenquelle noch nicht auf einem echten
-Server gelaufen ist. Dieser Abschnitt beschreibt, was der Collector wann tut, was das Prüfskript auf dem geprüften VDA
+einem Windows-Server kostet, zeigten bisher drei Läufe im November 2026: im längsten (rund drei Stunden) etwa **3 % der
+CPU**, mit häufiger Verdichtung. Seitdem ist die Verdichtung begrenzt, die Prozessliste kommt direkt von Windows, die
+Zähler rechnet übersetzter Code, und eine [Lastgrenze](#lastgrenze) hält den Collector im Zaum. **Wie viel das spart, ist
+auf einem echten Server noch nicht nachgemessen.** Dieser Abschnitt beschreibt, was der Collector wann tut, was das Prüfskript auf dem geprüften VDA
 (6 vCPUs, 11 Sitzungen, rund 800 Prozesse) dazu gemessen hat, und woran man die Last während einer Messung abliest.
 Zahlen ohne Messung sind als Schätzung gekennzeichnet.
 
@@ -812,7 +822,7 @@ Zahlen ohne Messung sind als Schätzung gekennzeichnet.
 | Wann | Was | Umfang auf dem geprüften VDA |
 |---|---|---|
 | jeder schnelle Takt (Standard 2 s) | je eine Lesung von zehn Leistungsindikator-Kategorien über .NET: `Processor Information`, `System`, `VM Processor`, `Memory`, `PhysicalDisk`, `Network Interface`, `LogicalDisk`, `SMB Client Shares`, `User Input Delay per Session`, `User Input Delay per Process` | rund 760 Instanzen der Eingabeverzögerung je Prozess, 27 Laufwerke (`LogicalDisk`), 11 Freigaben; die übrigen Kategorien haben nur wenige Instanzen |
-| jeder Schnappschuss (Standard 15 s) | Prozessliste über CIM (`Win32_Process`), Sitzungen über die WTS-Schnittstelle, ICA-Zähler (`ICA Session`, eine Lesung) und Citrix-EUEM-Werte (CIM), Schreiben der geänderten Prozesse | `Win32_Process` für 800 Prozesse: 0,39–0,41 s je Abfrage |
+| jeder Schnappschuss (Standard 15 s) | Prozessliste mit einem Aufruf direkt von Windows (`NtQuerySystemInformation`; ist er nicht möglich, wie früher über CIM, `Win32_Process`), Sitzungen über die WTS-Schnittstelle, ICA-Zähler (`ICA Session`, eine Lesung) und Citrix-EUEM-Werte (CIM), Schreiben der geänderten Prozesse | über `Win32_Process` für 800 Prozesse: 0,39–0,41 s je Abfrage; direkt von Windows: nicht gemessen |
 | jeder reguläre Schnappschuss zusätzlich | einmal pro Minute die Ereignisprotokolle aus `events.json` seit dem letzten Abruf bis 5 s vor dem Abruf (eine Abfrage je Protokollname, mit dem mitgelieferten Katalog acht; je Quelle eine Auswahl mit höchstens 12 Kennungen; höchstens die ältesten 200 Ereignisse je Protokoll, bis zu 1000 weitere werden nur gezählt), die Zähler der Druckwarteschlangen (eine Lesung; eine Zeile nur bei einer neuen Warteschlange oder einem geänderten Wert); Verbindungsproben, nur mit `endpoints.json` | Dauer der Ereignisabfragen nicht gemessen |
 | einmal beim Start, vor dem ersten Takt | das Zustandsbild (`health.json`): je Bereich lokale CIM-Abfragen, Registrierungswerte, Dateiversionen und die Aufgabenplanung, lesend; Zeitgrenzen im Code: 10 s je Bereich, 60 s insgesamt; zusätzlich der Rückblick und die Treiberliste | Dauer auf einem echten Server nicht gemessen; steht im Kopf des Berichts |
 | jeder Stützpunkt (jeder 20. reguläre Schnappschuss, Standard alle 5 min) | Dienstliste (`Win32_Service`); Abfrage der Profilcontainer (`MSFT_Disk`, `MSFT_Partition`, je höchstens 10 s), ebenso beim ersten regulären Schnappschuss, nachdem ein neues Laufwerk eingehängt wurde (meist bei einer Anmeldung) | `Win32_Service`: 0,29 s |
@@ -826,10 +836,10 @@ länger als der Takt, fällt der nächste Takt aus (er wird nicht nachgeholt).
 - **CPU:** Die Arbeit verteilt sich auf den Collector selbst (`powershell.exe`), den WMI-Anbieterhost
   (`WmiPrvSE.exe`, er beantwortet die CIM-Abfragen), den Ereignisprotokolldienst (`EventLog`, ein `svchost.exe`; er
   beantwortet die Ereignisabfragen) und die Anbieter der Leistungsindikatoren.
-  *Schätzung für den geprüften VDA:* Ein Schnappschuss dauerte dort 0,4 s. Selbst wenn diese 0,4 s vollständig
-  einen Kern belegten, wären das alle 15 s 2,7 % eines Kerns, auf 6 vCPUs also **rund 0,4 % des Servers**; während
-  einer Verdichtung (alle 6 s) 6,7 % eines Kerns, **rund 1,1 % des Servers**. Hinzu kommt der schnelle Takt. Was er
-  unter Windows PowerShell 5.1 kostet, ist **nicht gemessen**; die erste Kurzmessung zeigt es (siehe unten).
+  *Schätzung für den geprüften VDA:* Eine Prozessabfrage über WMI dauerte dort 0,4 s. Belegt sie so lange einen Kern,
+  sind das alle 15 s 2,7 % eines Kerns, auf 6 vCPUs **rund 0,4 % des Servers**; während einer Verdichtung (alle 6 s)
+  **rund 1,1 % des Servers**. Diesen Anteil soll die direkte Abfrage weitgehend einsparen. Hinzu kommt der schnelle Takt;
+  was er seit den Änderungen unter Windows PowerShell 5.1 kostet, zeigt die nächste Messung (siehe unten).
 - **Arbeitsspeicher:** ein PowerShell-Prozess. Seine Größe ist nicht gemessen; der Bericht führt ihn in der
   Prozessliste als Collector, mit Working Set und CPU-Zeit.
 - **Datenträger:** Die Dateien werden fortlaufend angehängt. Die simulierte Stunde (25 Sitzungen, rund 280
@@ -845,6 +855,21 @@ länger als der Takt, fällt der nächste Takt aus (er wird nicht nachgeholt).
   `-Skip Rueckblick`); seltener machen lassen sie sich nicht. Ob sie zu teuer sind, zeigt der Unterschied zwischen
   regulären und verdichteten Schnappschüssen (siehe [Orientierungswerte](#orientierungswerte)).
 
+### Lastgrenze
+
+Der Collector misst einmal je Minute seine eigene CPU-Zeit und vergleicht sie mit `-MaxCpuPct` (Standard 2 % der CPU des
+ganzen Servers).
+
+- **Über der Grenze** verdoppelt sich der Abstand der regulären Schnappschüsse, nach einer weiteren Minute darüber noch
+  einmal (höchstens das Vierfache, also alle 60 s statt alle 15 s), und die Verdichtung ruht.
+- **Unter der Hälfte der Grenze** geht es in denselben Schritten zurück.
+- **Der schnelle Takt bleibt immer gleich.** Vorfälle werden deshalb weiter erkannt; gröber wird nur die Zuordnung zu
+  Prozessen und Sitzungen in dieser Zeit.
+
+Der Bericht sagt unter „Messqualität" und in der Fußzeile, ob und wie lange gedrosselt wurde; `meta.json` hält jede Stufe
+mit Uhrzeit fest (`LoadGuard`). Mitgezählt wird nur der Prozess des Collectors, nicht die Arbeit von `WmiPrvSE.exe` und
+des Ereignisprotokolldienstes. `-MaxCpuPct 0` schaltet die Grenze aus.
+
 ### Was die Messung über ihre eigenen Kosten aufzeichnet
 
 Der Bericht zeigt im Block **„Messqualität"**:
@@ -856,6 +881,7 @@ Der Bericht zeigt im Block **„Messqualität"**:
 | je Schnappschuss (Ø, Max) | Dauer eines Schnappschusses von der Abfrage bis zum Schreiben der Zeilen, am Stützpunkt mit der Dienstliste und der Abfrage der Profilcontainer, beim regulären Schnappschuss mit dem Abruf der Ereignisse und der Zähler der Druckwarteschlangen (`CollectMs` in `snapshots.csv`); die Verbindungsproben zählen nicht mit. Der Unterschied zwischen regulären (`R`) und verdichteten (`B`) Schnappschüssen ist ungefähr die Zeit der Ereignis- und Warteschlangenabrufe |
 | Verdichtung | Dauer, Zahl der Takte und der zusätzlichen Schnappschüsse und ihr gemessener Abstand |
 | WorkerPerf selbst … % der CPU-Zeit (Spitze … % des Servers) | CPU-Zeit des Collector-Prozesses (PID in `meta.json`) als Anteil an der CPU-Zeit **aller aufgezeichneten Prozesse**, nicht an der Kapazität des Servers; die Spitze ist der höchste Anteil an der Kapazität des Servers in einem Schnappschuss-Intervall. Die Arbeit von `WmiPrvSE.exe` (CIM-Abfragen) und des Ereignisprotokolldienstes (`svchost.exe` mit dem Dienst `EventLog`, Ereignisabfragen) für den Collector ist darin nicht enthalten; sie steht in der Prozessliste bei diesen Prozessen |
+| Lastgrenze | die Grenze und ob sie erreicht wurde: „2 % · nie erreicht“, sonst wie lange gedrosselt wurde, seit wann und wie selten die Schnappschüsse wurden (`LoadGuard` in `meta.json`); „aus“ bei `-MaxCpuPct 0` |
 | Übersprungene unlesbare Zeilen | nur, wenn `ticks.csv`, `snapshots.csv`, `events.csv`, `events_before.csv`, `printdrivers.csv` oder `printqueues.csv` unlesbare Zeilen enthalten; `ticks.csv` und `snapshots.csv` stehen dann immer, die übrigen Dateien nur mit übersprungenen Zeilen |
 | Rückblick unvollständig gelesen | nur, wenn ein Protokoll beim Rückblick die Obergrenze erreichte, nicht lesbar war oder das Zeitbudget ablief (`LookbackCapped` in `meta.json`) |
 | Ereignisprotokolle: nicht vollständig aufgezeichnet | nur, wo eine Zahl über null liegt: je Protokoll die Ereignisse über der Obergrenze eines Abrufs („mindestens", weil höchstens 1000 je Abruf gezählt werden), die übersprungenen nicht lesbaren Datensätze und die Meldungstexte, die sich nicht formatieren ließen (`EventReadCounts` in `meta.json`); Aufzeichnungen ohne diese Zähler zeigen nichts |
@@ -864,7 +890,7 @@ Der Bericht zeigt im Block **„Messqualität"**:
 
 ### Orientierungswerte
 
-Startwerte bis zur ersten echten Messung. Maßgeblich ist der schnelle Takt (Standard 2 s): Ein Schnappschuss läuft
+Startwerte, noch nicht an echten Messungen geeicht. Maßgeblich ist der schnelle Takt (Standard 2 s): Ein Schnappschuss läuft
 innerhalb der Schleife, also entscheidet seine Dauer im Vergleich zum Takt, ob Takte ausfallen.
 
 | Angabe in „Messqualität" | unkritisch | beobachten | Messung anpassen |
@@ -896,7 +922,8 @@ innerhalb der Schleife, also entscheidet seine Dauer im Vergleich zum Takt, ob T
 | `-Skip Gegenstellen` | die Verbindungsproben | Erreichbarkeit und Antwortzeit der Gegenstellen (wie ohne `endpoints.json`) |
 | `-CitrixMetricFilter 'Latency\|Round'` | Zeilen in `citrix.csv` | keine Bandbreiten je Sitzung |
 | `-FastIntervalSeconds 3` oder `5` | ein Drittel bzw. drei Fünftel der Zählerlesungen | gröbere Zeitauflösung; kurze Spitzen erscheinen gemittelt |
-| `-IncludeCommandLine` weglassen (Standard) | Befehlszeilen in der Prozessabfrage | – |
+| `-MaxCpuPct 1` | was der Collector über 1 % des Servers verbraucht | Schnappschüsse seltener, sobald die Grenze erreicht ist |
+| `-IncludeCommandLine` weglassen (Standard) | eine WMI-Abfrage je Schnappschuss mit neuen Prozessen | – |
 | keine `endpoints.json` | die Verbindungsproben | keine Aussage über Gegenstellen |
 
 Wie viel eine Kategorie auf einem bestimmten Server kostet, zeigt erst die Messung dort: im Block „Messqualität" die
@@ -916,8 +943,8 @@ Ausgabeordner und über `-DurationMinutes`.
 - Microsoft Defender prüft die Dateien, die der Collector schreibt. Eine Ausnahme für den Ausgabeordner ist möglich,
   aber nicht nötig; die Entscheidung liegt beim Betreiber.
 - Die CIM-Abfragen laufen im WMI-Anbieterhost (`WmiPrvSE.exe`) und erscheinen dort in Prozessliste und CPU-Zeit.
-- Für die WTS-Schnittstelle und die Verbindungsproben übersetzt PowerShell beim Start kleine C#-Klassen (Add-Type);
-  dabei entstehen kurz temporäre Dateien im Temp-Ordner des Benutzers.
+- Für die Prozessliste, die Zähler, die WTS-Schnittstelle und die Verbindungsproben übersetzt PowerShell beim Start
+  kleine C#-Klassen (Add-Type); dabei entstehen kurz temporäre Dateien im Temp-Ordner des Benutzers.
 - Es wird nichts installiert, kein Dienst und keine Aufgabe eingerichtet; nach dem Ende läuft nichts weiter.
 
 ### Empfehlung für den ersten Einsatz
@@ -953,11 +980,11 @@ Modul"; ein echter Rückblick kann Benutzer nur nennen, wenn die Ereignisse ein 
 [Vorfälle aus Ereignissen](#vorfälle-aus-ereignissen)). Ein simulierter Absturz ohne Sitzung und Konto zeigt, wie der
 Bericht das sagt.
 
-Die Demo öffnet in der geführten Ansicht mit dem Lagebild; der Kopf nennt „(simulierte Daten)". Von dort führen die
-Karten in die Vorfallsansicht und „In der Expertenansicht zeigen" in die Expertenansicht mit dem Zeitraum des
-Vorfalls. Die Adresse hält jede Stelle fest; <https://kaimunko2.github.io/WorkerPerf/#v=expert> öffnet zum Beispiel
-gleich die Expertenansicht. Die Anleitung der Demo stammt aus dem mitgelieferten Katalog, genau wie bei einer echten
-Messung. Namen von Servern, Benutzern und Freigaben sind erfunden (`fs01`, `user003`, `sim.local`).
+Die Demo öffnet mit dem Lagebild und dem wichtigsten Vorfall; der Kopf nennt „(simulierte Daten)". Ein Klick in der
+Liste oder in der Zeitleiste wählt einen anderen Vorfall, „Messwerte im Zeitraum" zeigt seine Messwerte. Die Adresse hält
+jede Stelle fest; <https://kaimunko2.github.io/WorkerPerf/#m=1> öffnet zum Beispiel gleich „Alle Messwerte". Die
+Anleitung der Demo stammt aus dem mitgelieferten Katalog, genau wie bei einer echten Messung. Namen von Servern,
+Benutzern und Freigaben sind erfunden (`fs01`, `user003`, `sim.local`).
 
 Die Seite liegt als `pages/index.html` im Repository. Der Workflow `.github/workflows/pages.yml` veröffentlicht bei
 jedem Push auf `main`, der diesen Ordner ändert, **nur den Ordner `pages/`** auf GitHub Pages – nichts sonst aus dem
@@ -980,28 +1007,40 @@ $run = .\src\Start-WorkerPerfCapture.ps1 -Simulate -DurationMinutes 60 -OutputPa
 ## Der Bericht
 
 Der Bericht ist eine einzelne HTML-Datei ohne nachgeladene Inhalte. Er läuft ohne Netz, auch von einer Freigabe
-(`file://`). Er hat zwei Ansichten aus denselben Daten; der Umschalter „Geführt | Experte" steht oben rechts.
+(`file://`). Er hat **eine Ansicht**: links die Vorfälle in der Reihenfolge ihrer Wichtigkeit, rechts der gewählte
+Vorfall mit Ursache und nächstem Schritt.
 
-| Ansicht | Wofür | Inhalt |
-|---|---|---|
-| **Geführt** (Start, hell) | Was ist los, und was ist zu tun? | Lagebild, die Zeile „Zustand des Servers", Vorfallskarten, Vorfallsansicht mit Prüfschritten und Vorschlägen, Bereichsansicht des Zustandsbilds, Texte zum Kopieren |
-| **Experte** (dunkel, dicht) | die Messwerte im Einzelnen | Vorfallsspalte, ein gemeinsamer Zeitraum, Kacheln, Diagramme, neun Reiter mit Tabellen |
+```text
+SIM-VDA01 · 60 min                 [Benutzer, Anwendung oder Uhrzeit suchen …]
+◆ kritisch  Handlungsbedarf wegen …     Zuerst: <wichtigster Vorfall>
+Zeitleiste  ──◆──◆───◆────◆──
+Vorfälle (nach Wichtigkeit)      │ Gewählter Vorfall
+Zustand des Servers              │ Verursacher → Was ist zu tun → Betroffene
+Vor der Messung                  │ ▸ Alle Messwerte
+```
 
-Der Bericht öffnet in der geführten Ansicht. Die zuletzt gewählte Ansicht merkt er sich für diese Datei im Browser,
-soweit der Browser das zulässt; wer die Datei später ohne Adresse öffnet, sieht diese Ansicht. Anleitung,
-Rangfolge, Lagebild und Texte zum Kopieren stellt die Auswertung zusammen; die Seite zeigt sie nur an.
+| Bereich | Wofür |
+|---|---|
+| **Kopf** | Server, Zeitraum, Größe, Hinweise zum Zustandsbild; rechts die Suche |
+| **Lagebild** | Was ist los? Ein Satz, der Zustand und mit „Zuerst: …“ der wichtigste Vorfall |
+| **Zeitleiste** | Wann war etwas? Ein Klick auf eine Markierung wählt den Vorfall |
+| **Liste** | alle Vorfälle, der Zustand des Servers, die Tage vor der Messung |
+| **Gewählter Vorfall** | Wer war es, was ist zu tun, wer war betroffen, womit ist es belegt |
+| **Alle Messwerte** (zugeklappt) | Kacheln, Diagramme und neun Reiter mit Tabellen für einen gemeinsamen Zeitraum |
+
+Beim Öffnen ist der wichtigste Vorfall schon gewählt. Anleitung, Rangfolge, Lagebild und Texte zum Kopieren stellt die
+Auswertung zusammen; die Seite zeigt sie nur an.
 
 Der Zustand steht überall als Symbol und Wort, nie nur als Farbe: `◆ kritisch`, `▲ auffällig`, `● normal`,
 `○ nicht gemessen`. Zeiten erscheinen in der Ortszeit des gemessenen Servers. Ein Ereignis erscheint in der Ortszeit
 seines eigenen Zeitstempels; liegt zwischen einem Tag vor der Messung und der Messung eine Umstellung auf Sommer- oder
 Winterzeit, zeigt der Bericht beide jeweils in ihrer eigenen Ortszeit.
 
-### Geführte Ansicht
+### Lagebild
 
-**Lagebild.** Oben steht ein farbiges Band. Es nennt den Zustand als Symbol und Wort und in einem Satz, zum Beispiel
-„Handlungsbedarf wegen Engpass auf dem Server (5), Verzögerung (2), Absturz oder Fehler (4), Dauerzustand (1);
-12,9 min mit spürbarer Störung." Eine Art von Vorfall, die nicht vorkam, fehlt im Satz; die Kennzahlen darunter
-zeigen ihre 0.
+Das Lagebild nennt den Zustand als Symbol und Wort und in einem Satz, zum Beispiel „Handlungsbedarf wegen Engpass auf
+dem Server (5), Verzögerung (2), Absturz oder Fehler (4), Dauerzustand (1); 12,9 min mit spürbarer Störung." Eine Art
+von Vorfall, die nicht vorkam, fehlt im Satz.
 
 | Band | Zustand | wann |
 |---|---|---|
@@ -1009,62 +1048,56 @@ zeigen ihre 0.
 | gelb | `▲ auffällig` | andere Vorfälle, etwa Auffälligkeiten im Umfeld oder Dauerzustände |
 | grün | `● normal` | kein Vorfall: „Keine Störung erkannt." |
 
-Darunter stehen fünf Kennzahlen. Vorfälle aus den Tagen vor der Messung zählen in keiner davon.
+Die Minuten mit spürbarer Störung sind die Dauer der Zeitfenster aller Vorfälle außer den Dauerzuständen; überlappende
+Fenster zählen einmal. Vorfälle aus den Tagen vor der Messung zählen im Satz nicht mit.
 
-| Kennzahl | zählt |
-|---|---|
-| Engpässe auf dem Server | Engpässe bei CPU, Arbeitsspeicher, Datenträger, Freigabe oder Profilcontainer |
-| Verzögerungen von außen | Verzögerungen ohne Engpass und Vorfälle im Umfeld; heißt „Verzögerungen ohne erkannten Engpass", wenn eine davon nicht geprüft werden konnte (`-Skip Laufwerke`) |
-| Abstürze und Fehler | Vorfälle aus Ereignissen der Messzeit; ohne `Ereignisse` steht „–" mit dem Grund, ebenso bei einer Aufzeichnung ohne Ereignisprotokolle (aufgezeichnet, bevor WorkerPerf sie las) |
-| Dauerzustände | Dauerzustände; ohne `Citrix` steht statt einer 0 „–" mit dem Grund |
-| Minuten mit spürbarer Störung | die Dauer der Zeitfenster aller Vorfälle außer den Dauerzuständen; überlappende Fenster zählen einmal |
-
-Im Band stehen die Knöpfe „Wichtigsten Vorfall öffnen" (nur mit Vorfall), „Zusammenfassung kopieren" und der Schalter
-„ohne Namen" (siehe [Kopieren](#kopieren)). Unter dem Band stehen Hinweise, wenn sie die Aussage einschränken: nicht
+Darunter steht „Zuerst: …" mit dem wichtigsten Vorfall (ein Klick wählt ihn), daneben „Zusammenfassung kopieren" und
+der Schalter „ohne Namen" (siehe [Kopieren](#kopieren)). Es folgen Hinweise, wenn sie die Aussage einschränken: nicht
 gemessene Werte, mit `-Skip` weggelassene Kategorien, ein Ereignisprotokoll, das während der Messung nicht gelesen
 werden konnte oder Ereignisse verlor, eine Aufzeichnung, die nicht regulär, vorzeitig oder mit einem Fehler endete.
 Eine Aufzeichnung ohne Ereignisprotokolle zählt Abstürze und Fehler nicht als 0: Der Satz nennt sie unter „Nicht
 gemessen".
 
-Darunter folgen:
+### Suche
 
-- **Zustand des Servers**: die Zeile mit den elf Bereichen des Zustandsbilds, zwischen den Hinweisen und der
-  Zeitleiste (siehe [Zustandsbild](#zustandsbild)). Sie fehlt bei einer Aufzeichnung ohne Zustandsbild nicht,
-  sondern sagt, warum es fehlt.
-- **Zeitleiste der Messung** (Einzelheiten unter [Inhalte im Einzelnen](#inhalte-im-einzelnen)). Ein Klick auf eine
-  Markierung öffnet die Vorfallsansicht ihres Vorfalls.
-- **Vorfallskarten** für die zehn wichtigsten Vorfälle. Zuerst stehen Engpässe, kritische Verzögerungen und Vorfälle
-  aus Ereignissen, dann die übrigen Vorfälle, zuletzt die Dauerzustände. Innerhalb dieser Gruppen entscheidet die Zahl
-  der betroffenen Sitzungen, dann die Dauer, dann die Uhrzeit; ein Vorfall aus Ereignissen ohne bekannte Sitzung steht
-  hinter den anderen seiner Gruppe. Eine Karte zeigt die Einordnung in Benutzersicht („Spürbar für 8 Sitzungen,
-  1,5 Minuten lang."), Uhrzeit und Dauer (bei einer Messung über Mitternacht am zweiten Tag mit Datum), einen Titel in Alltagssprache, die Wirkung in einem Satz, den Verursacher
-  oder einen Hinweis, den ersten Prüfschritt, den Zustand, ein Kürzel der Ressource und die Knöpfe „Öffnen" und
-  „Kopieren".
-- **Weitere Vorfälle** ab dem elften als kompakte Liste. Vorfälle derselben Art mit demselben Verursacher stehen
-  zusammen („6-mal Prozessor des Servers ausgelastet durch EXCEL.EXE von user003") und klappen auf.
-- **Vor der Messung**: die Vorfälle aus den Tagen vor der Messung als Karten in eigener Rangfolge, nach zehn Karten
-  gefaltet, mit dem Hinweis „Für diese Zeit liegen keine Messwerte vor."
-- **Was wurde gemessen, was nicht** und **Messqualität**, beide eingeklappt. Ohne Vorfall ist der erste Bereich
-  offen. Gibt es keinen Vorfall, aber eine gemeldete Uhrzeit (`-ReportedTime`), zeigt die Ansicht zusätzlich CPU,
-  Arbeitsspeicher und Eingabeverzögerung 15 Minuten vor und nach dieser Uhrzeit.
+Das Feld oben rechts sucht nach einem **Benutzer**, einer **Anwendung**, jedem anderen Wort eines Vorfalls oder einer
+**Uhrzeit** (`14:35` oder `14.35`: die Vorfälle bis 15 Minuten davor und danach). Die Liste zeigt dann nur die Treffer und
+nennt ihre Zahl. Darunter führen Knöpfe zu den Messwerten der gefundenen Sitzungen und Anwendungen. So lässt sich ein
+Benutzer auch dann ansehen, wenn er in keinem Vorfall vorkommt. Die Eingabetaste öffnet den ersten Treffer, ↓ springt in
+die Liste, Esc leert das Feld.
 
-### Vorfallsansicht
+### Die Liste
 
-Eine Karte, eine Zeile der Liste, eine Markierung der Zeitleiste oder „Wichtigsten Vorfall öffnen" öffnet die
-Vorfallsansicht. Im Kopf stehen der Titel in Alltagssprache, darunter klein die Fachbezeichnung, Zustand, Nummer,
-Zeit, Dauer und die Einordnung in Benutzersicht. Knöpfe: „Zusammenfassung kopieren" mit dem Schalter „ohne Namen",
-„In der Expertenansicht zeigen", „Zurück zum Lagebild" (aus der Expertenansicht geöffnet: „Zurück zur
-Expertenansicht") und „Nächster Vorfall" in der Rangfolge. Nach „Wichtigsten Vorfall öffnen" rollt die Ansicht so weit,
-dass der erste Prüfschritt ganz zu sehen ist. Dann folgen immer dieselben fünf Abschnitte, dazu bei Bedarf der
-Abschnitt „Dazu im Zustandsbild" (siehe [Zustandsbild](#zustandsbild)):
+- **Vorfälle:** Zuerst stehen Engpässe, kritische Verzögerungen und Vorfälle aus Ereignissen, dann die übrigen
+  Vorfälle, zuletzt die Dauerzustände. Innerhalb dieser Gruppen entscheidet die Zahl der betroffenen Sitzungen, dann die
+  Dauer, dann die Uhrzeit; ein Vorfall aus Ereignissen ohne bekannte Sitzung steht hinter den anderen seiner Gruppe. Ein
+  Eintrag nennt Zustand, Uhrzeit und Dauer (bei einer Messung über Mitternacht am zweiten Tag mit Datum), einen Titel in
+  Alltagssprache, den Verursacher oder einen Hinweis, die Wirkung für die Benutzer („Spürbar für 8 Sitzungen, 1,5 Minuten
+  lang.") und die Nummer. Vorfälle derselben Art mit demselben Verursacher stehen zusammen („6-mal Prozessor des Servers
+  ausgelastet durch EXCEL.EXE von user003") und klappen auf.
+- **Zustand des Servers:** die Bereiche des Zustandsbilds mit Befund; die Bereiche ohne Befund stehen zugeklappt darunter
+  (siehe [Zustandsbild](#zustandsbild)). Bei einer Aufzeichnung ohne Zustandsbild steht dort, warum es fehlt.
+- **Vor der Messung:** die Vorfälle aus den Tagen vor der Messung in eigener Rangfolge, mit dem Hinweis „Für diese Zeit
+  liegen keine Messwerte vor."
+
+Ganz unten steht zugeklappt **Was wurde gemessen, was nicht**. Ohne Vorfall steht dieser Inhalt an der Stelle des
+gewählten Vorfalls. Gibt es keinen Vorfall, aber eine gemeldete Uhrzeit (`-ReportedTime`), zeigt der Bericht dort
+zusätzlich CPU, Arbeitsspeicher und Eingabeverzögerung 15 Minuten vor und nach dieser Uhrzeit.
+
+### Der gewählte Vorfall
+
+Im Kopf stehen der Titel in Alltagssprache, darunter klein die Fachbezeichnung, Zustand, Nummer, Zeit, Dauer und die
+Wirkung für die Benutzer. Knöpfe: „Zusammenfassung kopieren" mit dem Schalter „ohne Namen", „Messwerte im Zeitraum"
+(klappt „Alle Messwerte" auf und setzt den Zeitraum auf den Vorfall) und „Nächster Vorfall" in der Rangfolge. Dann folgen
+immer dieselben Abschnitte, das Wichtigste zuerst:
 
 | Abschnitt | Inhalt |
 |---|---|
-| **Was war los** | zwei bis drei Sätze, was passiert ist, und die Wirkung auf die Benutzer; daneben ein kleines Diagramm des auslösenden Messwerts mit den Schwellen und dem Vorfall getönt, mit Vor- und Nachlauf. Ein Vorfall aus Ereignissen hat kein Diagramm; ein Vorfall vor der Messung sagt, dass für diese Zeit keine Messwerte vorliegen |
 | **Wer oder was hat es verursacht** | Hauptverursacher mit Anwendung, Benutzer, Anteil und üblichem Wert, Begleiter, „Kein einzelner Hauptverursacher", wo das gilt; bei einer Verzögerung ohne Engpass, dass die Ursache vermutlich außerhalb des Servers oder in der Anwendung liegt, und was dafür spricht |
-| **Was ist zu tun** | nummerierte Prüfschritte mit „Wo:" und „Woran erkennbar:", die naheliegendsten zuerst; abgesetzt „Mögliche Abhilfe – Vorschlag" als „Wenn …, dann: …"; „An wen wenden". Unter jedem Element steht seine Quelle, wo es eine hat. Sichtbar sind die ersten fünf Prüfschritte und drei Vorschläge, der Rest hinter „Weitere … anzeigen" |
-| **Dazu im Zustandsbild** | nur wenn Prüfungen des Zustandsbilds zur Art des Vorfalls passen und nicht „In Ordnung" sind; steht zwischen „Was ist zu tun" und „Wer war betroffen" |
+| **Was ist zu tun** | nummerierte Prüfschritte mit „Wo:" und „Woran erkennbar:", die naheliegendsten zuerst. Sichtbar sind höchstens drei; der Rest steht hinter „Weitere … Prüfschritte anzeigen". Darunter **„Schon geprüft"**: Schritte, die das Zustandsbild derselben Aufzeichnung schon beantwortet hat, mit dem Ergebnis. Abgesetzt „Mögliche Abhilfe – Vorschlag" als „Wenn …, dann: …" (höchstens drei, der Rest zugeklappt) und „An wen wenden". Unter jedem Element steht seine Quelle, wo es eine hat |
+| **Dazu im Zustandsbild** | nur wenn Prüfungen des Zustandsbilds zur Art des Vorfalls passen und nicht „In Ordnung" sind |
 | **Wer war betroffen** | die betroffenen Sitzungen mit Benutzer, Client und höchster Verzögerung; bei einem Vorfall im Umfeld die Sitzungen mit eigenem Messwert über dem Soll; bei einem Vorfall aus Ereignissen dessen Sitzungen und Benutzer; ohne gemessene Eingabeverzögerung der Satz, dass die Betroffenen nicht bestimmbar sind. Der Kopiertext zählt dieselben Sitzungen |
+| **Was war los** | zwei bis drei Sätze, was passiert ist, und die Wirkung auf die Benutzer; daneben ein kleines Diagramm des auslösenden Messwerts mit den Schwellen und dem Vorfall getönt, mit Vor- und Nachlauf. Ein Vorfall aus Ereignissen hat kein Diagramm; ein Vorfall vor der Messung sagt, dass für diese Zeit keine Messwerte vorliegen |
 | **Belege** (eingeklappt) | der Fachsatz des Vorfalls und alles, was ihn stützt (siehe [Inhalte im Einzelnen](#inhalte-im-einzelnen)), am Ende, was nicht gemessen wurde |
 
 Fachbegriffe sind unterlegt. Ihre Erklärung aus dem Katalog erscheint beim Überfahren mit der Maus, beim Antippen und
@@ -1075,14 +1108,18 @@ Schritten das, und es folgen nur allgemeine Schritte.
 Voraussetzung eines Vorschlags zutrifft, entscheidet, wer den Bericht liest. Eine Ursache, die die Messung nicht
 belegen kann, nennt der Bericht als Vermutung („vermutlich", „wahrscheinlich", „spricht für").
 
+**„Schon geprüft" gilt nur für „In Ordnung".** Ein Schritt gilt nur dann als erledigt, wenn die zugehörige Prüfung des
+Zustandsbilds „In Ordnung" ergab. Ist sie auffällig oder nicht prüfbar, bleibt der Schritt in der Liste. Welche Prüfung
+zu welchem Schritt gehört, steht im Katalog (Feld `health` des Schritts).
+
 ### Kopieren
 
 | Knopf | Text |
 |---|---|
-| „Zusammenfassung kopieren" im Band | Kopf mit Server und Zeitraum (über Mitternacht mit beiden Tagen; ein Vorfall am zweiten Tag mit Datum), das Lagebild in einem Satz, die Hinweise des Lagebilds als je ein Absatz, alle Vorfälle der Messung in Kurzform, danach die Vorfälle vor der Messung |
-| „Kopieren" auf einer Karte, „Zusammenfassung kopieren" in der Vorfallsansicht | Kopfzeile mit Server und Datum; Zeit, Dauer und Titel; Einordnung in Benutzersicht; Wirkung; höchster Messwert mit Soll; Ursache; betroffene Sitzungen; die ersten fünf Prüfschritte und drei Vorschläge, dann „Weitere … stehen im Bericht."; an wen wenden |
+| „Zusammenfassung kopieren" im Lagebild | Kopf mit Server und Zeitraum (über Mitternacht mit beiden Tagen; ein Vorfall am zweiten Tag mit Datum), das Lagebild in einem Satz, die Hinweise des Lagebilds als je ein Absatz, alle Vorfälle der Messung in Kurzform, danach die Vorfälle vor der Messung |
+| „Zusammenfassung kopieren" beim gewählten Vorfall | Kopfzeile mit Server und Datum; Zeit, Dauer und Titel; Einordnung in Benutzersicht; Wirkung; höchster Messwert mit Soll; Ursache; betroffene Sitzungen; die ersten drei Prüfschritte und drei Vorschläge, dann „Weitere … stehen im Bericht."; an wen wenden |
 
-Die Texte sind reiner Text mit höchstens 78 Zeichen je Zeile und stimmen mit der Vorfallsansicht überein. Wie viele
+Die Texte sind reiner Text mit höchstens 78 Zeichen je Zeile und stimmen mit der Anzeige des Vorfalls überein. Wie viele
 Prüfschritte und Vorschläge ein Text enthält, steht im Katalog (`copy.maxChecks`, `copy.maxRemedies`).
 
 **Ohne Namen:** Mit dem Schalter „ohne Namen" kopiert der Bericht dieselben Texte mit den Ersatznamen der Stufe
@@ -1094,25 +1131,21 @@ Texte sind schon maskiert.
 Der Bericht kopiert über die Zwischenablage des Browsers, sonst über den älteren Kopierbefehl. Gelingt beides nicht,
 öffnet sich ein Feld mit dem markierten Text zum Kopieren von Hand. Nach Erfolg zeigt der Knopf kurz „✓ Kopiert".
 
-### Expertenansicht
+### Alle Messwerte
+
+Der Knopf „Alle Messwerte" unter dem gewählten Vorfall klappt die Messwerte auf, ebenso „Messwerte im Zeitraum" und ein
+Treffer der Suche. Sind sie aufgeklappt, setzt jeder gewählte Vorfall auch den Zeitraum.
 
 - **Zeitraumleiste** oben: nennt den geltenden Zeitraum („Zeitraum 14.11.2026 12:34:52–12:37:22 (2,5 min) ·
   Vorfall 7: …" oder „gesamte Messung") und hat den Knopf „Gesamte Messung". Stützen sich die Werte der Tabellen auf
   weniger als drei Schnappschüsse, steht die Zahl dabei („▲ Tabellenwerte gestützt auf 1 Schnappschuss").
-- **Vorfallsspalte** links: alle Vorfälle mit Zustand, Zeit, Art, Verursacher in einer Zeile, „Geführt öffnen" und
-  der Nummer. Vorfälle des gemeldeten Benutzers stehen zuerst, dann nach Zeit, Dauerzustände zuletzt. Ein Klick auf
-  einen Eintrag setzt den Zeitraum auf den Vorfall mit Vor- und Nachlauf (mindestens 30 Sekunden je Seite) und tönt
-  ihn in allen Diagrammen; ein zweiter Klick kehrt zur gesamten Messung zurück. Ein Dauerzustand, der die ganze
-  Messung füllt, setzt keinen Zeitraum. Unter 1180 Pixel Breite faltet die Spalte zu einer Liste über den Kacheln
-  („Liste anzeigen").
 - **Kacheln** je Messwert: Maximum, Ø und P95, Zustand als Symbol und Wort mit dem Zeitanteil über dem Soll, das Soll
   und die am stärksten betroffene Instanz, alles für den geltenden Zeitraum.
 - **Diagramme** mit gemeinsamer Zeitachse: CPU und Arbeitsspeicher nach Verursacher (aufteilbar „Server | nach Sitzung
   | nach Anwendung"), CPU, Prozessor-Warteschlange, Arbeitsspeicher, Eingabeverzögerung (auch der Hauptanwendung),
   Antwortzeiten von Datenträgern, Freigaben und Gegenstellen, Durchsatz, IOPS, Netzwerk und Sitzungen. Ein Fadenkreuz
-  nennt Uhrzeit und Wert, bei Messwerten mit Soll auch den Zustand. Ein Eintrag der Vorfallsspalte unter der Maus
-  zeigt sein Zeitfenster in den Diagrammen; die Maus über einem Diagramm hebt die Vorfälle dieser Zeit in der Spalte
-  hervor.
+  nennt Uhrzeit und Wert, bei Messwerten mit Soll auch den Zustand. Ein Eintrag der Liste unter der Maus zeigt sein
+  Zeitfenster in den Diagrammen; die Maus über einem Diagramm hebt die Vorfälle dieser Zeit in der Liste hervor.
 - **Schreibcache (MCS):** Auf Servern aus MCS mit Speicheroptimierung (MCS I/O) steht unter der Größe des Servers ein
   eigener Abschnitt: eine Kachel mit dem freien Platz des Cache-Laufwerks am Ende der Messung und der Größe der
   Überlaufdatei `mcsdif.vhdx`, darunter beide als Kurve. Ist die Überlaufdatei während der Messung um mindestens 100 MB
@@ -1153,7 +1186,7 @@ Der Bericht kopiert über die Zwischenablage des Browsers, sonst über den älte
 | **Vor der Messung** | die Ereignisse und Vorfälle der Tage vor der Messung |
 | **Zustand** | alle Prüfungen des Zustandsbilds mit Filtern und die gelesenen Rohwerte; gilt unabhängig vom gewählten Zeitraum (siehe [Zustandsbild](#zustandsbild)) |
 
-**Ein gemeinsamer Zeitraum.** Ein Klick auf einen Vorfall, Ziehen mit gedrückter Maustaste in einem Diagramm, eine
+**Ein gemeinsamer Zeitraum.** „Messwerte im Zeitraum" eines Vorfalls, Ziehen mit gedrückter Maustaste in einem Diagramm, eine
 Zeile der Ereignisse oder „Gesamte Messung" setzt ihn. Diagramme, Kacheln, Soll-Ist und alle Tabellen beziehen sich
 immer auf denselben Zeitraum; die Reiter nennen die Zahl ihrer Zeilen darin. Wer im Zeitraum ohne Last war, fehlt in
 den Tabellen; ein Hinweis über der Tabelle sagt, wie viele von wie vielen Last hatten. Ein Messwert ohne Messpunkt im
@@ -1167,26 +1200,28 @@ oder eine Freigabe kann ein Zeitraum deshalb einen Anteil über dem Soll zeigen,
 
 ### Adresse, Zurück-Taste und Tastatur
 
-- **Adresse:** Sie hält Ansicht, Vorfall und Zeitraum fest, etwa `report.html#v=expert&i=7&t0=…&t1=…` (`t0` und
-  `t1` in Millisekunden). Ein Lesezeichen oder ein Link öffnet dieselbe Stelle. Eine unbekannte Nummer oder ein
-  ungültiger Zeitraum öffnet das Lagebild oder die gesamte Messung, ohne Fehler.
-- **Zurück-Taste:** Sie führt innerhalb des Berichts zurück: Wechsel der Ansicht, Öffnen und Schließen einer
-  Vorfallsansicht, „Nächster Vorfall" und ein gesetzter Zeitraum sind je ein Schritt. Der Fokus kehrt zu dem Element
-  zurück, das den Schritt ausgelöst hat.
+- **Adresse:** Sie hält Vorfall oder Bereich, die aufgeklappten Messwerte und den Zeitraum fest, etwa
+  `report.html#i=7&m=1&t0=…&t1=…` (`i` Vorfall, `a` Bereich des Zustandsbilds, `m=1` „Alle Messwerte" aufgeklappt, `t0`
+  und `t1` in Millisekunden). Ein Lesezeichen oder ein Link öffnet dieselbe Stelle. Eine unbekannte Nummer oder ein
+  ungültiger Zeitraum öffnet das Lagebild oder die gesamte Messung, ohne Fehler. Adressen aus früheren Berichten
+  (`v=expert`, `v=guided`) öffnen weiter die passende Stelle.
+- **Zurück-Taste:** Sie führt innerhalb des Berichts zurück: einen Vorfall oder Bereich öffnen und schließen, „Nächster
+  Vorfall", „Alle Messwerte" auf- und zuklappen und ein gesetzter Zeitraum sind je ein Schritt. Der Fokus kehrt zu dem
+  Element zurück, das den Schritt ausgelöst hat.
 - **Tastatur:** Alles ist mit der Tastatur erreichbar, der Fokus ist sichtbar. Esc schließt zuerst die Erklärung eines
-  Fachbegriffs, dann die Vorfallsansicht. In der Vorfallsspalte wechseln ↑, ↓, Pos1 und Ende zwischen den Einträgen,
-  Enter setzt den Zeitraum, Umschalt+Enter öffnet die Vorfallsansicht. Die Reiter wechseln mit ← und →, Pos1 und Ende.
-  In einer Tabelle sortiert Enter oder die Leertaste auf einer Spaltenüberschrift, Enter auf einer Zeile öffnet ihr
-  Detail.
-- **Schmale Breite:** Zielgerät ist der PC. Unter 900 Pixel stehen alle Bereiche in einer Spalte, ohne seitliches
-  Scrollen der Seite; breite Tabellen scrollen in sich, die erste Spalte bleibt stehen.
+  Fachbegriffs, dann den geöffneten Vorfall oder Bereich; im Suchfeld leert es das Feld. In der Liste wechseln ↑, ↓,
+  Pos1 und Ende zwischen den Vorfällen, Enter öffnet einen. Die Reiter wechseln mit ← und →, Pos1 und Ende. In einer
+  Tabelle sortiert Enter oder die Leertaste auf einer Spaltenüberschrift, Enter auf einer Zeile öffnet ihr Detail.
+- **Schmale Breite (Tablet, iPhone):** Unter 1100 Pixel stehen Liste und Vorfall nicht nebeneinander: erst Lagebild und
+  Liste, nach dem Antippen der Vorfall in voller Breite mit „Zurück". Die Seite scrollt nie seitlich; breite Tabellen
+  scrollen in sich, die erste Spalte bleibt stehen.
 - **Bewegung:** Überblenden beim Wechsel, Gleiten der Diagramme bei neuem Zeitraum, Bestätigung an Knöpfen; jede
   Bewegung dauert unter 250 ms. Meldet das Betriebssystem „Bewegung reduzieren", bewegt sich nichts.
-- **Farben:** Die Farben der aufgeteilten Diagramme sind in beiden Ansichten rechnerisch auf Unterscheidbarkeit
-  geprüft, auch bei Farbfehlsichtigkeit (simulierte Rot-, Grün- und Blaublindheit), und auf Kontrast zum
-  Hintergrund. Im gewählten Zeitfenster behält jede Fläche die Farbe ihrer Legende.
-- **Drucken:** Der Druck zeigt die Ansicht vom Bildschirm; eingeklappte Bereiche sind dabei offen, die
-  Expertenansicht druckt alle Reiter.
+- **Farben:** Die Farben der aufgeteilten Diagramme sind rechnerisch auf Unterscheidbarkeit geprüft, auch bei
+  Farbfehlsichtigkeit (simulierte Rot-, Grün- und Blaublindheit), und auf Kontrast zum Hintergrund. Im gewählten
+  Zeitfenster behält jede Fläche die Farbe ihrer Legende.
+- **Drucken:** Der Druck zeigt, was auf dem Bildschirm steht; eingeklappte Bereiche sind dabei offen, aufgeklappte
+  „Alle Messwerte" drucken alle Reiter.
 
 ### Der Katalog der Anleitung
 
@@ -1209,6 +1244,8 @@ nennt. Die verwendete Fassung steht in den Daten des Berichts.
   den allgemeinen Schritten. Allgemeine Elemente aus der Praxis stehen nach diesen Hinweisen.
 - **Platzhalter** wie `{user}`, `{app}`, `{value}`, `{target}`, `{from}`, `{duration}`, `{endpoint}` füllt die
   Auswertung aus dem Vorfall. Fehlt ein Wert, entfällt das ganze Element; der Bericht zeigt keinen Text mit Lücke.
+- **`health`** (freiwillig, nur an einem Prüfschritt): die Prüfung des Zustandsbilds, die dieselbe Frage beantwortet. Ergab
+  sie „In Ordnung", steht der Schritt mit dem Ergebnis unter „Schon geprüft" statt in der Liste.
 - **`impactVariants`** (freiwillig): andere Fassungen der Wirkung mit Bedingungen. Die erste, deren Bedingungen alle
   zutreffen, ersetzt `impact`; so behauptet der Satz keine Verzögerung, die nicht gemessen wurde.
 
@@ -1257,26 +1294,25 @@ sind erst an echten Aufzeichnungen zu bewerten.
 
 ### Inhalte im Einzelnen
 
-- **Zeitleiste** (geführte Ansicht): ein Balken über die ganze Messung. Jeder Vorfall ist eine Markierung von Beginn
+- **Zeitleiste:** ein Balken über die ganze Messung. Jeder Vorfall ist eine Markierung von Beginn
   bis Ende mit Symbol und Farbe der Schwere (`▲ auffällig`, `◆ kritisch`); überlappende Vorfälle liegen in eigenen
   Zeilen. Neben der Markierung eines Vorfalls aus Ereignissen steht das Wort seiner Art (Absturz, Hänger, Dienst,
   Drucken, Profil, System); ein Vorfall aus einem einzigen Ereignis ist eine schmale Markierung an seinem Zeitpunkt.
-  Dauerzustände stehen als schmale Linie darunter, Ereignisse als kleine Striche in einer Zeile je Gruppe
-  (Anwendungen, Dienste, Datenträger, Speicher, Dateiserver, Profile, Drucken, Sitzungen, Schutzsoftware; Zeit und
+  Dauerzustände stehen als schmale Linie darunter, Ereignisse als kleine Striche in einer gemeinsamen Zeile (Zeit und
   Text im Tooltip, die Uhrzeit dort in der Ortszeit des Ereignisses), die gemeldete Uhrzeit als senkrechte Linie. Ein
-  Klick auf eine Markierung öffnet die Vorfallsansicht. Als Liste stehen die Ereignisse im Reiter „Ereignisse" der
-  Expertenansicht. Wertet der Bericht nur einen Ausschnitt aus (`-From`, `-To`), sagt er, wie viele Ereignisse der
+  Klick auf eine Markierung öffnet den Vorfall. Als Liste mit ihrer Gruppe stehen die Ereignisse unter „Alle Messwerte"
+  im Reiter „Ereignisse". Wertet der Bericht nur einen Ausschnitt aus (`-From`, `-To`), sagt er, wie viele Ereignisse der
   Aufzeichnung außerhalb liegen.
 - **Vorfallstypen:** *Engpass* – eine Ressource des Servers (CPU, Arbeitsspeicher, Datenträger, Freigabe,
   Profilcontainer) lag über dem Soll und Benutzer spürten es. *Verzögerung ohne Engpass* – Benutzer warteten,
   ohne dass der Server ausgelastet war; die Ursache liegt vermutlich in der Anwendung oder dahinter (Datenbank,
   Proxy, Netz). Ohne `Laufwerke` (`-Skip Laufwerke`) ist nicht geprüft, ob Laufwerke, Profilcontainer oder Freigaben
-  langsam waren; eine solche Verzögerung heißt dann *Verzögerung ohne erkannten Engpass*, im Satz, im Typ, in den
-  Kennzahlen und in der Zählung über der Vorfallsspalte. *Umfeld* – auffällig ist die Strecke zum Benutzer oder eine
+  langsam waren; eine solche Verzögerung heißt dann *Verzögerung ohne erkannten Engpass*, im Satz und
+  im Typ. *Umfeld* – auffällig ist die Strecke zum Benutzer oder eine
   Gegenstelle, nicht der Server.
   *Vorfall aus Ereignissen* – ein Absturz, Hänger, Dienstausfall, Druck-, Profil- oder Systemfehler aus den
   Ereignisprotokollen (siehe [Vorfälle aus Ereignissen](#vorfälle-aus-ereignissen)).
-- **Belege einer Vorfallsansicht:** der Fachsatz des Vorfalls, Betroffene mit ihrer höchsten Eingabeverzögerung,
+- **Belege eines Vorfalls:** der Fachsatz des Vorfalls, Betroffene mit ihrer höchsten Eingabeverzögerung,
   Hauptverursacher, Verlauf der beteiligten Messwerte, je Ressource die Ranglisten der Prozesse, Anwendungen und
   Sitzungen mit Anteil und Normalwert, Prozesse mit der höchsten Eingabeverzögerung, Gegenstellen, ICA Round Trip,
   Anteil der Schutzprodukte, Ereignisse und Dauerzustände im Hintergrund. Vorfälle im Umfeld und Dauerzustände zeigen
@@ -1285,15 +1321,15 @@ sind erst an echten Aufzeichnungen zu bewerten.
   den Belegen Anzahl, Zeitraum, Benutzer und Sitzungen, Anwendung und Version, fehlerhafte Module und Fehlercodes, die
   zutreffenden Muster (oder „Kein Muster erkannt"), seine Ereignisse und die zeitgleichen Leistungsvorfälle; bei mehr
   als 50 Ereignissen stehen die ersten 49 und das letzte in der Liste, und der Bericht sagt das. Ein Klick auf einen
-  Benutzer, eine Anwendung oder einen Prozess öffnet ihn in der Expertenansicht, ein Klick auf einen anderen Vorfall
-  dessen Vorfallsansicht.
-- **Fokus:** mit `-FocusUser` und `-ReportedTime` nennt der Kopf den Benutzer und die gemeldete Uhrzeit. In der
-  Vorfallsspalte stehen Vorfälle des Benutzers zuerst; dort und in der Vorfallsansicht sind sie gekennzeichnet, ebenso
-  Vorfälle bis 15 Minuten um die gemeldete Uhrzeit. Die Rangfolge der Karten bleibt. Liegt die gemeldete Uhrzeit in
+  Benutzer, eine Anwendung oder einen Prozess öffnet ihn unter „Alle Messwerte", ein Klick auf einen anderen
+  Vorfall diesen Vorfall.
+- **Fokus:** mit `-FocusUser` und `-ReportedTime` nennt der Kopf den Benutzer und die gemeldete Uhrzeit. Die
+  Vorfälle des Benutzers und die Vorfälle bis 15 Minuten um die gemeldete Uhrzeit sind in der Liste und im Vorfall
+  gekennzeichnet; über der Liste führen Knöpfe direkt zu den Vorfällen des Benutzers. Die Rangfolge bleibt. Liegt die gemeldete Uhrzeit in
   der Aufzeichnung, aber außerhalb des mit `-From`/`-To` gewählten Zeitraums, sagt der Kopf das und, wenn der Zeitraum
   Ereignisse der Aufzeichnung auslässt, wie viele. Ohne `Ereignisse` oder `Prozesse` sagt der Satz zum Benutzer, dass
   Abstürze und Hänger nicht gezählt sind, mit dem Grund der Kategorie.
-- **Vor der Messung** (Reiter der Expertenansicht; die Vorfälle auch als Karten in der geführten Ansicht): die
+- **Vor der Messung** (Reiter unter „Alle Messwerte"; die Vorfälle auch in der Liste): die
   Ereignisse der Tage vor dem Start, mit dem Hinweis „Für diese Zeit liegen keine Messwerte vor." Der Block nennt zwei
   Zahlen: alle Ereignisse aus diesen Tagen und davon die mit einer Vorfallsart (Absturz, Hänger, Dienst, Drucken,
   Profil, System); die Balken je Tag zählen die zweiten. Darunter stehen die Vorfälle dieser Tage mit Datum und
@@ -1305,14 +1341,14 @@ sind erst an echten Aufzeichnungen zu bewerten.
   Tages" gekennzeichnet: Der Rückblick beginnt zur Uhrzeit des Messbeginns und endet mit ihm. Der Block sagt, was
   gelesen wurde: War der Rückblick abgeschaltet (`-Skip Rueckblick` oder `-EventLookbackDays 0`), steht nur das da,
   mit „nicht gemessen" und dem Grund; fehlt die Datei `events_before.csv`, sagt er das; konnte der Rückblick nicht
-  gelesen werden, weil die Ereignisquellen nicht verfügbar waren (so heute unter Windows), ebenso, jeweils ohne
+  gelesen werden, weil die Ereignisquellen nicht verfügbar waren, ebenso, jeweils ohne
   Zahlen. Waren nur einige Protokolle verfügbar, nennt er die gelesenen und die nicht gelesenen, und Zahlen, Balken
   und Vorfälle gelten nur für die gelesenen. Wurden alle Protokolle gelesen und enthalten sie keine Ereignisse, sagt
   der Block, dass in diesen Tagen keine Ereignisse der erfassten Arten in den Protokollen stehen. Aufzeichnungen im
   Format 2 haben keinen Rückblick; dort erscheint der Block nur mit Ereignissen um eine gemeldete Uhrzeit vor der
   Messung. Auf nicht persistenten Servern reicht der Rückblick nur bis zum letzten Start (siehe [1.
   Aufzeichnen](#1-aufzeichnen)).
-- **Drucken** (Reiter der Expertenansicht): die Druckertreiber mit Hersteller, Version, Bauart (Typ 3 oder Typ 4),
+- **Drucken** (Reiter unter „Alle Messwerte"): die Druckertreiber mit Hersteller, Version, Bauart (Typ 3 oder Typ 4),
   Isolierung und ob sie an einem Vorfall beteiligt waren („beteiligt" oder, wenn das fehlerhafte Modul zu mehreren
   Treibern gehört, „möglicherweise beteiligt"); die Druckwarteschlangen mit der höchsten Zahl wartender Aufträge und
   dem Zuwachs der Auftrags- und „nicht bereit"-Fehler während der Messung; die Prozesse der Rolle „Drucken" mit
@@ -1320,7 +1356,7 @@ sind erst an echten Aufzeichnungen zu bewerten.
   gestartet, steht er in einer Zeile: Anfang des ersten, Ende des letzten Prozesses. Ohne Treiber und Warteschlangen
   sagt der Reiter, dass die Aufzeichnung dazu nichts enthält; wurde `Drucken` weggelassen, steht bei Treibern und
   Warteschlangen „nicht gemessen".
-- **Soll-Ist-Tabelle** (Reiter der Expertenansicht, für den gewählten Zeitraum): je Messwert Soll, Bewertung, Ø, P95,
+- **Soll-Ist-Tabelle** (Reiter unter „Alle Messwerte", für den gewählten Zeitraum): je Messwert Soll, Bewertung, Ø, P95,
   Maximum, die Zeitanteile normal / auffällig / kritisch als Balken und in Zahlen, die am stärksten betroffene Instanz
   und die Herkunft des Sollwerts mit Link auf die Quelle. Nicht gemessene Werte stehen mit `○ nicht gemessen` und dem
   Grund darin. Bei Messwerten mit mehreren Instanzen (Sitzungen, Laufwerke, Freigaben, Gegenstellen) gelten Ø, P95 und
@@ -1329,22 +1365,21 @@ sind erst an echten Aufzeichnungen zu bewerten.
   `▲ auffällig` ist ein Messwert nur, wenn er einen Befund hat, also die Schwelle so lange überschritten war, wie
   `minTicks` verlangt. Einzelne Überschreitungen darunter lassen die Bewertung bei `● normal` und stehen als
   „einzelne Überschreitungen" dabei; die Zeitanteile und das Maximum zeigen sie weiterhin.
-- **Ohne Vorfall** sagt der Bericht das ausdrücklich: im Band „Keine Störung erkannt.", in „Was wurde gemessen, was
-  nicht" und über den Kacheln der Expertenansicht „Keine Schwelle wurde überschritten." oder, wenn einzelne Werte
+- **Ohne Vorfall** sagt der Bericht das ausdrücklich: im Lagebild „Keine Störung erkannt.", in „Was wurde gemessen, was
+  nicht" und über den Kacheln „Keine Schwelle wurde überschritten." oder, wenn einzelne Werte
   über einer Schwelle lagen, ohne einen Befund zu bilden, „Kein Vorfall. Einzelne Überschreitungen ohne Befund …"
   mit Messwert und Maximum. Dazu listet er die gemessenen und die nicht gemessenen Werte; unter „Nicht gemessen"
-  stehen zuerst die mit `-Skip` weggelassenen Kategorien. Ohne `Ereignisse` heißt der Satz im Band „In den gemessenen
+  stehen zuerst die mit `-Skip` weggelassenen Kategorien. Ohne `Ereignisse` heißt der Satz im Lagebild „In den gemessenen
   Werten keine Störung erkannt; Vorfälle aus Ereignissen wurden nicht erfasst. …" und die Zählung über der
-  Vorfallsspalte „Keine Vorfälle aus den gemessenen Werten; Vorfälle aus Ereignissen wurden nicht erfasst (-Skip
+  Liste „Keine Vorfälle aus den gemessenen Werten; Vorfälle aus Ereignissen wurden nicht erfasst (-Skip
   Ereignisse)."; mit Vorfällen hängt sie den zweiten Teil an die Zählung an.
 - **Nicht gemessen:** Fehlt die Eingabeverzögerung, sagt ein Vorfall „Eingabeverzögerung nicht gemessen; betroffene
   Sitzungen sind nicht bestimmbar." Die Wirkung eines Engpasses sagt dann nur, dass Benutzer verzögert gewesen sein
   können. Fehlt der Messwert einer Ressource des Servers, schließt eine „Verzögerung ohne Engpass" einen Engpass dort
   nicht aus und nennt die fehlenden Messwerte.
 - **Weggelassene Kategorien (`-Skip`):** Der Kopf nennt sie unter dem Untertitel („○ Nicht gemessen (-Skip): Prozesse,
-  Rückblick"), ein Hinweis unter dem Band ebenso. Der Satz im Band nennt keine Zahl einer weggelassenen Kategorie und
-  endet mit „Nicht gemessen: …"; die Kennzahlen „Abstürze und Fehler" (ohne `Ereignisse`) und „Dauerzustände" (ohne
-  `Citrix`, wenn kein Dauerzustand erkannt ist) zeigen „–" mit dem Grund. Karten und Vorfallsspalte sagen beim
+  Rückblick"), ein Hinweis unter dem Lagebild ebenso. Der Satz im Lagebild nennt keine Zahl einer weggelassenen
+  Kategorie und endet mit „Nicht gemessen: …". Die Liste sagt beim
   Verursacher „○ nicht gemessen", wo er von der Kategorie abhängt. An jeder Stelle, die von einer weggelassenen
   Kategorie abhängt, steht „○ nicht gemessen – <Grund> (-Skip <Kategorie>)" statt einer leeren Tabelle, eines leeren
   Diagramms oder „keine": ohne `Prozesse` die Reiter Anwendungen und Prozesse, die gestapelten Diagramme, die
@@ -1369,11 +1404,11 @@ sind erst an echten Aufzeichnungen zu bewerten.
   zusammentreffen könnte, nennt eine Aussage sie zusammen („Zusammentreffen mit Vorfällen der Kategorien Laufwerke,
   Citrix, Gegenstellen (nicht gemessen)"). Ohne `Prozesse` sagt ein Absturz nichts über seine Sitzung, auch nicht
   „Sitzung nicht ermittelt".
-- **Messqualität** (eingeklappt in der geführten Ansicht, Reiter der Expertenansicht): verspätete oder ausgelassene
-  Takte, Messdauer, Zeit im Verdichtungsmodus, Anteil des Collectors, übersprungene unlesbare Zeilen (auch der
+- **Messqualität** (Reiter unter „Alle Messwerte"): verspätete oder ausgelassene
+  Takte, Messdauer, Zeit im Verdichtungsmodus, Anteil des Collectors, Lastgrenze, übersprungene unlesbare Zeilen (auch der
   Ereignis- und Druckdateien), ein unvollständig gelesener Rückblick, je Ereignisprotokoll nicht aufgezeichnete
   Ereignisse, übersprungene Datensätze und nicht lesbare Meldungstexte, und fehlgeschlagene Abfragen der Datenquelle.
-  Der Kopf des Berichts und ein Hinweis unter dem Band sagen, wenn eine Aufzeichnung nicht regulär oder mit einem
+  Der Kopf des Berichts und ein Hinweis unter dem Lagebild sagen, wenn eine Aufzeichnung nicht regulär oder mit einem
   Fehler endete.
 
 ### Vorfälle aus Ereignissen
@@ -1495,7 +1530,7 @@ Je Lauf ein Ordner mit (Format 3):
 
 | Datei | Zeilen | Inhalt |
 |---|---|---|
-| `meta.json` | – | Formatversion, Name des Servers (`Computer`), Betriebssystem, CPUs, RAM, Takte, Start/Ende, Endegrund (`EndReason`, bei `error` mit `EndMessage`), Collector-PID, Gegenstellen, verfügbare Datenquellen (`Sources`; ein Ereignisprotokoll, das während der Aufzeichnung nicht lesbar war, mit `ReadFailed`, ein abgeschaltetes, das nur der Rückblick las, mit `LookbackRead`), Fehler der Datenquelle je Quelle (`SourceErrors`; ein nicht lesbares Ereignisprotokoll als `events.<Protokoll>` bzw. `eventsbefore.<Protokoll>`), Tage des Rückblicks (`EventLookbackDays`) und die Protokolle, deren Rückblick unvollständig ist (`LookbackCapped`), und je Protokoll die Zähler `EventReadCounts` (`SkippedRecords`: nicht lesbare Datensätze, `UnformattedMessages`: Meldungstexte, die sich nicht formatieren ließen, `DroppedEvents`: Ereignisse über der Obergrenze eines Abrufs, je Abruf bis 1000 gezählt, also mindestens so viele) und dieselben Zähler nach dem Rückblick (`LookbackReadCounts`). Die Felder nach `EventLookbackDays` sind beim Lesen freiwillig; dazu die mit `-Skip` weggelassenen Kategorien (`Skip`, eine Liste von Kategorienamen, ohne `-Skip` leer; fehlt das Feld, gilt die Aufzeichnung als vollständig gemessen) |
+| `meta.json` | – | Formatversion, Name des Servers (`Computer`), Betriebssystem, CPUs, RAM, Takte, Start/Ende, Endegrund (`EndReason`, bei `error` mit `EndMessage`), Collector-PID, Lastgrenze (`LoadGuard`: `LimitPct`, `ThrottledSeconds`, `Changes` mit Zeit, Faktor und gemessener CPU; `null` beim Schnelllauf), Gegenstellen, verfügbare Datenquellen (`Sources`; bei `process` nennt `Method` den Weg der Prozessliste, `native` oder `wmi`; ein Ereignisprotokoll, das während der Aufzeichnung nicht lesbar war, mit `ReadFailed`, ein abgeschaltetes, das nur der Rückblick las, mit `LookbackRead`), Fehler der Datenquelle je Quelle (`SourceErrors`; ein nicht lesbares Ereignisprotokoll als `events.<Protokoll>` bzw. `eventsbefore.<Protokoll>`), Tage des Rückblicks (`EventLookbackDays`) und die Protokolle, deren Rückblick unvollständig ist (`LookbackCapped`), und je Protokoll die Zähler `EventReadCounts` (`SkippedRecords`: nicht lesbare Datensätze, `UnformattedMessages`: Meldungstexte, die sich nicht formatieren ließen, `DroppedEvents`: Ereignisse über der Obergrenze eines Abrufs, je Abruf bis 1000 gezählt, also mindestens so viele) und dieselben Zähler nach dem Rückblick (`LookbackReadCounts`). Die Felder nach `EventLookbackDays` sind beim Lesen freiwillig; dazu die mit `-Skip` weggelassenen Kategorien (`Skip`, eine Liste von Kategorienamen, ohne `-Skip` leer; fehlt das Feld, gilt die Aufzeichnung als vollständig gemessen) |
 | `thresholds.json` | – | Kopie der Schwellwerte, mit denen aufgezeichnet wurde |
 | `ticks.csv` | je Takt | CPU %, Warteschlange, entzogene CPU-Zeit, Speicher, Commit, Paging, Datenträger, Netzwerk, Verdichtung; am Ende acht Spalten, die einer älteren Aufzeichnung fehlen dürfen: stärkster logischer Prozessor, Zahl der vollen logischen Prozessoren, Leistungsanteil, geleistete Arbeit, ausgelagerte Seiten; Überlaufdatei des Schreibcaches von MCS, freier Platz und Größe des Cache-Laufwerks (MB) |
 | `volumes.csv` | je Takt × Laufwerk | Antwortzeiten, Operationen und Durchsatz je Laufwerk und Profilcontainer |
@@ -1566,7 +1601,7 @@ Zähler der Kategorie `ICA Session` sind Momentanwerte und werden einmal je Schn
 | ICA Round Trip | `root\citrix\euem` / `Citrix_Euem_RoundTrip` (`RoundtripTime`, `NetworkLatency`) | Klasse vorhanden; Werte zeigte das Prüfskript nicht |
 | Profilcontainer | `MSFT_Disk` mit `BusType` 15, Partitionen und Zugriffspfade | vorhanden: Citrix Profile Management, drei Container je Benutzer; Speicherort und Einhängepfad nennen beide den Benutzer |
 | Schreibcache von MCS (`mcs.cache`) | Datei `mcsdif.vhdx` im Stammverzeichnis eines fest eingebauten Laufwerks: Größe aus dem Verzeichniseintrag (die Datei wird nicht geöffnet), freier Platz und Größe des Laufwerks; je Takt | auf einem Server mit MCS I/O geprüft (30.11.2026): Datei auf `D:` (Bezeichnung `MCSWCDisk`), Größe bei laufendem Server lesbar; Leistungsindikatoren „Citrix MCS“ hatte der Server nicht. Ohne die Datei ist die Quelle nicht verfügbar, und der Bericht zeigt nichts dazu |
-| Prozesse, Dienste, Sitzungen | `Win32_Process`, `Win32_Service`, WTS-Schnittstelle | vorhanden; ein Prozess-Schnappschuss von 800 Prozessen dauerte etwa 0,4 s |
+| Prozesse, Dienste, Sitzungen | `NtQuerySystemInformation` (Ersatz: `Win32_Process`; Befehlszeilen immer von dort), `Win32_Service`, WTS-Schnittstelle | `Win32_Process`, `Win32_Service` und WTS vorhanden; die Prozessabfrage über WMI dauerte bei 800 Prozessen etwa 0,4 s. Die direkte Abfrage ist auf einem echten Server noch nicht gelaufen: Der Collector prüft sie beim Start am eigenen Prozess und weicht sonst auf WMI aus |
 | Ereignisprotokolle | die Protokolle, Quellen und Kennungen aus `events.json` (Tabelle unten) über `EventLogReader` (wie das Prüfskript): je Protokollname eine strukturierte XML-Abfrage, darin je Quelle eine Auswahl mit ihren Kennungen (höchstens 12 je Auswahl, also höchstens 20 Ausdrücke) und, wo der Eintrag sie nennt, ihren Ebenen, und den Zeitgrenzen als UTC-Zeitpunkte (`Get-WinEvent -FilterHashtable` würde die Zeitgrenzen als Ortszeit lesen); die Felder aus `ToXml()`, der Meldungstext aus `FormatDescription()`, der Benutzer aus den Datenfeldern, sonst aus dem Konto im Systemteil des Ereignisses. Ein Protokoll, für das `events.json` keinen Eintrag hat, wird nicht geöffnet | nach Prüfergebnis; auf dem Test-Server mitgelaufen, im Einzelnen nicht nachgeprüft. Ein vorhandenes, aber abgeschaltetes Protokoll ist für die Messzeit „Protokoll abgeschaltet"; der Rückblick liest die Ereignisse, die es noch enthält (dass das bei einem abgeschalteten Protokoll geht, ist nicht auf einem Server geprüft); der Collector schaltet es nicht ein. Scheitert die Abfrage eines vorhandenen Protokolls oder schlagen drei Datensätze in Folge fehl, endet das Lesen dieses Protokolls; das steht einmal je Protokoll mit der Fehlerklasse in `meta.json` (`SourceErrors`) und auf der Konsole. Ein einzelner nicht lesbarer Datensatz wird übersprungen, ein nicht formatierbarer Meldungstext bleibt leer; beides zählt `EventReadCounts` |
 | Rückblick | dieselben Abfragen über `-EventLookbackDays` Tage, ohne Sitzungsprotokoll, die neuesten höchstens 2000 Ereignisse je Protokoll; ein Zeitbudget von 60 s, geprüft vor jedem Protokoll und zwischen seinen Datensätzen. Überschreiten kann es nur, was zwischen zwei Prüfungen liegt: das Öffnen einer Abfrage und das Lesen und Formatieren eines Datensatzes. Ein Protokoll, das die Obergrenze erreicht, nicht lesbar war oder wegen des Budgets nicht zu Ende gelesen wurde, gilt im Bericht als unvollständig | nach Prüfergebnis; auf dem Test-Server mitgelaufen, im Einzelnen nicht nachgeprüft |
 | Druckertreiber | `root/StandardCimv2` / `MSFT_PrinterDriver` (`Name`, `Manufacturer`, `MajorVersion`, `DriverVersion`, Treiber-, Konfigurations-, Daten- und abhängige Dateien); Isolierung aus `PrintDriverIsolationGroups`, sonst aus den Richtlinien `PrintDriverIsolationExecutionPolicy` und `PrintDriverIsolationOverrideCompat` und dem Attribut 0x4 (`PrinterDriverAttributes`) im Registrierungsschlüssel des Treibers | nach Prüfergebnis; auf dem Test-Server mitgelaufen, im Einzelnen nicht nachgeprüft. Die Isolierung ist die wirksame, wie Windows sie ableitet (dieselbe Regel wie im Prüfskript); ohne gesetzten Wert `PrintDriverIsolationGroups` entscheiden Richtlinie und Attribut. Lässt sich das Attribut nicht lesen und entscheiden die Richtlinien nicht, bleibt `Isolation` leer |
@@ -1699,7 +1734,7 @@ gestrichen ist.
   - **Laufzeit des Schnelllaufs:** ob das Lesen unter einer Minute bleibt, auch mit vielen Containern und geplanten
     Aufgaben (`DurationMs` je Bereich in `health.json`), und welche Werte unter den vorhandenen Rechten lesbar sind.
   - **Offene Fragen aus dem Umsetzungsplan (Punkte 9 ff.), soweit noch offen:**
-    - Der Katalog des geführten Berichts hat für einen Schnelllauf keine eigene Fassung der Schritte zu Vorfällen vor
+    - Der Katalog der Anleitung hat für einen Schnelllauf keine eigene Fassung der Schritte zu Vorfällen vor
       dem Lesen: ihr Feld `sign` und der Text der weggelassenen Kategorie `Rueckblick` sprechen von einer Messung, die
       es im Zustandsbericht nicht gibt.
     - Das Zuordnungswerkzeug für Drucker heißt im Katalog PrinTaurus SmartSpread; die Bezeichnungen aus seinen Release
@@ -1758,9 +1793,13 @@ gestrichen ist.
   und prüfen, dass kein echter Benutzer-, Client- oder Servername mehr darin steht.
 - **Kosten des schnellen Takts unter Windows PowerShell 5.1:** im dreistündigen Lauf lag die Last der Messung mit
   häufiger Verdichtung bei etwa 3 %; die Verdichtung ist seitdem begrenzt, und die fünf neuen Werte je Takt sind
-  dazugekommen. Beides ist noch nicht nachgemessen. Offen ist auch ein Zwischenspeicher für die Stammdaten der
-  Prozesse. Die Kurzmessung zeigt die Dauer je Takt und je Schnappschuss im Block
+  dazugekommen. Beides ist noch nicht nachgemessen. Die Kurzmessung zeigt die Dauer je Takt und je Schnappschuss im Block
   „Messqualität" (siehe [Auswirkung der Messung auf den Server](#auswirkung-der-messung-auf-den-server)).
+- **Direkte Prozessliste, übersetzte Zähler und Lastgrenze (Dezember 2026):** Alle drei sind nur mit nachgestellten
+  Windows-Aufrufen getestet. Bei der nächsten Messung ansehen: `Sources.process.Method` in `meta.json` ist `native` (bei
+  `wmi` stehen Grund und Warnung in der Konsole); keine Warnung zu den Zählern; die CPU-Zeiten einiger Prozesse stimmen
+  mit dem Task-Manager überein; die Dauer je Schnappschuss und der Anteil „WorkerPerf selbst" liegen unter denen der
+  Läufe vom November; die Lastgrenze ist „nie erreicht".
 - **Einheit der entzogenen CPU-Zeit:** Der Collector liest den Rohwert von `VM Processor` / `CPU stolen time`
   als Millisekunden der ganzen VM und teilt durch die Zahl der vCPUs; der Zählertyp `Timer100Ns` würde 100 ns
   bedeuten, was Werte im Bereich von Millionstel Prozent ergäbe. Bestätigen oder widerlegen lässt sich das bei
