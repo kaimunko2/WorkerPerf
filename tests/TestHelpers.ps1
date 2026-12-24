@@ -1,4 +1,35 @@
 # tests/TestHelpers.ps1
+function Use-TestBuild([string]$Name, [string]$OutDir, [scriptblock]$Build) {
+    # Builds captures and reports into OutDir and returns what Build returns. With the environment variable
+    # WORKERPERF_TEST_CACHE (a folder) a build is kept there and copied instead of built again, as long as no file of src
+    # and not this file has changed (the key is their hash); without it every call builds.
+    $cache = $env:WORKERPERF_TEST_CACHE
+    if (-not $cache) { return (& $Build $OutDir) }
+    $files = @(Get-ChildItem (Join-Path $PSScriptRoot '../src') -File | Sort-Object Name) + (Get-Item (Join-Path $PSScriptRoot 'TestHelpers.ps1'))
+    $sum = ($files | ForEach-Object { $_.Name + ' ' + (Get-FileHash $_.FullName).Hash }) -join "`n"
+    $key = (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($sum)))).Hash.Substring(0, 16)
+    $dir = Join-Path $cache "$key/$Name"; $mark = Join-Path $dir 'result.xml'; $target = [IO.Path]::GetFullPath($OutDir)
+    [void](New-Item -ItemType Directory -Path $OutDir -Force)
+    if (-not (Test-Path $mark)) {
+        $work = Join-Path $cache ('work-' + [guid]::NewGuid().ToString('N'))
+        $result = & $Build $work
+        $result | Export-Clixml (Join-Path $work 'result.xml') -Depth 6
+        # a report may name the folder of its captures: the copies carry their own
+        foreach ($f in @(Get-ChildItem $work -File | Where-Object Extension -in '.xml', '.html')) {
+            $text = [IO.File]::ReadAllText($f.FullName); if ($text.Contains($work)) { [IO.File]::WriteAllText($f.FullName, $text.Replace($work, '{OutDir}')) }
+        }
+        [void](New-Item -ItemType Directory -Path (Split-Path $dir) -Force)
+        # another suite may have been faster: its build is the same
+        try { [IO.Directory]::Move($work, $dir) } catch { if (-not (Test-Path $mark)) { throw }; Remove-Item $work -Recurse -Force }
+    }
+    Copy-Item (Join-Path $dir '*') $OutDir -Recurse -Force -Exclude 'result.xml'
+    foreach ($f in @(Get-ChildItem $dir -File -Filter *.html)) {
+        $text = [IO.File]::ReadAllText($f.FullName); if ($text.Contains('{OutDir}')) { [IO.File]::WriteAllText((Join-Path $target $f.Name), $text.Replace('{OutDir}', $target)) }
+    }
+    $xml = Join-Path $target ('result-' + [guid]::NewGuid().ToString('N') + '.xml')
+    [IO.File]::WriteAllText($xml, [IO.File]::ReadAllText($mark).Replace('{OutDir}', $target))
+    try { return (Import-Clixml $xml) } finally { Remove-Item $xml }
+}
 function Invoke-SimCapture([string]$OutDir, [hashtable]$Extra = @{}, [string]$ConsoleFile = '') {
     # 60 Minuten Simulation unter deutscher Kultur; $Extra geht an den Collector (etwa @{ Skip = @('Prozesse') }); mit
     # $ConsoleFile landet die Konsolenausgabe (Write-Host) in dieser Datei; liefert den Aufzeichnungsordner
@@ -18,49 +49,74 @@ function New-SkipRuns([string]$OutDir) {
     # Prozesse hat dazu -IncludeCommandLine (ohne Prozesse ohne Wirkung), seine Konsolenausgabe in <OutDir>/Prozesse.console.txt.
     $names = @('Prozesse', 'Laufwerke', 'Citrix', 'Ereignisse', 'Rueckblick', 'Drucken', 'Gegenstellen', 'Zustand')
     [void](New-Item -ItemType Directory -Path $OutDir -Force)
-    $runs = [ordered]@{ Voll = (Invoke-SimCapture (Join-Path $OutDir 'Voll') @{} (Join-Path $OutDir 'Voll.console.txt')) }
+    $jobs = New-Object System.Collections.Generic.List[hashtable]
+    $jobs.Add(@{ Name = 'Voll'; Extra = @{}; Console = (Join-Path $OutDir 'Voll.console.txt') })
     foreach ($n in $names) {
-        if ($n -eq 'Prozesse') { $runs[$n] = Invoke-SimCapture (Join-Path $OutDir $n) @{ Skip = @($n); IncludeCommandLine = $true } (Join-Path $OutDir 'Prozesse.console.txt') }
-        else { $runs[$n] = Invoke-SimCapture (Join-Path $OutDir $n) @{ Skip = @($n) } }
+        if ($n -eq 'Prozesse') { $jobs.Add(@{ Name = $n; Extra = @{ Skip = @($n); IncludeCommandLine = $true }; Console = (Join-Path $OutDir 'Prozesse.console.txt') }) }
+        else { $jobs.Add(@{ Name = $n; Extra = @{ Skip = @($n) }; Console = '' }) }
     }
-    $runs['Alle'] = Invoke-SimCapture (Join-Path $OutDir 'Alle') @{ Skip = $names }
+    $jobs.Add(@{ Name = 'Alle'; Extra = @{ Skip = $names }; Console = '' })
+    # side by side, one runspace per processor
+    $helpers = Join-Path $PSScriptRoot 'TestHelpers.ps1'; $done = @{}
+    $jobs | ForEach-Object -ThrottleLimit ([Environment]::ProcessorCount) -Parallel {
+        . $using:helpers
+        $job = $_
+        @{ Name = $job.Name; Run = [string](Invoke-SimCapture (Join-Path $using:OutDir $job.Name) $job.Extra $job.Console) }
+    } | ForEach-Object { $done[$_.Name] = $_.Run }
+    $runs = [ordered]@{}
+    foreach ($job in $jobs) {
+        if (-not $done[$job.Name]) { throw "Die simulierte Aufzeichnung '$($job.Name)' ist nicht entstanden." }
+        $runs[$job.Name] = $done[$job.Name]
+    }
     $runs
 }
-function New-SkipReports([string]$OutDir) {
+function Invoke-ReportJobs([hashtable[]]$Jobs) {
+    # Builds reports side by side, one runspace per processor: each job holds the arguments of New-WorkerPerfReport.ps1.
+    # A report that fails stops the caller with its message.
+    $report = Join-Path $PSScriptRoot '../src/New-WorkerPerfReport.ps1'
+    $failed = @($Jobs | ForEach-Object -ThrottleLimit ([Environment]::ProcessorCount) -Parallel {
+            $job = $_
+            try { $null = & $using:report @job 6>$null } catch { '{0}: {1}' -f $job.OutFile, $_ }
+        })
+    if ($failed.Count) { throw ($failed -join [Environment]::NewLine) }
+}
+function New-SkipReports([string]$OutDir) { Use-TestBuild 'skip' $OutDir { param($Dir) Build-SkipReports $Dir } }
+function Build-SkipReports([string]$OutDir) {
     # Die Aufzeichnungen von New-SkipRuns (unter <OutDir>/skip) mit je einem Bericht <OutDir>/report-skip-<name>.html
     # (Rollendatei <OutDir>/roles.sim.json), dazu Alle mit -Mask Alles; Name -> @{ Run; Report }, zusaetzlich AlleMasked,
     # NoneEreignisse, NoneAlle, FocusEreignisse, FocusProzesse und Odd (siehe unten).
     [void](New-Item -ItemType Directory -Path $OutDir -Force)
     $runs = New-SkipRuns (Join-Path $OutDir 'skip')
-    $report = Join-Path $PSScriptRoot '../src/New-WorkerPerfReport.ps1'; $roles = New-SimRoleFile (Join-Path $OutDir 'roles.sim.json')
+    $roles = New-SimRoleFile (Join-Path $OutDir 'roles.sim.json'); $jobs = New-Object System.Collections.Generic.List[hashtable]
     $out = [ordered]@{}
     foreach ($k in @($runs.Keys)) {
         $file = Join-Path $OutDir ('report-skip-{0}.html' -f $k.ToLowerInvariant())
-        [void](& $report -Path $runs[$k] -OutFile $file -RoleFile $roles 6>$null)
+        $jobs.Add(@{ Path = $runs[$k]; OutFile = $file; RoleFile = $roles })
         $out[$k] = @{ Run = $runs[$k]; Report = $file }
     }
     $masked = Join-Path $OutDir 'report-skip-alle-masked.html'
-    [void](& $report -Path $runs['Alle'] -OutFile $masked -RoleFile $roles -Mask Alles 6>$null)
+    $jobs.Add(@{ Path = $runs['Alle']; OutFile = $masked; RoleFile = $roles; Mask = 'Alles' })
     $out['AlleMasked'] = @{ Run = $runs['Alle']; Report = $masked }
     # ohne Befund (Schwellen wie report-none.html): ohne Ereignisse und ohne alle acht; mit gemeldetem Benutzer user008
     # (zwei Vorfaelle im vollen Lauf) ohne Ereignisse und ohne Prozesse
     $none = New-NoFindingThresholdFile (Join-Path $OutDir 'none.skip.json')
     foreach ($k in 'Ereignisse', 'Alle') {
         $file = Join-Path $OutDir ('report-skip-none-{0}.html' -f $k.ToLowerInvariant())
-        [void](& $report -Path $runs[$k] -OutFile $file -RoleFile $roles -ThresholdFile $none 6>$null)
+        $jobs.Add(@{ Path = $runs[$k]; OutFile = $file; RoleFile = $roles; ThresholdFile = $none })
         $out["None$k"] = @{ Run = $runs[$k]; Report = $file }
     }
     foreach ($k in 'Ereignisse', 'Prozesse') {
         $file = Join-Path $OutDir ('report-skip-focus-{0}.html' -f $k.ToLowerInvariant())
-        [void](& $report -Path $runs[$k] -OutFile $file -RoleFile $roles -FocusUser 'user008' 6>$null)
+        $jobs.Add(@{ Path = $runs[$k]; OutFile = $file; RoleFile = $roles; FocusUser = 'user008' })
         $out["Focus$k"] = @{ Run = $runs[$k]; Report = $file }
     }
     # eine von Hand geaenderte Aufzeichnung: der volle Lauf mit "Skip": "Prozesse" (die Dateien der Prozesse sind da)
     $odd = Copy-SimRun $runs['Voll'] (Join-Path $OutDir 'skip-odd'); $mf = Join-Path $odd 'meta.json'
     [IO.File]::WriteAllText($mf, ([IO.File]::ReadAllText($mf) -replace '(?s)"Skip":\s*\[\s*\]', '"Skip": "Prozesse"'))
     $file = Join-Path $OutDir 'report-skip-odd.html'
-    [void](& $report -Path $odd -OutFile $file -RoleFile $roles 6>$null)
+    $jobs.Add(@{ Path = $odd; OutFile = $file; RoleFile = $roles })
     $out['Odd'] = @{ Run = $odd; Report = $file }
+    Invoke-ReportJobs $jobs.ToArray()
     $out
 }
 function Get-ReportData([string]$Html) {
@@ -107,7 +163,8 @@ function New-SizingRuns([string]$OutDir) {
     $days = @(1..5 | ForEach-Object { [string](Invoke-SimCapture $OutDir @{ SimulateScenario = 'Tag'; SimulateDay = $_ }) })
     [ordered]@{ Days = [string[]]$days; Quick = [string](Invoke-SimHealthOnly (Join-Path $OutDir 'quick')) }
 }
-function New-SizingReports([string]$OutDir) {
+function New-SizingReports([string]$OutDir) { Use-TestBuild 'sizing' $OutDir { param($Dir) Build-SizingReports $Dir } }
+function Build-SizingReports([string]$OutDir) {
     # Groessenberichte aus den fuenf Tagen und dem Schnelllauf: sizing.html, sizing-masked.html (-Mask Alles),
     # sizing-personen.html (-Mask Personen), sizing-enough.html (Katalog mit minRecordings 1 und minMainHours 0.1);
     # liefert @{ Runs; Report; Masked; MaskedP; Enough }
@@ -163,10 +220,11 @@ function New-SpikeRun([string]$Run, [string]$OutDir) {
     }
     [IO.File]::WriteAllLines($file, $lines); $dir
 }
-function New-TestReports([string]$OutDir) {
+function New-TestReports([string]$OutDir) { Use-TestBuild 'reports' $OutDir { param($Dir) Build-TestReports $Dir } }
+function Build-TestReports([string]$OutDir) {
     [void](New-Item -ItemType Directory -Path $OutDir -Force)
     $run = Invoke-SimCapture (Join-Path $OutDir 'capture')
-    $report = Join-Path $PSScriptRoot '../src/New-WorkerPerfReport.ps1'; $roles = New-SimRoleFile (Join-Path $OutDir 'roles.sim.json')
+    $jobs = New-Object System.Collections.Generic.List[hashtable]; $roles = New-SimRoleFile (Join-Path $OutDir 'roles.sim.json')
     $cpu = @(Get-Content (Join-Path $run 'expected.json') -Raw | ConvertFrom-Json) | Where-Object Key -eq 'cpu'
     $startMs = $cpu.StartMs - 300000
     $r = @{ Run = $run; StartMs = $startMs; Report = (Join-Path $OutDir 'report.html'); Focus = (Join-Path $OutDir 'report-focus.html'); None = (Join-Path $OutDir 'report-none.html')
@@ -177,31 +235,32 @@ function New-TestReports([string]$OutDir) {
     # a cut that starts 10 min after the first event of the capture, with a reported time 1 min after that event: the reported
     # time lies inside the capture but before the cut, and events lie around it
     $firstEv = [DateTimeOffset]::Parse((Get-Content (Join-Path $run 'events.csv') -TotalCount 2)[1].Split(',')[0], [cultureinfo]::InvariantCulture).ToUnixTimeMilliseconds()
-    [void](& $report -Path $run -OutFile $r.CutRep -RoleFile $roles -From (Get-ServerTime $run ($firstEv + 600000)) -ReportedTime (Get-ServerTime $run ($firstEv + 60000)) 6>$null)
+    $jobs.Add(@{ Path = $run; OutFile = $r.CutRep; RoleFile = $roles; From = (Get-ServerTime $run ($firstEv + 600000)); ReportedTime = (Get-ServerTime $run ($firstEv + 60000)) })
     $reported = [DateTimeOffset]::FromUnixTimeMilliseconds($startMs + 330000).LocalDateTime
-    [void](& $report -Path $run -OutFile $r.Report -RoleFile $roles 6>$null)
-    [void](& $report -Path $run -OutFile $r.Focus -RoleFile $roles -FocusUser 'user003' -ReportedTime $reported 6>$null)
+    $jobs.Add(@{ Path = $run; OutFile = $r.Report; RoleFile = $roles })
+    $jobs.Add(@{ Path = $run; OutFile = $r.Focus; RoleFile = $roles; FocusUser = 'user003'; ReportedTime = $reported })
     # ohne Ereignisse: der Bericht ohne Befund zeigte sonst die Ereignisvorfaelle der Simulation
     $quiet = Copy-SimRun $run (Join-Path $OutDir 'none') @('events.csv', 'events_before.csv')
     $noneThresholds = New-NoFindingThresholdFile (Join-Path $OutDir 'none.json')
-    [void](& $report -Path $quiet -OutFile $r.None -RoleFile $roles -ThresholdFile $noneThresholds 6>$null)
+    $jobs.Add(@{ Path = $quiet; OutFile = $r.None; RoleFile = $roles; ThresholdFile = $noneThresholds })
     # derselbe Bericht ohne Befund mit einer gemeldeten Uhrzeit in der Mitte der Messung
     $firstTick = [DateTimeOffset]::Parse((Get-Content (Join-Path $run 'ticks.csv') -TotalCount 2)[1].Split(',')[1], [cultureinfo]::InvariantCulture).ToUnixTimeMilliseconds()
-    [void](& $report -Path $quiet -OutFile $r.NoneReported -RoleFile $roles -ThresholdFile $noneThresholds -ReportedTime (Get-ServerTime $run ($firstTick + 1800000)) 6>$null)
+    $jobs.Add(@{ Path = $quiet; OutFile = $r.NoneReported; RoleFile = $roles; ThresholdFile = $noneThresholds; ReportedTime = (Get-ServerTime $run ($firstTick + 1800000)) })
     # die ersten dreieinhalb ruhigen Minuten mit zwei kritischen CPU-Takten: kein Vorfall, aber einzelne Ueberschreitungen
     $spike = New-SpikeRun $run (Join-Path $OutDir 'spike')
-    [void](& $report -Path $spike -OutFile $r.Spike -RoleFile $roles -To (Get-ServerTime $run ($startMs + 208000)) 6>$null)
+    $jobs.Add(@{ Path = $spike; OutFile = $r.Spike; RoleFile = $roles; To = (Get-ServerTime $run ($startMs + 208000)) })
     # der CPU-Engpass ohne Prozessdaten und ohne Eingabeverzoegerung je Sitzung
     $bare = Copy-SimRun $run (Join-Path $OutDir 'nodata') @('processes.csv', 'inputdelay.csv')
-    [void](& $report -Path $bare -OutFile $r.NoData -RoleFile $roles -From (Get-ServerTime $run ($cpu.StartMs - 60000)) -To (Get-ServerTime $run ($cpu.EndMs + 60000)) 6>$null)
+    $jobs.Add(@{ Path = $bare; OutFile = $r.NoData; RoleFile = $roles; From = (Get-ServerTime $run ($cpu.StartMs - 60000)); To = (Get-ServerTime $run ($cpu.EndMs + 60000)) })
     # der ganze Bericht mit allen Namen ersetzt
-    [void](& $report -Path $run -OutFile $r.Masked -RoleFile $roles -Mask Alles 6>$null)
+    $jobs.Add(@{ Path = $run; OutFile = $r.Masked; RoleFile = $roles; Mask = 'Alles' })
     # die Stufe Personen, mit einem gemeldeten Benutzer, den die Aufzeichnung nicht kennt
-    [void](& $report -Path $run -OutFile $r.MaskedP -RoleFile $roles -Mask Personen -FocusUser 'KLINIK\schmidt.unbekannt' -ReportedTime $reported 6>$null)
+    $jobs.Add(@{ Path = $run; OutFile = $r.MaskedP; RoleFile = $roles; Mask = 'Personen'; FocusUser = 'KLINIK\schmidt.unbekannt'; ReportedTime = $reported })
     # the health report of a quick run (Task 17), plain and with all names replaced
     $r.HealthRun = Invoke-SimHealthOnly (Join-Path $OutDir 'health')
-    [void](& $report -Path $r.HealthRun -OutFile $r.Health -RoleFile $roles 6>$null)
-    [void](& $report -Path $r.HealthRun -OutFile $r.HealthMasked -RoleFile $roles -Mask Alles 6>$null)
+    $jobs.Add(@{ Path = $r.HealthRun; OutFile = $r.Health; RoleFile = $roles })
+    $jobs.Add(@{ Path = $r.HealthRun; OutFile = $r.HealthMasked; RoleFile = $roles; Mask = 'Alles' })
+    Invoke-ReportJobs $jobs.ToArray()
     $r
 }
 function New-PatchedSource([string]$OutDir, [string]$Overrides) {

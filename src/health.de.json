@@ -403,7 +403,7 @@
       "todo": [
         {
           "text": "Nachsehen, welche Sitzungen und Prozesse am meisten Speicher belegen",
-          "where": "Task-Manager auf dem Server, Registerkarten „Benutzer“ und „Details“; in einem Bericht mit Messung auch: Expertenansicht, Reiter „Prozesse“",
+          "where": "Task-Manager auf dem Server, Registerkarten „Benutzer“ und „Details“; in einem Bericht mit Messung auch: „Alle Messwerte“, Reiter „Prozesse“",
           "sign": "einzelne Sitzungen oder Prozesse mit auffällig viel Arbeitsspeicher"
         },
         {
@@ -473,7 +473,7 @@
       "todo": [
         {
           "text": "Den Wert zu einer Zeit mit üblicher Last beurteilen: ansehen, wie viele Sitzungen liefen und wie voll der Arbeitsspeicher war",
-          "where": "Leistungsüberwachung oder Task-Manager auf dem Server; in einem Bericht mit Messung: Expertenansicht, Diagramme „Arbeitsspeicher des Servers“ und „Sitzungen“",
+          "where": "Leistungsüberwachung oder Task-Manager auf dem Server; in einem Bericht mit Messung: „Alle Messwerte“, Diagramme „Arbeitsspeicher des Servers“ und „Sitzungen“",
           "sign": "Arbeitsspeicher über längere Zeit fast voll belegt"
         },
         {
@@ -508,7 +508,7 @@
       "todo": [
         {
           "text": "Auslastung der Prozessoren zu einer Zeit mit üblicher Last ansehen",
-          "where": "Leistungsüberwachung oder Task-Manager auf dem Server; in einem Bericht mit Messung: Expertenansicht, Diagramm „CPU-Auslastung des Servers“",
+          "where": "Leistungsüberwachung oder Task-Manager auf dem Server; in einem Bericht mit Messung: „Alle Messwerte“, Diagramm „CPU-Auslastung des Servers“",
           "sign": "Auslastung über längere Zeit nahe 100 %"
         },
         {
@@ -543,7 +543,7 @@
       "todo": [
         {
           "text": "Den Wert über längere Zeit ansehen, nicht nur beim Lesen",
-          "where": "Leistungsüberwachung auf dem Server; in einem Bericht mit Messung: Expertenansicht, Diagramm „Arbeitsspeicher des Servers“",
+          "where": "Leistungsüberwachung auf dem Server; in einem Bericht mit Messung: „Alle Messwerte“, Diagramm „Arbeitsspeicher des Servers“",
           "sign": "zugesagter Speicher liegt über längere Zeit über dem Arbeitsspeicher"
         },
         {
@@ -1147,7 +1147,7 @@
         },
         {
           "text": "Herausfinden, warum das Profil nicht geladen wurde",
-          "where": "Ereignisanzeige des Servers, Anwendungsprotokoll; Protokoll der Citrix Profilverwaltung; in einem Bericht mit Messung auch: Expertenansicht, Reiter „Ereignisse“ (Profilfehler)",
+          "where": "Ereignisanzeige des Servers, Anwendungsprotokoll; Protokoll der Citrix Profilverwaltung; in einem Bericht mit Messung auch: „Alle Messwerte“, Reiter „Ereignisse“ (Profilfehler)",
           "sign": "Fehler beim Laden des Profils zur Zeit der Anmeldung"
         },
         {
@@ -1548,7 +1548,7 @@
       "todo": [
         {
           "text": "Nachsehen, welche Treiber ohne Isolierung laufen",
-          "where": "Expertenansicht, Reiter „Drucken“: Treiberliste, Spalte „Isolierung“; Druckverwaltung des Servers",
+          "where": "„Alle Messwerte“, Reiter „Drucken“: Treiberliste, Spalte „Isolierung“; Druckverwaltung des Servers",
           "sign": "Treiber, bei denen als Isolierung „keine“ steht"
         },
         {
@@ -1629,7 +1629,7 @@
       "todo": [
         {
           "text": "Nachsehen, welche Treiber installiert sind und für welche Druckermodelle den Benutzern noch Drucker zugeordnet werden",
-          "where": "Expertenansicht, Reiter „Drucken“: Treiberliste; Regeln des Zuordnungswerkzeugs (zum Beispiel PrinTaurus SmartSpread) oder Citrix-Richtlinie für Drucker; Druckserver",
+          "where": "„Alle Messwerte“, Reiter „Drucken“: Treiberliste; Regeln des Zuordnungswerkzeugs (zum Beispiel PrinTaurus SmartSpread) oder Citrix-Richtlinie für Drucker; Druckserver",
           "sign": "Treiber, zu dem kein zugeordneter Drucker mehr gehört (im Master-Image selbst stehen in der Regel keine Druckwarteschlangen der Benutzer, dort sieht jeder Treiber unbenutzt aus)"
         },
         {
@@ -1669,7 +1669,7 @@
       "todo": [
         {
           "text": "Nachsehen, welche Treiber vom Typ 2 sind und ob der Hersteller des Druckers einen neueren Treiber anbietet",
-          "where": "Expertenansicht, Reiter „Drucken“: Treiberliste; Hersteller des Druckers",
+          "where": "„Alle Messwerte“, Reiter „Drucken“: Treiberliste; Hersteller des Druckers",
           "sign": "Treiber, bei denen als Typ 2 steht"
         },
         {
@@ -2298,7 +2298,7 @@
       "todo": [
         {
           "text": "Nachsehen, was abgestürzt ist und an welchen Tagen",
-          "where": "im Bericht der Bereich „Vor der Messung“ oder „Vor dem Lesen“ (Rückblick); Ereignisanzeige des Servers, Anwendungsprotokoll; in einem Bericht mit Messung auch: Expertenansicht, Reiter „Ereignisse“",
+          "where": "im Bericht der Bereich „Vor der Messung“ oder „Vor dem Lesen“ (Rückblick); Ereignisanzeige des Servers, Anwendungsprotokoll; in einem Bericht mit Messung auch: „Alle Messwerte“, Reiter „Ereignisse“",
           "sign": "dieselbe Anwendung oder dasselbe Modul in mehreren Abstürzen"
         },
         {
@@ -2368,7 +2368,7 @@
       "todo": [
         {
           "text": "Nachsehen, welche Freigabe betroffen ist und wann",
-          "where": "im Bericht der Bereich „Vor der Messung“ oder „Vor dem Lesen“ (Rückblick); Ereignisanzeige des Servers; in einem Bericht mit Messung auch: Expertenansicht, Diagramm „Freigabe-Antwortzeit“",
+          "where": "im Bericht der Bereich „Vor der Messung“ oder „Vor dem Lesen“ (Rückblick); Ereignisanzeige des Servers; in einem Bericht mit Messung auch: „Alle Messwerte“, Diagramm „Freigabe-Antwortzeit“",
           "sign": "dieselbe Freigabe oder derselbe Dateiserver an mehreren Tagen"
         },
         {

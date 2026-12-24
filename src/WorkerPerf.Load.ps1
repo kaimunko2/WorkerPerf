@@ -178,7 +178,10 @@ function ConvertTo-WorkerPerfHealthJsonValue($Value) {
     }
     if ($Value -is [System.Management.Automation.PSCustomObject]) {
         $out = [ordered]@{}
-        foreach ($p in $Value.PSObject.Properties) { $out[(ConvertTo-WorkerPerfHealthJsonValue $p.Name)] = ConvertTo-WorkerPerfHealthJsonValue $p.Value }
+        foreach ($p in $Value.PSObject.Properties) {
+            $name = $p.Name; if ($name.Length -gt 0 -and $name[0] -eq [char]1) { $name = $name.Substring(1) }
+            $out[$name] = ConvertTo-WorkerPerfHealthJsonValue $p.Value
+        }
         return $out
     }
     if ($Value -is [System.Collections.IDictionary]) {
@@ -543,7 +546,8 @@ function Import-WorkerPerfRun {
             $ix = $numIdx[$i]
             if ($ix -ge 0 -and $ix -lt $f.Length) {
                 $txt = $f[$ix]
-                if ($txt.Length -gt 0 -and [double]::TryParse($txt, $numStyle, $inv, $numRef)) { $v = $numRef.Value }
+                if ($txt -eq '0') { $v = 0.0 }
+                elseif ($txt.Length -gt 0 -and [double]::TryParse($txt, $numStyle, $inv, $numRef)) { $v = $numRef.Value }
             }
             $numLists[$i].Add($v)
         }

@@ -112,7 +112,7 @@
     "checks": "Empfohlene Prüfschritte:",
     "remedies": "Mögliche Abhilfe (Vorschlag):",
     "contact": "An wen wenden:",
-    "maxChecks": 5,
+    "maxChecks": 3,
     "maxRemedies": 3,
     "moreChecks": "Weitere {count} Prüfschritte stehen im Bericht.",
     "moreCheck": "Ein weiterer Prüfschritt steht im Bericht.",
@@ -148,7 +148,7 @@
         {
           "when": ["cause.app"],
           "text": "Einordnen, ob {app} ein Ausreißer oder ein gewohnter Großverbraucher ist: Anteil im Vorfall {share}, sonst {baseline}",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“; Expertenansicht, Reiter „Anwendungen“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“; „Alle Messwerte“, Reiter „Anwendungen“",
           "sign": "Anteil im Vorfall weit über dem sonstigen Wert (Ausreißer) oder etwa gleich hoch (gewohnter Großverbraucher)"
         },
         {
@@ -179,7 +179,7 @@
           "id": "cpu.webview2-nutzende-anwendung",
           "when": ["cause.app", "app.webview2"],
           "text": "Feststellen, welche Anwendung {app} nutzt (zum Beispiel Teams oder Outlook): laut Microsoft liegt zusätzlicher Verbrauch von Prozessor oder Arbeitsspeicher in den meisten Fällen daran, wie die Anwendung WebView2 nutzt, nicht an WebView2 selbst; ist es eine solche Anwendung, deren Betreuung ansprechen",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“ und „Anwendungen“: Anwendungen, die in der Sitzung von {user} liefen",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“ und „Anwendungen“: Anwendungen, die in der Sitzung von {user} liefen",
           "sign": "Teams, Outlook oder eine andere Anwendung mit Web-Oberfläche in derselben Sitzung aktiv",
           "source": "Microsoft: WebView2 end-user FAQ"
         },
@@ -242,7 +242,7 @@
         {
           "when": ["cause.app", "role.Profil"],
           "text": "{app} gehört zur Citrix Profilverwaltung: prüfen, ob zur Zeit des Vorfalls An- oder Abmeldungen liefen (dabei werden Profile geladen und zurückgeschrieben)",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Diagramm „Sitzungen“, Reiter „Ereignisse“ (Anmeldung, Abmeldung)",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Diagramm „Sitzungen“, Reiter „Ereignisse“ (Anmeldung, Abmeldung)",
           "sign": "An- oder Abmeldung eines oder mehrerer Benutzer kurz vor Beginn des Vorfalls"
         },
         {
@@ -271,14 +271,14 @@
           "id": "cpu.wem-agent-last-bei-anmeldung",
           "when": ["cause.app", "role.Citrix"],
           "text": "Wenn {app} zum WEM-Agenten gehört und die Last auf Anmeldungen oder seine Aktualisierungen fällt: prüfen, wie viele Gruppen im Active Directory Zuweisungen tragen; die Praxisquelle James Kindon (2022) beschreibt einen Kundenfall, in dem Hunderte Zuweisungen an Gruppen den Agenten bei jeder Anmeldung und Aktualisierung lange rechnen ließen",
-          "where": "WEM-Konsole: Zuweisungen (Verknüpfungen, Registrierungs- und Dateiaktionen) je Gruppe; Expertenansicht mit dem Zeitraum des Vorfalls: Anteil der Schutzsoftware",
+          "where": "WEM-Konsole: Zuweisungen (Verknüpfungen, Registrierungs- und Dateiaktionen) je Gruppe; „Alle Messwerte“ mit dem Zeitraum des Vorfalls: Anteil der Schutzsoftware",
           "sign": "Sehr viele Zuweisungen an einzelne Gruppen und Benutzer in vielen dieser Gruppen; die Schutzsoftware steigt zur selben Zeit mit",
           "source": "James Kindon (Empfehlung aus der Praxis): The not-so-hidden tax of granular group based application presentation with Citrix WEM"
         },
         {
           "when": ["cause.app", "role.Drucken"],
           "text": "{app} gehört zum Drucken: prüfen, welche Druckaufträge zur Zeit des Vorfalls liefen und ob gerade Drucker zugeordnet wurden (Anmeldung, Wiederverbindung)",
-          "where": "Expertenansicht, Reiter „Drucken“: Druckwarteschlangen und Druckprozesse; Reiter „Ereignisse“",
+          "where": "„Alle Messwerte“, Reiter „Drucken“: Druckwarteschlangen und Druckprozesse; Reiter „Ereignisse“",
           "sign": "Druckwarteschlange mit vielen wartenden Aufträgen, Druckfehler im selben Zeitraum oder Anmeldung eines Benutzers kurz vor Beginn des Vorfalls"
         },
         {
@@ -300,19 +300,19 @@
         {
           "when": ["scan"],
           "text": "Im Zeitraum lief ein Virenscan: prüfen, wie stark er zur Last beitrug und ob sein Zeitplan in die Arbeitszeit fällt",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Reiter „Ereignisse“ (Beginn und Ende des Scans), Reiter „Anwendungen“ (Anteil der Schutzsoftware; wurden Prozesse nicht gemessen: Task-Manager während des nächsten Scans); Verwaltung der Schutzsoftware: geplante Scans",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Reiter „Ereignisse“ (Beginn und Ende des Scans), Reiter „Anwendungen“ (Anteil der Schutzsoftware; wurden Prozesse nicht gemessen: Task-Manager während des nächsten Scans); Verwaltung der Schutzsoftware: geplante Scans",
           "sign": "Anteil der Schutzsoftware im Zeitraum deutlich über ihrem sonstigen Wert; geplanter Scan zu einer Zeit mit angemeldeten Benutzern"
         },
         {
           "when": ["event.defender"],
           "text": "Im Zeitraum meldete Microsoft Defender ein Ereignis: nachsehen, ob es eine Aktualisierung der Signaturen war, die Prozessor und Laufwerk kurz belastet",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Ereignisse im Zeitraum; Expertenansicht mit dem Zeitraum des Vorfalls, Reiter „Ereignisse“",
+          "where": "Vorfall, Abschnitt „Belege“: Ereignisse im Zeitraum; „Alle Messwerte“ mit dem Zeitraum des Vorfalls, Reiter „Ereignisse“",
           "sign": "Aktualisierung der Signaturen (Ereignis 2000) kurz vor Beginn des Vorfalls"
         },
         {
           "when": ["cause.security"],
           "text": "{security} war der größte Verbraucher: prüfen, was im Zeitraum untersucht wurde und ob Scan-Ausschlüsse fehlen",
-          "where": "Verwaltung der Schutzsoftware: Protokoll und Ausschlüsse der Echtzeitprüfung; Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“ (größter Anteil außerhalb der Schutzsoftware)",
+          "where": "Verwaltung der Schutzsoftware: Protokoll und Ausschlüsse der Echtzeitprüfung; Vorfall, Abschnitt „Wer oder was hat es verursacht“ (größter Anteil außerhalb der Schutzsoftware)",
           "sign": "Echtzeitprüfung ohne die Ausschlüsse, die die Hersteller viel genutzter Anwendungen nennen"
         },
         {
@@ -326,13 +326,13 @@
         {
           "when": ["companion.security"],
           "text": "{security} lief als Begleiter mit: prüfen, ob die Dateien des größten I/O-Erzeugers im Zeitraum bei jedem Zugriff untersucht werden",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: größter I/O-Erzeuger im Fenster; Verwaltung der Schutzsoftware: Ausschlüsse der Echtzeitprüfung",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: größter I/O-Erzeuger im Fenster; Verwaltung der Schutzsoftware: Ausschlüsse der Echtzeitprüfung",
           "sign": "Prozess dieser Anwendung ohne Ausschluss, obwohl ihr Hersteller einen nennt"
         },
         {
           "when": ["cause.none"],
           "text": "Kein einzelner Verursacher: Zahl der Sitzungen und ihre Anteile im Zeitraum ansehen",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Diagramm „CPU-Auslastung nach Verursacher“, Reiter „Sitzungen“",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Diagramm „CPU-Auslastung nach Verursacher“, Reiter „Sitzungen“",
           "sign": "Summe vieler kleiner Anteile über dem Soll, ohne einzelne Sitzung mit hohem Anteil"
         },
         {
@@ -344,11 +344,12 @@
         {
           "when": ["cause.none"],
           "text": "Prüfen, ob sich kurz vor dem Vorfall viele Benutzer zugleich angemeldet oder dieselbe Anwendung gestartet haben",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Diagramm „Sitzungen“, Reiter „Ereignisse“ (Anmeldungen), Reiter „Sitzungen“",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Diagramm „Sitzungen“, Reiter „Ereignisse“ (Anmeldungen), Reiter „Sitzungen“",
           "sign": "Anmeldewelle oder Start derselben Anwendung in vielen Sitzungen kurz vor Beginn des Vorfalls"
         },
         {
           "id": "cpu.vcpu-zahl-empfehlung",
+          "health": "size.workerCpu",
           "when": ["cause.none"],
           "text": "Zahl der Prozessoren der virtuellen Maschine mit der Empfehlung der Praxisquelle Carl Stalhood (2024) vergleichen: 8 vCPU für einen Windows Server mit mehreren Sitzungen",
           "where": "Task-Manager auf dem Server, Registerkarte „Leistung“: logische Prozessoren; vCenter: Einstellungen der virtuellen Maschine",
@@ -357,6 +358,7 @@
         },
         {
           "id": "cpu.energiesparplan",
+          "health": "operation.powerPlan",
           "when": ["cause.none"],
           "text": "Energiesparplan des Servers feststellen",
           "where": "Systemsteuerung > Energieoptionen oder „powercfg /getactivescheme“ in einer Eingabeaufforderung",
@@ -374,7 +376,7 @@
         {
           "when": ["cause.nodata"],
           "text": "Für den Zeitraum liegen keine Prozessdaten vor: den Verursacher über die Minuten davor und danach eingrenzen",
-          "where": "Expertenansicht, Zeitraum um den Vorfall erweitern: Reiter „Prozesse“ und „Anwendungen“; Reiter „Messqualität“ (ausgelassene Schnappschüsse)",
+          "where": "„Alle Messwerte“, Zeitraum um den Vorfall erweitern: Reiter „Prozesse“ und „Anwendungen“; Reiter „Messqualität“ (ausgelassene Schnappschüsse)",
           "sign": "Prozess mit hohem CPU-Anteil unmittelbar vor oder nach dem Vorfall"
         },
         {
@@ -392,13 +394,13 @@
         {
           "when": ["endpoint.slow"],
           "text": "Die Gegenstelle {endpoint} antwortete im Zeitraum langsam oder gar nicht: prüfen, ob das eine eigene Störung ist oder Folge der Auslastung des Servers",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Gegenstellen; Expertenansicht, Diagramm „Antwortzeit der Gegenstellen“",
+          "where": "Vorfall, Abschnitt „Belege“: Gegenstellen; „Alle Messwerte“, Diagramm „Antwortzeit der Gegenstellen“",
           "sign": "Antwortzeit der Gegenstelle auch außerhalb des Vorfalls über dem Soll (eigene Störung) oder nur während des Vorfalls (Folge)"
         },
         {
           "when": ["unmeasured.input.session"],
           "text": "Bei den Benutzern, die zu der Zeit angemeldet waren, erfragen, wer die Störung gespürt hat: die Eingabeverzögerung je Sitzung wurde nicht gemessen",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“",
           "sign": "Meldung über träge Eingaben oder verzögerten Bildaufbau ab {from} Uhr"
         },
         {
@@ -414,7 +416,7 @@
         },
         {
           "text": "Prüfen, ob der VMware-Host dem Server Rechenzeit entzogen hat",
-          "where": "Expertenansicht, Reiter „Soll-Ist“: Zeile „Entzogene CPU-Zeit je vCPU“; steht dort „nicht gemessen“: vCenter, Leistungsdiagramm der virtuellen Maschine, CPU-Bereitschaft (Ready); nach GO-EUC (Labortest von 2026 mit Windows 11 und einer Sitzung je Maschine, ESXi 8.0.3) im selben Diagramm auch CPU-Latenz und Co-Stop ansehen",
+          "where": "„Alle Messwerte“, Reiter „Soll-Ist“: Zeile „Entzogene CPU-Zeit je vCPU“; steht dort „nicht gemessen“: vCenter, Leistungsdiagramm der virtuellen Maschine, CPU-Bereitschaft (Ready); nach GO-EUC (Labortest von 2026 mit Windows 11 und einer Sitzung je Maschine, ESXi 8.0.3) im selben Diagramm auch CPU-Latenz und Co-Stop ansehen",
           "sign": "Wert über dem Soll im Zeitraum des Vorfalls"
         },
         {
@@ -555,6 +557,7 @@
         },
         {
           "id": "cpu.energiesparplan-hoechstleistung",
+          "health": "operation.powerPlan",
           "when": ["cause.none"],
           "text": "Energiesparplan „Höchstleistung“ einstellen (bei nicht persistenten Servern im Master-Image, danach die Server neu bereitstellen); die Praxisquelle BIS-F stellt ihn beim Versiegeln des Master-Image so ein, während Microsoft Windows Server mit „Ausbalanciert“ ausliefert und VMware „Höchstleistung“ bei der Suche nach der Ursache von Leistungs- und Latenzproblemen rät",
           "precondition": "ein anderer Energiesparplan als „Höchstleistung“ aktiv ist",
@@ -591,13 +594,13 @@
         {
           "when": ["cause.app"],
           "text": "Verlauf des Arbeitsspeichers von {app} über die Messung ansehen",
-          "where": "Expertenansicht, Reiter „Prozesse“: Verlauf „Working Set“ des Prozesses",
+          "where": "„Alle Messwerte“, Reiter „Prozesse“: Verlauf „Working Set“ des Prozesses",
           "sign": "Anstieg ohne Rückgang über die ganze Messung (Speicherleck) oder Sprung kurz vor {from} Uhr (einzelner großer Vorgang)"
         },
         {
           "when": ["cause.app"],
           "text": "Einordnen, ob {app} ein Ausreißer oder ein gewohnter Großverbraucher ist: Anteil im Vorfall {share}, sonst {baseline}",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“; Expertenansicht, Reiter „Anwendungen“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“; „Alle Messwerte“, Reiter „Anwendungen“",
           "sign": "Anteil im Vorfall weit über dem sonstigen Wert (Ausreißer) oder etwa gleich hoch (gewohnter Großverbraucher)"
         },
         {
@@ -612,12 +615,13 @@
           "id": "memory.arbeitsspeicher-angabe-edge",
           "when": ["cause.app", "app.edge"],
           "text": "Arbeitsspeicher je Benutzer mit der Angabe von Microsoft für Edge auf VDI vergleichen: mindestens 1 GB je Benutzer, mehr für große Webanwendungen und Erweiterungen",
-          "where": "Expertenansicht, Reiter „Soll-Ist“ und „Sitzungen“: Arbeitsspeicher des Servers und Zahl der Sitzungen",
+          "where": "„Alle Messwerte“, Reiter „Soll-Ist“ und „Sitzungen“: Arbeitsspeicher des Servers und Zahl der Sitzungen",
           "sign": "Arbeitsspeicher des Servers je Sitzung unter dem Bedarf der Benutzer mit vielen Tabs oder großen Webanwendungen",
           "source": "Microsoft: Microsoft Edge for Virtual desktop infrastructure (VDI)"
         },
         {
           "id": "memory.startup-boost-edge-eingeschaltet",
+          "health": "apps.edgeStartupBoost",
           "when": ["cause.app", "app.edge"],
           "text": "Prüfen, ob der Startup-Boost von Microsoft Edge eingeschaltet ist (Richtlinie StartupBoostEnabled): Edge startet dann bei jeder Anmeldung Prozesse im Hintergrund, auch für Benutzer, die Edge nie öffnen; die Praxisquelle Aaron Parker (2023) nennt das einen Tausch von Prozessor und Arbeitsspeicher gegen schnellere Starts von Edge und rät nicht zum Abschalten; ob der schnellere Start den Arbeitsspeicher je Sitzung wert ist, entscheidet der Betreiber (StartupBoostEnabled = 0 schaltet ab; eine Richtlinie wirkt auch auf nicht persistente Server)",
           "where": "Gruppenrichtlinie oder Workspace Environment Management: Richtlinien für Microsoft Edge",
@@ -628,7 +632,7 @@
           "id": "memory.webview2-nutzende-anwendung",
           "when": ["cause.app", "app.webview2"],
           "text": "Feststellen, welche Anwendung {app} nutzt (zum Beispiel Teams oder Outlook): laut Microsoft liegt zusätzlicher Verbrauch von Prozessor oder Arbeitsspeicher in den meisten Fällen daran, wie die Anwendung WebView2 nutzt, nicht an WebView2 selbst; ist es eine solche Anwendung, deren Betreuung ansprechen",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“ und „Anwendungen“: Anwendungen, die in der Sitzung von {user} liefen",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“ und „Anwendungen“: Anwendungen, die in der Sitzung von {user} liefen",
           "sign": "Teams, Outlook oder eine andere Anwendung mit Web-Oberfläche in derselben Sitzung aktiv",
           "source": "Microsoft: WebView2 end-user FAQ"
         },
@@ -668,7 +672,7 @@
           "id": "memory.teams-groesse-einordnen",
           "when": ["cause.app", "app.teams"],
           "text": "Größe des Servers für Teams einordnen: Citrix maß mit Teams 20 % mehr Arbeitsspeicherbedarf und deutlich weniger Benutzer je Server als ohne Teams (Messung mit dem klassischen Teams)",
-          "where": "Expertenansicht, Reiter „Sitzungen“: Zahl der Sitzungen mit Teams; Reiter „Soll-Ist“: RAM-Auslastung",
+          "where": "„Alle Messwerte“, Reiter „Sitzungen“: Zahl der Sitzungen mit Teams; Reiter „Soll-Ist“: RAM-Auslastung",
           "sign": "Server mit vielen Teams-Sitzungen, dessen Arbeitsspeicher ohne Teams bemessen wurde",
           "source": "Citrix: Optimization for Microsoft Teams (Classic)"
         },
@@ -683,19 +687,19 @@
         {
           "when": ["cause.app", "role.Drucken"],
           "text": "{app} gehört zum Drucken: Arbeitsspeicher der Druckprozesse am Anfang und am Ende der Messung vergleichen",
-          "where": "Expertenansicht, Reiter „Drucken“: Prozesse der Rolle „Drucken“",
+          "where": "„Alle Messwerte“, Reiter „Drucken“: Prozesse der Rolle „Drucken“",
           "sign": "Arbeitsspeicher am Ende deutlich höher als am Anfang"
         },
         {
           "when": ["cause.security"],
           "text": "{security} belegte den größten Teil des Arbeitsspeichers: prüfen, ob der Bedarf nur zeitweise hoch ist (Scan, Aktualisierung) oder dauerhaft",
-          "where": "Expertenansicht, Reiter „Anwendungen“ und „Prozesse“: Verlauf des Arbeitsspeichers der Schutzsoftware",
+          "where": "„Alle Messwerte“, Reiter „Anwendungen“ und „Prozesse“: Verlauf des Arbeitsspeichers der Schutzsoftware",
           "sign": "Arbeitsspeicher der Schutzsoftware über die ganze Messung hoch statt nur zeitweise"
         },
         {
           "when": ["cause.none"],
           "text": "Kein einzelner Verursacher: Arbeitsspeicher je Sitzung und Zahl der Sitzungen ansehen, dazu die Programme, die in jeder Sitzung von selbst starten; nach Thomas Kötzing (Durchsicht eines Terminalservers von 2018) waren das etwa zehn Prozesse mit zusammen 20 bis 25 MB je Benutzer, meist aus den Run-Schlüsseln der Registrierung",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Diagramm „Arbeitsspeicher nach Verursacher“, Reiter „Sitzungen“; Run-Schlüssel im Master-Image: HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run und HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Diagramm „Arbeitsspeicher nach Verursacher“, Reiter „Sitzungen“; Run-Schlüssel im Master-Image: HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run und HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run",
           "sign": "Summe vieler ähnlich großer Sitzungen über dem Soll, ohne einzelne Sitzung mit hohem Anteil"
         },
         {
@@ -706,6 +710,7 @@
         },
         {
           "id": "memory.arbeitsspeicher-vm-empfehlung",
+          "health": "size.workerMemory",
           "when": ["cause.none"],
           "text": "Arbeitsspeicher der virtuellen Maschine mit der Empfehlung der Praxisquelle Carl Stalhood (2024) vergleichen: 24 bis 48 GB für einen Windows Server mit mehreren Sitzungen",
           "where": "Task-Manager auf dem Server, Registerkarte „Leistung“: Arbeitsspeicher; vCenter: Einstellungen der virtuellen Maschine",
@@ -715,7 +720,7 @@
         {
           "when": ["cause.nodata"],
           "text": "Für den Zeitraum liegen keine Prozessdaten vor: den Verursacher über die Minuten davor und danach eingrenzen",
-          "where": "Expertenansicht, Zeitraum um den Vorfall erweitern: Reiter „Prozesse“ und „Anwendungen“; Reiter „Messqualität“ (ausgelassene Schnappschüsse)",
+          "where": "„Alle Messwerte“, Zeitraum um den Vorfall erweitern: Reiter „Prozesse“ und „Anwendungen“; Reiter „Messqualität“ (ausgelassene Schnappschüsse)",
           "sign": "Prozess mit hohem oder stark wachsendem Arbeitsspeicher unmittelbar vor oder nach dem Vorfall"
         },
         {
@@ -733,7 +738,7 @@
         {
           "when": ["unmeasured.input.session"],
           "text": "Bei den Benutzern, die zu der Zeit angemeldet waren, erfragen, wer die Störung gespürt hat: die Eingabeverzögerung je Sitzung wurde nicht gemessen",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“",
           "sign": "Meldung über träge Eingaben oder verzögerten Bildaufbau ab {from} Uhr"
         },
         {
@@ -743,12 +748,12 @@
         },
         {
           "text": "Prüfen, ob Windows tatsächlich ausgelagert hat",
-          "where": "Expertenansicht, Reiter „Soll-Ist“: Zeile „Von Datenträger gelesene Seiten“",
+          "where": "„Alle Messwerte“, Reiter „Soll-Ist“: Zeile „Von Datenträger gelesene Seiten“",
           "sign": "Wert über dem Soll im Zeitraum des Vorfalls: dann hat der Speichermangel Anwendungen gebremst"
         },
         {
           "text": "Prüfen, ob auch der zugesagte Speicher knapp war",
-          "where": "Expertenansicht, Reiter „Soll-Ist“: Zeile „Commit-Auslastung“",
+          "where": "„Alle Messwerte“, Reiter „Soll-Ist“: Zeile „Commit-Auslastung“",
           "sign": "Commit-Auslastung über dem Soll: dann fehlt Speicher auch für neue Anwendungen, und Abstürze drohen"
         },
         {
@@ -783,6 +788,7 @@
         },
         {
           "id": "memory.edge-automatisches-verwerfen",
+          "health": "apps.edgeAutoDiscard",
           "when": ["cause.app", "app.edge"],
           "text": "Automatisches Verwerfen schlafender Tabs in Microsoft Edge nicht abschalten (Richtlinie AutoDiscardSleepingTabsEnabled; eine Richtlinie wirkt auch auf nicht persistente Server); es senkt laut Microsoft den Speicherbedarf, indem untätige Tabs im Hintergrund verworfen werden; laut Microsoft verwirft Edge einen Tab erst, wenn er drei Browsersitzungen in Folge im Hintergrund lag; eine neue Browsersitzung beginnt laut Microsoft, wenn der Browser mehr als 12 Stunden nach Beginn der vorigen benutzt wird (mehr als 18 Stunden auf Geräten mit 16 GB Arbeitsspeicher oder mehr)",
           "precondition": "die Richtlinie das automatische Verwerfen abschaltet (ab Microsoft Edge 120)",
@@ -872,7 +878,7 @@
         {
           "when": ["cause.app"],
           "text": "Einordnen, ob {app} ein Ausreißer oder ein gewohnter Großverbraucher ist: Anteil im Vorfall {share}, sonst {baseline}",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“; Expertenansicht, Reiter „Anwendungen“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“; „Alle Messwerte“, Reiter „Anwendungen“",
           "sign": "Anteil im Vorfall weit über dem sonstigen Wert (Ausreißer) oder etwa gleich hoch (gewohnter Großverbraucher)"
         },
         {
@@ -887,32 +893,32 @@
           "id": "disk.bedarf-teams-datentraegerzugriffen",
           "when": ["cause.app", "app.teams"],
           "text": "Bedarf von Teams an Datenträgerzugriffen einordnen: Citrix maß mit Teams etwa 50 % mehr Schreib- und 100 % mehr Lesezugriffe als ohne Teams und nennt auf langsamem Speicher einen erheblichen Einfluss (Messung mit dem klassischen Teams)",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“: Zahl der Sitzungen mit Teams; Diagramm „Datenträger-Antwortzeit“",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“: Zahl der Sitzungen mit Teams; Diagramm „Datenträger-Antwortzeit“",
           "sign": "Start von Teams in vielen Sitzungen kurz vor Beginn des Vorfalls, zum Beispiel nach einer Anmeldewelle",
           "source": "Citrix: Optimization for Microsoft Teams (Classic)"
         },
         {
           "when": ["cause.app", "role.Profil"],
           "text": "{app} gehört zur Citrix Profilverwaltung: prüfen, ob zur Zeit des Vorfalls An- oder Abmeldungen liefen (dabei werden Profile geladen und zurückgeschrieben); nach James Rankin (2023) schreibt die Profilverwaltung bei der Abmeldung die Änderungen der Sitzung in den Profilcontainer zurück und kann ihn ab Version 2303 dabei verkleinern (Richtlinie „Enable VHD disk compaction“); beides belastet die Freigabe und verlängert die Abmeldung",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Diagramm „Sitzungen“, Reiter „Ereignisse“ (Anmeldung, Abmeldung)",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Diagramm „Sitzungen“, Reiter „Ereignisse“ (Anmeldung, Abmeldung)",
           "sign": "An- oder Abmeldung eines oder mehrerer Benutzer kurz vor Beginn des Vorfalls"
         },
         {
           "when": ["scan"],
           "text": "Im Zeitraum lief ein Virenscan: prüfen, wie stark er zur Last beitrug und ob sein Zeitplan in die Arbeitszeit fällt",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Reiter „Ereignisse“ (Beginn und Ende des Scans), Reiter „Anwendungen“ (Anteil der Schutzsoftware; wurden Prozesse nicht gemessen: Task-Manager während des nächsten Scans); Verwaltung der Schutzsoftware: geplante Scans",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Reiter „Ereignisse“ (Beginn und Ende des Scans), Reiter „Anwendungen“ (Anteil der Schutzsoftware; wurden Prozesse nicht gemessen: Task-Manager während des nächsten Scans); Verwaltung der Schutzsoftware: geplante Scans",
           "sign": "Anteil der Schutzsoftware im Zeitraum deutlich über ihrem sonstigen Wert; geplanter Scan zu einer Zeit mit angemeldeten Benutzern"
         },
         {
           "when": ["event.defender"],
           "text": "Im Zeitraum meldete Microsoft Defender ein Ereignis: nachsehen, ob es eine Aktualisierung der Signaturen war, die Prozessor und Laufwerk kurz belastet",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Ereignisse im Zeitraum; Expertenansicht mit dem Zeitraum des Vorfalls, Reiter „Ereignisse“",
+          "where": "Vorfall, Abschnitt „Belege“: Ereignisse im Zeitraum; „Alle Messwerte“ mit dem Zeitraum des Vorfalls, Reiter „Ereignisse“",
           "sign": "Aktualisierung der Signaturen (Ereignis 2000) kurz vor Beginn des Vorfalls"
         },
         {
           "when": ["cause.security"],
           "text": "{security} war der größte Verbraucher: prüfen, was im Zeitraum untersucht wurde und ob Scan-Ausschlüsse fehlen",
-          "where": "Verwaltung der Schutzsoftware: Protokoll und Ausschlüsse der Echtzeitprüfung; Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“ (größter Anteil außerhalb der Schutzsoftware)",
+          "where": "Verwaltung der Schutzsoftware: Protokoll und Ausschlüsse der Echtzeitprüfung; Vorfall, Abschnitt „Wer oder was hat es verursacht“ (größter Anteil außerhalb der Schutzsoftware)",
           "sign": "Echtzeitprüfung ohne Scan-Ausschluss für Ordner mit vielen oder großen Dateien, die Anwendungen ständig lesen und schreiben"
         },
         {
@@ -926,13 +932,13 @@
         {
           "when": ["companion.security"],
           "text": "{security} lief als Begleiter mit: prüfen, ob die Dateien des größten I/O-Erzeugers im Zeitraum bei jedem Zugriff untersucht werden",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: größter I/O-Erzeuger im Fenster; Verwaltung der Schutzsoftware: Ausschlüsse der Echtzeitprüfung",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: größter I/O-Erzeuger im Fenster; Verwaltung der Schutzsoftware: Ausschlüsse der Echtzeitprüfung",
           "sign": "Prozess dieser Anwendung ohne Ausschluss, obwohl ihr Hersteller einen nennt"
         },
         {
           "when": ["cause.none"],
           "text": "Kein einzelner Verursacher: prüfen, ob sich viele Benutzer zugleich angemeldet oder dieselbe Anwendung gestartet haben",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Diagramm „Sitzungen“, Reiter „Ereignisse“ (Anmeldungen), Reiter „Sitzungen“",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Diagramm „Sitzungen“, Reiter „Ereignisse“ (Anmeldungen), Reiter „Sitzungen“",
           "sign": "Anmeldewelle oder Start derselben Anwendung in vielen Sitzungen kurz vor Beginn des Vorfalls"
         },
         {
@@ -946,7 +952,7 @@
         {
           "when": ["cause.nodata"],
           "text": "Für den Zeitraum liegen keine Prozessdaten vor: den Verursacher über die Minuten davor und danach eingrenzen",
-          "where": "Expertenansicht, Zeitraum um den Vorfall erweitern: Reiter „Prozesse“ und „Anwendungen“; Reiter „Messqualität“ (ausgelassene Schnappschüsse)",
+          "where": "„Alle Messwerte“, Zeitraum um den Vorfall erweitern: Reiter „Prozesse“ und „Anwendungen“; Reiter „Messqualität“ (ausgelassene Schnappschüsse)",
           "sign": "Prozess mit hoher I/O-Menge unmittelbar vor oder nach dem Vorfall"
         },
         {
@@ -964,7 +970,7 @@
         {
           "when": ["unmeasured.input.session"],
           "text": "Bei den Benutzern, die zu der Zeit angemeldet waren, erfragen, wer die Störung gespürt hat: die Eingabeverzögerung je Sitzung wurde nicht gemessen",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“",
           "sign": "Meldung über träge Eingaben oder verzögerten Bildaufbau ab {from} Uhr"
         },
         {
@@ -975,7 +981,7 @@
         },
         {
           "text": "Prüfen, ob zur gleichen Zeit der Arbeitsspeicher knapp war: Auslagern belastet das Systemlaufwerk",
-          "where": "Lagebild: Vorfall „Arbeitsspeicher des Servers knapp“ im selben Zeitraum; Expertenansicht, Reiter „Soll-Ist“: Zeile „Von Datenträger gelesene Seiten“",
+          "where": "Lagebild: Vorfall „Arbeitsspeicher des Servers knapp“ im selben Zeitraum; „Alle Messwerte“, Reiter „Soll-Ist“: Zeile „Von Datenträger gelesene Seiten“",
           "sign": "Arbeitsspeicher-Vorfall oder Wert der gelesenen Seiten über dem Soll im selben Zeitraum"
         },
         {
@@ -992,7 +998,7 @@
           "id": "disk.mcs-io-cache",
           "when": ["cause.none"],
           "text": "Wenn der Maschinenkatalog MCS I/O nutzt (Cache im Arbeitsspeicher mit Überlauf auf einen Datenträger): Größe der Datei mcsdif.vhdx und freien Platz auf dem Cache-Datenträger des Servers prüfen; nach der Praxisquelle Thomas Kötzing (2024) wird die Datei nicht wieder kleiner; sie zeigt also den höchsten Stand seit dem Start und nicht die aktuelle Belegung",
-          "where": "Expertenansicht: Abschnitt „Schreibcache (MCS)“, wenn die Aufzeichnung ihn gemessen hat (läuft das Laufwerk voll, meldet der Bericht das als eigenen Vorfall); Cache-Datenträger des Servers: Datei mcsdif.vhdx und freier Platz; Leistungsüberwachung: Indikatoren „Citrix MCS“, wo der Server sie hat; Citrix Studio: Maschinenkatalog",
+          "where": "„Alle Messwerte“: Abschnitt „Schreibcache (MCS)“, wenn die Aufzeichnung ihn gemessen hat (läuft das Laufwerk voll, meldet der Bericht das als eigenen Vorfall); Cache-Datenträger des Servers: Datei mcsdif.vhdx und freier Platz; Leistungsüberwachung: Indikatoren „Citrix MCS“, wo der Server sie hat; Citrix Studio: Maschinenkatalog",
           "sign": "Datei seit dem Start deutlich gewachsen (der Cache im Arbeitsspeicher ist übergelaufen) oder wenig freier Platz; läuft der Cache-Datenträger voll, werden die Sitzungen laut Citrix unbenutzbar; nach Manuel Winkel (2026) auch der umgekehrte Fall: ein angehängter Datenträger ohne die Datei mcsdif.vhdx und ohne Schreibzugriffe, dann arbeitet der Cache nicht",
           "source": "Citrix: Create machine catalogs"
         }
@@ -1071,7 +1077,7 @@
         {
           "when": ["cause.app"],
           "text": "Einordnen, ob {app} ein Ausreißer oder ein gewohnter Großverbraucher ist: Anteil im Vorfall {share}, sonst {baseline}",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“; Expertenansicht, Reiter „Anwendungen“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“; „Alle Messwerte“, Reiter „Anwendungen“",
           "sign": "Anteil im Vorfall weit über dem sonstigen Wert (Ausreißer) oder etwa gleich hoch (gewohnter Großverbraucher)"
         },
         {
@@ -1085,13 +1091,13 @@
         {
           "when": ["cause.app", "role.Profil"],
           "text": "{app} gehört zur Citrix Profilverwaltung: prüfen, ob zur Zeit des Vorfalls An- oder Abmeldungen liefen (dabei werden Profile geladen und zurückgeschrieben); nach James Rankin (2023) schreibt die Profilverwaltung bei der Abmeldung die Änderungen der Sitzung in den Profilcontainer zurück und kann ihn ab Version 2303 dabei verkleinern (Richtlinie „Enable VHD disk compaction“); beides belastet die Freigabe und verlängert die Abmeldung",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Diagramm „Sitzungen“, Reiter „Ereignisse“ (Anmeldung, Abmeldung)",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Diagramm „Sitzungen“, Reiter „Ereignisse“ (Anmeldung, Abmeldung)",
           "sign": "An- oder Abmeldung eines oder mehrerer Benutzer kurz vor Beginn des Vorfalls"
         },
         {
           "when": ["endpoint.slow"],
           "text": "Die Gegenstelle {endpoint} antwortete im Zeitraum langsam oder gar nicht: prüfen, ob sie der betroffene Dateiserver ist oder auf derselben Netzstrecke liegt",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Gegenstellen; Expertenansicht, Diagramm „Antwortzeit der Gegenstellen“",
+          "where": "Vorfall, Abschnitt „Belege“: Gegenstellen; „Alle Messwerte“, Diagramm „Antwortzeit der Gegenstellen“",
           "sign": "Antwortzeit der Gegenstelle im selben Zeitraum über dem Soll wie die der Freigabe"
         },
         {
@@ -1105,31 +1111,31 @@
         {
           "when": ["scan"],
           "text": "Im Zeitraum lief ein Virenscan: prüfen, wie stark er zur Last beitrug und ob sein Zeitplan in die Arbeitszeit fällt",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Reiter „Ereignisse“ (Beginn und Ende des Scans), Reiter „Anwendungen“ (Anteil der Schutzsoftware; wurden Prozesse nicht gemessen: Task-Manager während des nächsten Scans); Verwaltung der Schutzsoftware: geplante Scans",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Reiter „Ereignisse“ (Beginn und Ende des Scans), Reiter „Anwendungen“ (Anteil der Schutzsoftware; wurden Prozesse nicht gemessen: Task-Manager während des nächsten Scans); Verwaltung der Schutzsoftware: geplante Scans",
           "sign": "Anteil der Schutzsoftware im Zeitraum deutlich über ihrem sonstigen Wert; geplanter Scan zu einer Zeit mit angemeldeten Benutzern"
         },
         {
           "when": ["cause.security"],
           "text": "{security} war der größte Verbraucher: prüfen, was im Zeitraum untersucht wurde und ob Scan-Ausschlüsse fehlen",
-          "where": "Verwaltung der Schutzsoftware: Protokoll und Ausschlüsse der Echtzeitprüfung; Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“ (größter Anteil außerhalb der Schutzsoftware)",
+          "where": "Verwaltung der Schutzsoftware: Protokoll und Ausschlüsse der Echtzeitprüfung; Vorfall, Abschnitt „Wer oder was hat es verursacht“ (größter Anteil außerhalb der Schutzsoftware)",
           "sign": "Echtzeitprüfung ohne Scan-Ausschluss für Netzlaufwerke und Freigaben"
         },
         {
           "when": ["companion.security"],
           "text": "{security} lief als Begleiter mit: prüfen, ob die Dateien des größten I/O-Erzeugers im Zeitraum bei jedem Zugriff untersucht werden",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: größter I/O-Erzeuger im Fenster; Verwaltung der Schutzsoftware: Ausschlüsse der Echtzeitprüfung",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: größter I/O-Erzeuger im Fenster; Verwaltung der Schutzsoftware: Ausschlüsse der Echtzeitprüfung",
           "sign": "Prozess dieser Anwendung ohne Ausschluss, obwohl ihr Hersteller einen nennt"
         },
         {
           "when": ["cause.none"],
           "text": "Kein einzelner Verursacher: prüfen, ob viele Benutzer zugleich auf die Freigabe zugriffen",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Reiter „Sitzungen“, Diagramm „Freigabe-Antwortzeit“",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Reiter „Sitzungen“, Diagramm „Freigabe-Antwortzeit“",
           "sign": "Summe vieler Zugriffe ohne einzelne Sitzung mit hohem Anteil"
         },
         {
           "when": ["cause.nodata"],
           "text": "Für den Zeitraum liegen keine Prozessdaten vor: den Verursacher über die Minuten davor und danach eingrenzen",
-          "where": "Expertenansicht, Zeitraum um den Vorfall erweitern: Reiter „Prozesse“ und „Anwendungen“; Reiter „Messqualität“ (ausgelassene Schnappschüsse)",
+          "where": "„Alle Messwerte“, Zeitraum um den Vorfall erweitern: Reiter „Prozesse“ und „Anwendungen“; Reiter „Messqualität“ (ausgelassene Schnappschüsse)",
           "sign": "Prozess mit hoher I/O-Menge unmittelbar vor oder nach dem Vorfall"
         },
         {
@@ -1147,7 +1153,7 @@
         {
           "when": ["unmeasured.input.session"],
           "text": "Bei den Benutzern, die zu der Zeit angemeldet waren, erfragen, wer die Störung gespürt hat: die Eingabeverzögerung je Sitzung wurde nicht gemessen",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“",
           "sign": "Meldung über träge Eingaben oder verzögerten Bildaufbau ab {from} Uhr"
         },
         {
@@ -1274,7 +1280,7 @@
         {
           "when": ["cause.app"],
           "text": "Einordnen, ob {app} ein Ausreißer oder ein gewohnter Großverbraucher ist: Anteil im Vorfall {share}, sonst {baseline}",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“; Expertenansicht, Reiter „Anwendungen“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“; „Alle Messwerte“, Reiter „Anwendungen“",
           "sign": "Anteil im Vorfall weit über dem sonstigen Wert (Ausreißer) oder etwa gleich hoch (gewohnter Großverbraucher)"
         },
         {
@@ -1312,37 +1318,37 @@
         {
           "when": ["cause.app", "role.Profil"],
           "text": "{app} gehört zur Citrix Profilverwaltung: prüfen, ob zur Zeit des Vorfalls An- oder Abmeldungen liefen (dabei werden Profile geladen und zurückgeschrieben); nach James Rankin (2023) schreibt die Profilverwaltung bei der Abmeldung die Änderungen der Sitzung in den Profilcontainer zurück und kann ihn ab Version 2303 dabei verkleinern (Richtlinie „Enable VHD disk compaction“); beides belastet die Freigabe und verlängert die Abmeldung",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Diagramm „Sitzungen“, Reiter „Ereignisse“ (Anmeldung, Abmeldung)",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Diagramm „Sitzungen“, Reiter „Ereignisse“ (Anmeldung, Abmeldung)",
           "sign": "An- oder Abmeldung eines oder mehrerer Benutzer kurz vor Beginn des Vorfalls"
         },
         {
           "when": ["endpoint.slow"],
           "text": "Die Gegenstelle {endpoint} antwortete im Zeitraum langsam oder gar nicht: prüfen, ob sie der Dateiserver mit dem Profilspeicher ist oder auf derselben Netzstrecke liegt",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Gegenstellen; Expertenansicht, Diagramm „Antwortzeit der Gegenstellen“",
+          "where": "Vorfall, Abschnitt „Belege“: Gegenstellen; „Alle Messwerte“, Diagramm „Antwortzeit der Gegenstellen“",
           "sign": "Antwortzeit der Gegenstelle im selben Zeitraum über dem Soll wie die des Profilcontainers"
         },
         {
           "when": ["scan"],
           "text": "Im Zeitraum lief ein Virenscan: prüfen, wie stark er zur Last beitrug und ob sein Zeitplan in die Arbeitszeit fällt",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Reiter „Ereignisse“ (Beginn und Ende des Scans), Reiter „Anwendungen“ (Anteil der Schutzsoftware; wurden Prozesse nicht gemessen: Task-Manager während des nächsten Scans); Verwaltung der Schutzsoftware: geplante Scans",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Reiter „Ereignisse“ (Beginn und Ende des Scans), Reiter „Anwendungen“ (Anteil der Schutzsoftware; wurden Prozesse nicht gemessen: Task-Manager während des nächsten Scans); Verwaltung der Schutzsoftware: geplante Scans",
           "sign": "Anteil der Schutzsoftware im Zeitraum deutlich über ihrem sonstigen Wert; geplanter Scan zu einer Zeit mit angemeldeten Benutzern"
         },
         {
           "when": ["cause.security"],
           "text": "{security} war der größte Verbraucher: prüfen, was im Zeitraum untersucht wurde und ob Scan-Ausschlüsse fehlen",
-          "where": "Verwaltung der Schutzsoftware: Protokoll und Ausschlüsse der Echtzeitprüfung; Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“ (größter Anteil außerhalb der Schutzsoftware)",
+          "where": "Verwaltung der Schutzsoftware: Protokoll und Ausschlüsse der Echtzeitprüfung; Vorfall, Abschnitt „Wer oder was hat es verursacht“ (größter Anteil außerhalb der Schutzsoftware)",
           "sign": "Echtzeitprüfung ohne Scan-Ausschluss für die Containerdateien des Profilspeichers"
         },
         {
           "when": ["companion.security"],
           "text": "{security} lief als Begleiter mit: prüfen, ob die Dateien des größten I/O-Erzeugers im Zeitraum bei jedem Zugriff untersucht werden",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: größter I/O-Erzeuger im Fenster; Verwaltung der Schutzsoftware: Ausschlüsse der Echtzeitprüfung",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: größter I/O-Erzeuger im Fenster; Verwaltung der Schutzsoftware: Ausschlüsse der Echtzeitprüfung",
           "sign": "Prozess dieser Anwendung ohne Ausschluss, obwohl ihr Hersteller einen nennt"
         },
         {
           "when": ["cause.none"],
           "text": "Kein einzelner Verursacher in der Sitzung: prüfen, ob mehrere Anwendungen zugleich auf das Profil zugriffen (Anmeldung, Start vieler Anwendungen)",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Reiter „Sitzungen“, Sitzung des Benutzers; Reiter „Ereignisse“ (Anmeldung)",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Reiter „Sitzungen“, Sitzung des Benutzers; Reiter „Ereignisse“ (Anmeldung)",
           "sign": "Anmeldung oder Start mehrerer Anwendungen kurz vor Beginn des Vorfalls"
         },
         {
@@ -1356,7 +1362,7 @@
         {
           "when": ["cause.nodata"],
           "text": "Für den Zeitraum liegen keine Prozessdaten vor: den Verursacher über die Minuten davor und danach eingrenzen",
-          "where": "Expertenansicht, Zeitraum um den Vorfall erweitern: Reiter „Prozesse“ und „Anwendungen“; Reiter „Messqualität“ (ausgelassene Schnappschüsse)",
+          "where": "„Alle Messwerte“, Zeitraum um den Vorfall erweitern: Reiter „Prozesse“ und „Anwendungen“; Reiter „Messqualität“ (ausgelassene Schnappschüsse)",
           "sign": "Prozess der Sitzung mit hoher I/O-Menge unmittelbar vor oder nach dem Vorfall"
         },
         {
@@ -1374,7 +1380,7 @@
         {
           "when": ["unmeasured.input.session"],
           "text": "Bei den Benutzern, die zu der Zeit angemeldet waren, erfragen, wer die Störung gespürt hat: die Eingabeverzögerung je Sitzung wurde nicht gemessen",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls, Reiter „Sitzungen“",
           "sign": "Meldung über träge Eingaben oder verzögerten Bildaufbau ab {from} Uhr"
         },
         {
@@ -1385,7 +1391,7 @@
         },
         {
           "text": "Prüfen, ob zur gleichen Zeit auch andere Profilcontainer oder Freigaben desselben Dateiservers langsam waren",
-          "where": "Lagebild: Zeitleiste und Vorfälle im selben Zeitraum; Expertenansicht mit dem Zeitraum des Vorfalls: Diagramme „Datenträger-Antwortzeit“ und „Freigabe-Antwortzeit“",
+          "where": "Lagebild: Zeitleiste und Vorfälle im selben Zeitraum; „Alle Messwerte“ mit dem Zeitraum des Vorfalls: Diagramme „Datenträger-Antwortzeit“ und „Freigabe-Antwortzeit“",
           "sign": "Verzögerung bei mehreren Profilcontainern oder bei der Freigabe des Profilspeichers zugleich: Ursache beim Dateiserver oder im Netz"
         },
         {
@@ -1481,19 +1487,19 @@
         {
           "when": ["endpoint.slow"],
           "text": "Die Gegenstelle {endpoint} antwortete im Zeitraum langsam oder gar nicht: zuerst ihre Antwortzeit vor und nach dem Vorfall vergleichen, dann bei ihrer Betreuung nachfragen, was dort ab {from} Uhr los war",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Gegenstellen; Expertenansicht über die gesamte Messung: Diagramm „Antwortzeit der Gegenstellen“",
+          "where": "Vorfall, Abschnitt „Belege“: Gegenstellen; „Alle Messwerte“ über die gesamte Messung: Diagramm „Antwortzeit der Gegenstellen“",
           "sign": "Antwortzeit der Gegenstelle nur im Zeitraum des Vorfalls über dem Soll; Störung, Lastspitze oder Wartung dort im selben Zeitraum"
         },
         {
           "when": ["scan"],
           "text": "Im Zeitraum lief ein Virenscan: prüfen, ob er den ganzen Vorfall über lief und ob die Verzögerung auch sonst mit dem geplanten Scan zusammenfällt",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Reiter „Ereignisse“ (Beginn und Ende des Scans); Lagebild und Berichte anderer Tage; Verwaltung der Schutzsoftware: geplante Scans",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Reiter „Ereignisse“ (Beginn und Ende des Scans); Lagebild und Berichte anderer Tage; Verwaltung der Schutzsoftware: geplante Scans",
           "sign": "Scan-Beginn vor {from} Uhr und Scan-Ende nach {to} Uhr; Verzögerung auch an anderen Tagen zur Zeit des geplanten Scans"
         },
         {
           "when": ["event.applocker"],
           "text": "Im Zeitraum hat AppLocker eine Ausführung blockiert: prüfen, welche Datei betroffen war und ob sie zu der Anwendung gehört, in der die Benutzer warteten",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Ereignisse im Zeitraum; Ereignisanzeige: Anwendungs- und Dienstprotokolle > Microsoft > Windows > AppLocker",
+          "where": "Vorfall, Abschnitt „Belege“: Ereignisse im Zeitraum; Ereignisanzeige: Anwendungs- und Dienstprotokolle > Microsoft > Windows > AppLocker",
           "sign": "Ereignis 8004 oder 8007 mit dem Pfad einer Datei dieser Anwendung; nach Manuel Winkel (2026) auch für Anwendungen, die vorher auf demselben Server liefen: steht in WEM Application Security der „Rule Enforcement Mode“ auf „Overwrite“, ersetzt die Anmeldung eines anderen Benutzers die AppLocker-Regeln des Servers"
         },
         {
@@ -1524,7 +1530,7 @@
         },
         {
           "text": "Feststellen, in welcher Anwendung die Benutzer warteten und ob es bei allen dieselbe war",
-          "where": "Vorfallsansicht, Abschnitte „Wer oder was hat es verursacht“ und „Belege“ (Prozesse mit der höchsten Eingabeverzögerung); wurden Prozesse nicht gemessen: Rückfrage bei den betroffenen Benutzern",
+          "where": "Vorfall, Abschnitte „Wer oder was hat es verursacht“ und „Belege“ (Prozesse mit der höchsten Eingabeverzögerung); wurden Prozesse nicht gemessen: Rückfrage bei den betroffenen Benutzern",
           "sign": "Anwendung, die bei allen betroffenen Sitzungen dieselbe ist"
         },
         {
@@ -1549,6 +1555,7 @@
         },
         {
           "id": "delay.many.energiesparplan",
+          "health": "operation.powerPlan",
           "text": "Energiesparplan des Servers feststellen",
           "where": "Systemsteuerung > Energieoptionen oder „powercfg /getactivescheme“ in einer Eingabeaufforderung",
           "sign": "Plan „Ausbalanciert“ oder ein Sparplan statt „Höchstleistung“: die Praxisquellen Carl Stalhood und BIS-F stellen für Citrix-Server „Höchstleistung“ ein; Microsoft liefert Windows Server mit „Ausbalanciert“ aus, VMware rät zu „Höchstleistung“ bei der Suche nach der Ursache von Leistungs- und Latenzproblemen",
@@ -1571,7 +1578,7 @@
         {
           "id": "delay.many.vmware-host-rechenzeit",
           "text": "Prüfen lassen, ob der VMware-Host dem Server Rechenzeit entzogen hat: die CPU-Bereitschaft (Ready) ist ein Zähler des VMware-Hosts; nach Angabe von VMware zeigt ein anhaltend hoher Wert meist einen Engpass am Host; die Messwerte im Server zeigen das nur zum Teil; die Praxisquelle GO-EUC (2026) wertet dazu auch CPU-Latenz und Co-Stop des VMware-Hosts aus",
-          "where": "Expertenansicht, Reiter „Soll-Ist“: Zeile „Entzogene CPU-Zeit je vCPU“; vCenter, Leistungsdiagramm der virtuellen Maschine im Zeitraum des Vorfalls: CPU-Bereitschaft (Ready), CPU-Latenz, Co-Stop",
+          "where": "„Alle Messwerte“, Reiter „Soll-Ist“: Zeile „Entzogene CPU-Zeit je vCPU“; vCenter, Leistungsdiagramm der virtuellen Maschine im Zeitraum des Vorfalls: CPU-Bereitschaft (Ready), CPU-Latenz, Co-Stop",
           "sign": "Anhaltend erhöhte CPU-Bereitschaft im Zeitraum des Vorfalls; die Betreuung von VMware ordnet die Werte ein (die Stufen der Praxisquelle stammen aus einem Labortest von 2026 mit Windows 11 und einer Sitzung je Maschine)",
           "source": "VMware: Rightsizing virtual machines on ESXi 8.0: vCPU, memory, and CPU topology guidance"
         },
@@ -1607,6 +1614,7 @@
         },
         {
           "id": "delay.many.energiesparplan-hoechstleistung",
+          "health": "operation.powerPlan",
           "text": "Energiesparplan „Höchstleistung“ einstellen (bei nicht persistenten Servern im Master-Image, danach die Server neu bereitstellen); die Praxisquelle BIS-F stellt ihn beim Versiegeln des Master-Image so ein, während Microsoft Windows Server mit „Ausbalanciert“ ausliefert und VMware „Höchstleistung“ bei der Suche nach der Ursache von Leistungs- und Latenzproblemen rät",
           "precondition": "ein anderer Energiesparplan als „Höchstleistung“ aktiv ist",
           "source": "BIS-F (Empfehlung aus der Praxis): 97_PrepBISF_PRE_BaseImage.ps1"
@@ -1640,19 +1648,19 @@
         {
           "when": ["endpoint.slow"],
           "text": "Die Gegenstelle {endpoint} antwortete im Zeitraum langsam oder gar nicht: prüfen, ob die Anwendung des Benutzers mit ihr arbeitet",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Gegenstellen; Expertenansicht mit dem Zeitraum des Vorfalls, Diagramm „Antwortzeit der Gegenstellen“",
+          "where": "Vorfall, Abschnitt „Belege“: Gegenstellen; „Alle Messwerte“ mit dem Zeitraum des Vorfalls, Diagramm „Antwortzeit der Gegenstellen“",
           "sign": "Anwendung, die auf diese Gegenstelle zugreift (zum Beispiel Datenbank der Fachanwendung, Proxy, Dateiserver)"
         },
         {
           "when": ["scan"],
           "text": "Im Zeitraum lief ein Virenscan: prüfen, ob er den ganzen Vorfall über lief und ob die Verzögerung auch sonst mit dem geplanten Scan zusammenfällt",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Reiter „Ereignisse“ (Beginn und Ende des Scans); Lagebild und Berichte anderer Tage; Verwaltung der Schutzsoftware: geplante Scans",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Reiter „Ereignisse“ (Beginn und Ende des Scans); Lagebild und Berichte anderer Tage; Verwaltung der Schutzsoftware: geplante Scans",
           "sign": "Scan-Beginn vor {from} Uhr und Scan-Ende nach {to} Uhr; Verzögerung auch an anderen Tagen zur Zeit des geplanten Scans"
         },
         {
           "when": ["event.applocker"],
           "text": "Im Zeitraum hat AppLocker eine Ausführung blockiert: prüfen, welche Datei betroffen war und ob sie zu der Anwendung gehört, in der der Benutzer wartete",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Ereignisse im Zeitraum; Ereignisanzeige: Anwendungs- und Dienstprotokolle > Microsoft > Windows > AppLocker",
+          "where": "Vorfall, Abschnitt „Belege“: Ereignisse im Zeitraum; Ereignisanzeige: Anwendungs- und Dienstprotokolle > Microsoft > Windows > AppLocker",
           "sign": "Ereignis 8004 oder 8007 mit dem Pfad einer Datei dieser Anwendung; nach Manuel Winkel (2026) auch für Anwendungen, die vorher auf demselben Server liefen: steht in WEM Application Security der „Rule Enforcement Mode“ auf „Overwrite“, ersetzt die Anmeldung eines anderen Benutzers die AppLocker-Regeln des Servers"
         },
         {
@@ -1683,12 +1691,12 @@
         },
         {
           "text": "Feststellen, in welcher Anwendung der Benutzer wartete, und ihn fragen, was er zu der Zeit getan hat",
-          "where": "Vorfallsansicht, Abschnitte „Wer war betroffen“ und „Belege“ (Prozesse mit der höchsten Eingabeverzögerung); wurden Prozesse nicht gemessen: Rückfrage beim Benutzer",
+          "where": "Vorfall, Abschnitte „Wer war betroffen“ und „Belege“ (Prozesse mit der höchsten Eingabeverzögerung); wurden Prozesse nicht gemessen: Rückfrage beim Benutzer",
           "sign": "Vorgang, der die Anwendung beschäftigt: große Datei, Suche, Bericht, Makro, Druck oder Webseite"
         },
         {
           "text": "Dauer und Höhe der Verzögerung einordnen: ein einzelner kurzer Ausschlag ist meist ohne Bedeutung",
-          "where": "Kopf der Vorfallsansicht: Dauer; Abschnitt „Was war los“: Diagramm der Eingabeverzögerung",
+          "where": "Kopf der Vorfall: Dauer; Abschnitt „Was war los“: Diagramm der Eingabeverzögerung",
           "sign": "Dauer von wenigen Sekunden ohne Wiederholung (unbedeutend) oder Verzögerung über Minuten und wiederholt (bedeutsam)"
         },
         {
@@ -1698,6 +1706,7 @@
         },
         {
           "id": "delay.single.energiesparplan",
+          "health": "operation.powerPlan",
           "text": "Energiesparplan des Servers feststellen",
           "where": "Systemsteuerung > Energieoptionen oder „powercfg /getactivescheme“ in einer Eingabeaufforderung",
           "sign": "Plan „Ausbalanciert“ oder ein Sparplan statt „Höchstleistung“: die Praxisquellen Carl Stalhood und BIS-F stellen für Citrix-Server „Höchstleistung“ ein; Microsoft liefert Windows Server mit „Ausbalanciert“ aus, VMware rät zu „Höchstleistung“ bei der Suche nach der Ursache von Leistungs- und Latenzproblemen",
@@ -1706,7 +1715,7 @@
         {
           "id": "delay.single.anwendung-wartete-laengere",
           "text": "Prüfen, ob die Anwendung, in der der Benutzer wartete, über längere Zeit etwa einen ganzen Prozessor belegte (ihr Anteil an der gesamten CPU entspricht dann 100 % geteilt durch die Zahl der logischen Prozessoren): eine Anwendung, die nur einen Prozessor nutzen kann, ist dann an ihrer Grenze, auch wenn der Server insgesamt wenig Last hat; die Praxisquelle Trentent Tye (2015, XenApp 6.5) fand in einem solchen Fall ein Modul eines anderen Produkts in der Anwendung als Ursache; gehören die Threads mit hoher Last zu einem solchen Modul, dessen Betreuung und den Hersteller der Anwendung ansprechen",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls, Reiter „Prozesse“: Prozessoranteil der Anwendung; Process Explorer: Threads des Prozesses und die Module, zu denen sie gehören",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls, Reiter „Prozesse“: Prozessoranteil der Anwendung; Process Explorer: Threads des Prozesses und die Module, zu denen sie gehören",
           "sign": "Anteil der Anwendung über längere Zeit gleichbleibend bei etwa einem Prozessor; Threads mit hoher Last gehören zu einem Modul eines anderen Produkts (Anmeldung, Schutz, Überwachung)",
           "source": "Trentent Tye (Empfehlung aus der Praxis): Help! My Citrix application is running slow (Meditech, Citrix, Imprivata)"
         },
@@ -1760,6 +1769,7 @@
         },
         {
           "id": "delay.single.energiesparplan-hoechstleistung",
+          "health": "operation.powerPlan",
           "text": "Energiesparplan „Höchstleistung“ einstellen (bei nicht persistenten Servern im Master-Image, danach die Server neu bereitstellen); die Praxisquelle BIS-F stellt ihn beim Versiegeln des Master-Image so ein, während Microsoft Windows Server mit „Ausbalanciert“ ausliefert und VMware „Höchstleistung“ bei der Suche nach der Ursache von Leistungs- und Latenzproblemen rät",
           "precondition": "ein anderer Energiesparplan als „Höchstleistung“ aktiv ist",
           "source": "BIS-F (Empfehlung aus der Praxis): 97_PrepBISF_PRE_BaseImage.ps1"
@@ -1795,12 +1805,12 @@
         },
         {
           "text": "Feststellen, welcher Benutzer betroffen ist und von wo und wie er arbeitet (Büro, Homeoffice, Außenstelle; WLAN oder Kabel; VPN)",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Benutzer und Messwert; Expertenansicht, Reiter „Sitzungen“: Client und ICA Round Trip",
+          "where": "Vorfall, Abschnitt „Belege“: Benutzer und Messwert; „Alle Messwerte“, Reiter „Sitzungen“: Client und ICA Round Trip",
           "sign": "Arbeitsplatz außerhalb des Büronetzes, WLAN oder VPN"
         },
         {
           "text": "Prüfen, ob andere Benutzer vom selben Standort oder über denselben Zugang ebenfalls erhöhte Werte haben",
-          "where": "Expertenansicht, Reiter „Sitzungen“: ICA Round Trip je Sitzung; Citrix Director",
+          "where": "„Alle Messwerte“, Reiter „Sitzungen“: ICA Round Trip je Sitzung; Citrix Director",
           "sign": "Wert über dem Soll bei mehreren Benutzern desselben Standorts: Ursache in der Netzstrecke des Standorts, nicht beim einzelnen Benutzer"
         },
         {
@@ -1854,7 +1864,7 @@
         {
           "when": ["cause.app"],
           "text": "Prüfen, was {app} in der Sitzung von {user} dauerhaft tut: die Anwendung hat über die ganze Dauer des Zustands den größten Anteil",
-          "where": "Task-Manager auf dem Server: Registerkarte „Benutzer“, Eintrag des Benutzers aufklappen (Prozesse von Diensten: Registerkarte „Details“); Expertenansicht, Reiter „Prozesse“: Verlauf der Anwendung",
+          "where": "Task-Manager auf dem Server: Registerkarte „Benutzer“, Eintrag des Benutzers aufklappen (Prozesse von Diensten: Registerkarte „Details“); „Alle Messwerte“, Reiter „Prozesse“: Verlauf der Anwendung",
           "sign": "Anteil der Anwendung über die ganze Dauer des Zustands gleich hoch, auch ohne Arbeit des Benutzers; beim Arbeitsspeicher nach Benny Tritsch (2024): ein Speicherleck zeigt sich erst über Stunden bis Tage, auf nicht persistenten Servern endet der beobachtete Zeitraum mit jedem Neustart"
         },
         {
@@ -1866,13 +1876,13 @@
         {
           "when": ["cause.none", "lead.cpu"],
           "text": "Kein einzelner Verursacher: Auslegung des Servers für den Prozessor prüfen (Sitzungen je Server, Prozessoren der virtuellen Maschine)",
-          "where": "Expertenansicht über die gesamte Messung: Kacheln und Diagramme; Reiter „Sitzungen“; nach GO-EUC (Labortest von 2026) und Manuel Winkel (2018) mit der Betreuung von VMware in vCenter vergleichen, ob Prozessoren und Arbeitsspeicher des Servers in einen NUMA-Knoten des VMware-Hosts passen (Prozessorsockel mit eigenem Arbeitsspeicher)",
+          "where": "„Alle Messwerte“ über die gesamte Messung: Kacheln und Diagramme; Reiter „Sitzungen“; nach GO-EUC (Labortest von 2026) und Manuel Winkel (2018) mit der Betreuung von VMware in vCenter vergleichen, ob Prozessoren und Arbeitsspeicher des Servers in einen NUMA-Knoten des VMware-Hosts passen (Prozessorsockel mit eigenem Arbeitsspeicher)",
           "sign": "Auslastung über die ganze Dauer des Zustands über dem Soll bei üblicher Zahl von Sitzungen"
         },
         {
           "when": ["cause.none", "lead.memory"],
           "text": "Kein einzelner Verursacher: Auslegung des Servers für den Arbeitsspeicher prüfen (Sitzungen je Server, Arbeitsspeicher der virtuellen Maschine)",
-          "where": "Expertenansicht über die gesamte Messung: Kacheln und Diagramme; Reiter „Sitzungen“; wenn der Maschinenkatalog MCS I/O nutzt (Cache im Arbeitsspeicher mit Überlauf auf einen Datenträger), in Citrix Studio am Maschinenkatalog die Größe des Caches nachsehen und vom Arbeitsspeicher des Servers abziehen: laut Citrix ist der Cache Teil des Arbeitsspeichers der Maschine; nach GO-EUC (Test von 2020 mit Windows 10 und einer einzelnen Maschine) belegt ihn der Treiber von MCS I/O, und Windows kann ihn nicht nutzen",
+          "where": "„Alle Messwerte“ über die gesamte Messung: Kacheln und Diagramme; Reiter „Sitzungen“; wenn der Maschinenkatalog MCS I/O nutzt (Cache im Arbeitsspeicher mit Überlauf auf einen Datenträger), in Citrix Studio am Maschinenkatalog die Größe des Caches nachsehen und vom Arbeitsspeicher des Servers abziehen: laut Citrix ist der Cache Teil des Arbeitsspeichers der Maschine; nach GO-EUC (Test von 2020 mit Windows 10 und einer einzelnen Maschine) belegt ihn der Treiber von MCS I/O, und Windows kann ihn nicht nutzen",
           "sign": "Auslastung über die ganze Dauer des Zustands über dem Soll bei üblicher Zahl von Sitzungen; mit MCS I/O: Arbeitsspeicher der Server abzüglich des Caches reicht für die Sitzungen nicht"
         },
         {
@@ -1898,19 +1908,19 @@
         {
           "when": ["lead.disk"],
           "text": "Speichersystem unter der virtuellen Maschine prüfen lassen: {resource} antwortet dauerhaft langsamer als das Soll",
-          "where": "vCenter: Leistungsdiagramme der virtuellen Maschine und des Datenspeichers; Expertenansicht über die gesamte Messung: Diagramm „Datenträger-Antwortzeit“",
+          "where": "vCenter: Leistungsdiagramme der virtuellen Maschine und des Datenspeichers; „Alle Messwerte“ über die gesamte Messung: Diagramm „Datenträger-Antwortzeit“",
           "sign": "Antwortzeit über die ganze Dauer des Zustands über dem Soll, auch in Zeiten mit wenigen Zugriffen"
         },
         {
           "when": ["lead.disk"],
           "text": "Prüfen, ob dauerhaftes Auslagern das Laufwerk belastet",
-          "where": "Expertenansicht, Reiter „Soll-Ist“: Zeilen „RAM-Auslastung“ und „Von Datenträger gelesene Seiten“",
+          "where": "„Alle Messwerte“, Reiter „Soll-Ist“: Zeilen „RAM-Auslastung“ und „Von Datenträger gelesene Seiten“",
           "sign": "Wert der gelesenen Seiten über die ganze Dauer des Zustands über dem Soll"
         },
         {
           "when": ["lead.share"],
           "text": "Dateiserver und Netzstrecke dorthin prüfen lassen: {resource} antwortet dauerhaft langsamer als das Soll",
-          "where": "Überwachung des Dateiservers (Prozessor, Laufwerke, Sicherung); Expertenansicht über die gesamte Messung: Diagramm „Freigabe-Antwortzeit“",
+          "where": "Überwachung des Dateiservers (Prozessor, Laufwerke, Sicherung); „Alle Messwerte“ über die gesamte Messung: Diagramm „Freigabe-Antwortzeit“",
           "sign": "Antwortzeit über die ganze Dauer des Zustands über dem Soll, auch in Zeiten mit wenigen Zugriffen"
         },
         {
@@ -1922,19 +1932,19 @@
         {
           "when": ["lead.profile"],
           "text": "Dateiserver mit dem Profilspeicher und die Netzstrecke dorthin prüfen lassen: {resource} antwortet dauerhaft langsamer als das Soll",
-          "where": "Überwachung des Dateiservers (Prozessor, Laufwerke, Sicherung); Expertenansicht über die gesamte Messung: Diagramme „Datenträger-Antwortzeit“ und „Freigabe-Antwortzeit“",
+          "where": "Überwachung des Dateiservers (Prozessor, Laufwerke, Sicherung); „Alle Messwerte“ über die gesamte Messung: Diagramme „Datenträger-Antwortzeit“ und „Freigabe-Antwortzeit“",
           "sign": "Antwortzeit über die ganze Dauer des Zustands über dem Soll, auch in Zeiten mit wenigen Zugriffen"
         },
         {
           "when": ["lead.profile"],
           "text": "Größe dieses Profilcontainers prüfen und seine Antwortzeit mit der anderer Profilcontainer vergleichen",
-          "where": "Profilspeicher auf dem Dateiserver: Containerdateien; Expertenansicht über die gesamte Messung: Diagramm „Datenträger-Antwortzeit“",
+          "where": "Profilspeicher auf dem Dateiserver: Containerdateien; „Alle Messwerte“ über die gesamte Messung: Diagramm „Datenträger-Antwortzeit“",
           "sign": "Nur dieser Profilcontainer dauerhaft langsam (Ursache bei seinem Inhalt oder seiner Größe) oder alle (Ursache beim Dateiserver oder im Netz); nach Aaron Parker (2019) wächst ein Container mit der Nutzung und schrumpft nicht von selbst; eine Datei viel größer als die Daten darin enthält Leerraum, der erst beim Verkleinern des Containers frei wird"
         },
         {
           "when": ["cause.nodata"],
           "text": "Für den Zeitraum liegen keine Prozessdaten vor: den Verursacher über die Minuten davor und danach eingrenzen",
-          "where": "Expertenansicht, Zeitraum um den Vorfall erweitern: Reiter „Prozesse“ und „Anwendungen“; Reiter „Messqualität“ (ausgelassene Schnappschüsse)",
+          "where": "„Alle Messwerte“, Zeitraum um den Vorfall erweitern: Reiter „Prozesse“ und „Anwendungen“; Reiter „Messqualität“ (ausgelassene Schnappschüsse)",
           "sign": "Prozess mit hohem Anteil in den Minuten mit Prozessdaten"
         },
         {
@@ -1951,7 +1961,7 @@
         },
         {
           "text": "Verlauf des betroffenen Messwerts über die ganze Messung ansehen",
-          "where": "Expertenansicht über die gesamte Messung: Kachel und Diagramm des Messwerts; Reiter „Soll-Ist“: Zeitanteile",
+          "where": "„Alle Messwerte“ über die gesamte Messung: Kachel und Diagramm des Messwerts; Reiter „Soll-Ist“: Zeitanteile",
           "sign": "Wert fast durchgehend über dem Soll statt nur in einzelnen Spitzen"
         }
       ],
@@ -2027,27 +2037,27 @@
         {
           "when": ["pattern.resource"],
           "text": "Speichermangel als Ursache prüfen: der Absturz fiel in eine Zeit mit knappem Arbeitsspeicher",
-          "where": "Lagebild: Vorfall „Arbeitsspeicher des Servers knapp“ im selben Zeitraum; Expertenansicht, Reiter „Soll-Ist“: RAM- und Commit-Auslastung",
+          "where": "Lagebild: Vorfall „Arbeitsspeicher des Servers knapp“ im selben Zeitraum; „Alle Messwerte“, Reiter „Soll-Ist“: RAM- und Commit-Auslastung",
           "sign": "Arbeitsspeicher-Vorfall kurz vor dem Ereignis oder Fehlercode für eine fehlgeschlagene Speicheranforderung"
         },
         {
           "when": ["pattern.afterhang"],
           "text": "Die Anwendung reagierte vor dem Absturz nicht mehr und wurde beendet: die Ursache wie bei einem Hänger suchen (worauf wartete die Anwendung)",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Wurde nach Nichtreagieren beendet“; Lagebild: Vorfälle „Anwendung reagierte nicht mehr“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Wurde nach Nichtreagieren beendet“; Lagebild: Vorfälle „Anwendung reagierte nicht mehr“",
           "sign": "Hänger derselben Anwendung in derselben Sitzung höchstens zwei Minuten vor dem Absturz",
-          "whereQuick": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Wurde nach Nichtreagieren beendet“; Bereich „Vor dem Lesen“: Vorfälle „Anwendung reagierte nicht mehr“"
+          "whereQuick": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Wurde nach Nichtreagieren beendet“; Bereich „Vor dem Lesen“: Vorfälle „Anwendung reagierte nicht mehr“"
         },
         {
           "when": ["pattern.sharedmodule"],
           "text": "Dasselbe Modul war bei mehreren Anwendungen die Absturzstelle (welches, steht im Abschnitt „Wer oder was hat es verursacht“): feststellen, zu welchem Produkt es gehört (Add-in, Erweiterung, gemeinsame Komponente)",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Modul und betroffene Anwendungen; auf dem Server: Eigenschaften der Datei, Registerkarte „Details“; nach Guy Leech (2019) die Module vergleichen, die Produkte Dritter in die betroffenen Anwendungen laden, mit ihren Versionen (zum Beispiel Process Explorer, untere Ansicht „DLLs“, Spalte „Version“)",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Modul und betroffene Anwendungen; auf dem Server: Eigenschaften der Datei, Registerkarte „Details“; nach Guy Leech (2019) die Module vergleichen, die Produkte Dritter in die betroffenen Anwendungen laden, mit ihren Versionen (zum Beispiel Process Explorer, untere Ansicht „DLLs“, Spalte „Version“)",
           "sign": "Hersteller und Produktname in den Eigenschaften der Datei"
         },
         {
           "id": "crash.modul-eines-druckertreibers",
           "when": ["pattern.printdriver"],
           "text": "Ein fehlerhaftes Modul gehört zu einem installierten Druckertreiber (welches, steht im Abschnitt „Wer oder was hat es verursacht“): prüfen, ob die Richtlinie „Isolate print drivers from applications“ abgeschaltet ist",
-          "where": "Gruppenrichtlinie: Computerkonfiguration > Administrative Vorlagen > Drucker; Registrierung: HKLM\\Software\\Policies\\Microsoft\\Windows NT\\Printers, Wert ApplicationDriverIsolation; welcher Treiber beteiligt ist: Expertenansicht, Reiter „Drucken“",
+          "where": "Gruppenrichtlinie: Computerkonfiguration > Administrative Vorlagen > Drucker; Registrierung: HKLM\\Software\\Policies\\Microsoft\\Windows NT\\Printers, Wert ApplicationDriverIsolation; welcher Treiber beteiligt ist: „Alle Messwerte“, Reiter „Drucken“",
           "sign": "Richtlinie deaktiviert; sie verringert das Risiko, dass ein Fehler im Druckertreiber die Anwendung beendet, wirkt aber nur bei Anwendungen, die die Isolierung unterstützen, und erst nach deren Neustart (Microsoft beschreibt die Richtlinie für Windows 10 und 11)",
           "source": "Microsoft: Policy CSP - ADMX_Printing"
         },
@@ -2055,7 +2065,7 @@
           "id": "crash.hp-upd-version",
           "when": ["pattern.printdriver", "driver.vendor.HP"],
           "text": "Bei einem HP Universal Print Driver: Version mit den Versionshinweisen von HP vergleichen und nachlesen, ob das beobachtete Verhalten dort als behoben genannt ist",
-          "where": "Expertenansicht, Reiter „Drucken“: Version des Treibers; HP Universal Print Driver Release Notes",
+          "where": "„Alle Messwerte“, Reiter „Drucken“: Version des Treibers; HP Universal Print Driver Release Notes",
           "sign": "Eintrag in den Versionshinweisen, der das Verhalten in einer neueren Version als behoben nennt (dann rät HP zur Aktualisierung)",
           "source": "HP: HP Universal Print Driver Release Notes"
         },
@@ -2070,7 +2080,7 @@
         {
           "when": ["pattern.securitymodule"],
           "text": "Ein fehlerhaftes Modul gehört zur Schutzsoftware (welches, steht im Abschnitt „Wer oder was hat es verursacht“): deren Meldungen zur Uhrzeit des Absturzes ansehen",
-          "where": "Verwaltung der Schutzsoftware: Meldungen und blockierte Vorgänge; Vorfallsansicht, Abschnitt „Belege“",
+          "where": "Verwaltung der Schutzsoftware: Meldungen und blockierte Vorgänge; Vorfall, Abschnitt „Belege“",
           "sign": "Meldung der Schutzsoftware zur selben Zeit und zur selben Anwendung, auch über einen blockierten Vorgang"
         },
         {
@@ -2089,20 +2099,20 @@
         {
           "when": ["pattern.overlap"],
           "text": "Der Absturz fiel in den Zeitraum eines Leistungsvorfalls: auch dessen Anleitung ansehen, beide können dieselbe Ursache haben",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitgleich mit Vorfall …“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitgleich mit Vorfall …“",
           "sign": "Engpass oder Verzögerung im selben Zeitraum"
         },
         {
           "when": ["pattern.companion"],
           "text": "Zeitnahes Ereignis prüfen: höchstens zwei Minuten vor oder nach dem Absturz gab es ein weiteres Ereignis zu Datenträger, Dateiserver, Profil oder Schutzsoftware",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“; Expertenansicht, Reiter „Ereignisse“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“; „Alle Messwerte“, Reiter „Ereignisse“",
           "sign": "Ereignis kurz vor dem Vorfall, das dieselbe Anwendung, denselben Benutzer oder denselben Dateiserver betrifft",
-          "whereQuick": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“"
+          "whereQuick": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“"
         },
         {
           "when": ["pattern.none"],
           "text": "Kein Muster erkannt: den Fehler über Anwendung, Version, fehlerhaftes Modul und Fehlercode eingrenzen",
-          "where": "Vorfallsansicht, Abschnitt „Belege“; Ereignisanzeige, Protokoll „Anwendung“, Quelle „Application Error“",
+          "where": "Vorfall, Abschnitt „Belege“; Ereignisanzeige, Protokoll „Anwendung“, Quelle „Application Error“",
           "sign": "Modul oder Fehlercode, der bei jedem Absturz derselbe ist"
         },
         {
@@ -2129,12 +2139,12 @@
         },
         {
           "text": "Version der Anwendung und des fehlerhaften Moduls feststellen und mit dem Stand des Herstellers vergleichen",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Versionen; Programme und Features auf dem Server",
+          "where": "Vorfall, Abschnitt „Belege“: Versionen; Programme und Features auf dem Server",
           "sign": "Version älter als die vom Hersteller freigegebene; Eintrag zu diesem Fehler in den Versionshinweisen"
         },
         {
           "text": "Betroffene Benutzer fragen, was sie unmittelbar vor dem Absturz getan haben",
-          "where": "Vorfallsansicht, Abschnitt „Wer war betroffen“; nennt der Bericht keinen Benutzer: Meldungen der Benutzer zur Uhrzeit des Vorfalls; Rückfrage beim Benutzer, telefonisch oder über das Ticket",
+          "where": "Vorfall, Abschnitt „Wer war betroffen“; nennt der Bericht keinen Benutzer: Meldungen der Benutzer zur Uhrzeit des Vorfalls; Rückfrage beim Benutzer, telefonisch oder über das Ticket",
           "sign": "Arbeitsschritt, der jedem Absturz vorausgeht (Drucken, Öffnen einer bestimmten Datei, Export)"
         },
         {
@@ -2146,14 +2156,14 @@
         {
           "when": ["pattern.unchecked"],
           "text": "Absturz von Hand über Anwendung, Version, fehlerhaftes Modul und Fehlercode eingrenzen: mindestens ein Muster wurde nicht geprüft; welches und warum, steht bei der Ursache",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Angabe „Nicht geprüft“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Angabe „Nicht geprüft“",
           "sign": "Angabe „Nicht geprüft“ mit dem Muster und der Kategorie, die nicht gemessen wurde"
         },
         {
           "id": "crash.edge-haeufige-ursachen",
           "when": ["app.edge"],
           "text": "Die von Microsoft genannten häufigen Ursachen prüfen: verbliebene Hintergrundprozesse von Microsoft Edge, Grafiktreiber, beschädigtes Benutzerprofil des Browsers, defekte Installation",
-          "where": "Task-Manager auf dem Server: Prozesse msedge.exe, die nach dem Schließen aller Fenster weiterlaufen; Vorfallsansicht, Abschnitt „Belege“",
+          "where": "Task-Manager auf dem Server: Prozesse msedge.exe, die nach dem Schließen aller Fenster weiterlaufen; Vorfall, Abschnitt „Belege“",
           "sign": "Absturz nur bei einem Benutzer (Profil des Browsers) oder bei allen (Installation, Grafiktreiber)",
           "source": "Microsoft: Microsoft Edge stops responding or doesn't start"
         },
@@ -2161,7 +2171,7 @@
           "id": "crash.edge-einstellung-process-isolation",
           "when": ["app.edge"],
           "text": "Einstellung „Process Isolation“ von Microsoft Edge feststellen (Richtlinie ProcessIsolationEnabled, ab Version 151): laut Microsoft kann sie mit Software unverträglich sein, die in die Prozesse des Browsers eingreift",
-          "where": "Gruppenrichtlinien für Microsoft Edge: ProcessIsolationEnabled; Vorfallsansicht, Abschnitt „Belege“: fehlerhaftes Modul",
+          "where": "Gruppenrichtlinien für Microsoft Edge: ProcessIsolationEnabled; Vorfall, Abschnitt „Belege“: fehlerhaftes Modul",
           "sign": "Process Isolation eingeschaltet auf einem Server mit Software, die in den Browser eingreift (Microsoft nennt Virenschutz, Bildschirmleser und Fensterverwaltung)",
           "source": "Microsoft: Enable Process Isolation (ProcessIsolationEnabled)"
         },
@@ -2177,7 +2187,7 @@
           "id": "crash.applocker-webview2-runtime",
           "when": ["app.webview2"],
           "text": "Prüfen, ob AppLocker die WebView2-Runtime oder die Anwendung blockiert, die sie nutzt: laut Microsoft führt das zu leeren Ansichten und fehlenden Unterprozessen; trifft es zu, rät Microsoft, beide zuzulassen, bevorzugt mit Herausgeberregeln",
-          "where": "Ereignisanzeige: Anwendungs- und Dienstprotokolle > Microsoft > Windows > AppLocker; Expertenansicht, Reiter „Ereignisse“",
+          "where": "Ereignisanzeige: Anwendungs- und Dienstprotokolle > Microsoft > Windows > AppLocker; „Alle Messwerte“, Reiter „Ereignisse“",
           "sign": "Ausführung von msedgewebview2.exe oder der nutzenden Anwendung zur Zeit des Absturzes blockiert",
           "whereQuick": "Ereignisanzeige: Anwendungs- und Dienstprotokolle > Microsoft > Windows > AppLocker",
           "source": "Microsoft: Prevent security tools from blocking WebView2 apps"
@@ -2186,7 +2196,7 @@
           "id": "crash.webview2-software-module-prozesse",
           "when": ["app.webview2"],
           "text": "Prüfen, ob Software Module in die Prozesse von WebView2 lädt: laut Microsoft bricht das Einschleusen von Modulen in Renderer- und Grafikprozesse deren Schutzmodell und verursacht häufig Abstürze",
-          "where": "Vorfallsansicht, Abschnitte „Wer oder was hat es verursacht“ und „Belege“: fehlerhaftes Modul des Absturzes",
+          "where": "Vorfall, Abschnitte „Wer oder was hat es verursacht“ und „Belege“: fehlerhaftes Modul des Absturzes",
           "sign": "Modul des Absturzes, das weder zu Microsoft Edge WebView2 noch zu Windows gehört",
           "source": "Microsoft: Prevent security tools from blocking WebView2 apps"
         },
@@ -2194,7 +2204,7 @@
           "id": "crash.office-add-ins-ursache-vergleich",
           "when": ["app.office"],
           "text": "Add-ins von {app} als Ursache prüfen: zum Vergleich die Anwendung im abgesicherten Modus ohne Add-ins starten, wie Microsoft es für Leistungsprobleme rät",
-          "where": "In der Sitzung eines betroffenen Benutzers: Liste der Add-ins der Anwendung; Vorfallsansicht, Abschnitt „Belege“: fehlerhaftes Modul",
+          "where": "In der Sitzung eines betroffenen Benutzers: Liste der Add-ins der Anwendung; Vorfall, Abschnitt „Belege“: fehlerhaftes Modul",
           "sign": "Ausbleiben des Absturzes ohne Add-ins oder fehlerhaftes Modul eines Add-ins (Microsoft beschreibt den Test für Microsoft 365 Apps unter Windows 10)",
           "source": "Microsoft: Performance recommendations for Microsoft 365 Apps on Windows 10"
         },
@@ -2218,7 +2228,7 @@
           "id": "crash.outlook-add-ins-ursache-vergleich",
           "when": ["app.outlook"],
           "text": "Add-ins von {app} als Ursache prüfen: zum Vergleich die Anwendung im abgesicherten Modus ohne Add-ins starten, wie Microsoft es für Leistungsprobleme rät",
-          "where": "In der Sitzung eines betroffenen Benutzers: Liste der Add-ins der Anwendung; Vorfallsansicht, Abschnitt „Belege“: fehlerhaftes Modul",
+          "where": "In der Sitzung eines betroffenen Benutzers: Liste der Add-ins der Anwendung; Vorfall, Abschnitt „Belege“: fehlerhaftes Modul",
           "sign": "Ausbleiben des Absturzes ohne Add-ins oder fehlerhaftes Modul eines Add-ins (Microsoft beschreibt den Test für Microsoft 365 Apps unter Windows 10)",
           "source": "Microsoft: Performance recommendations for Microsoft 365 Apps on Windows 10"
         },
@@ -2234,7 +2244,7 @@
           "id": "crash.teams-schutz-ueberwachungs-dlp",
           "when": ["app.teams"],
           "text": "Prüfen, ob Schutz-, Überwachungs- oder DLP-Software in Teams eingreift: laut Microsoft kann solche Software Teams verlangsamen und unerwartet beenden",
-          "where": "Verwaltung der Schutzsoftware: Ausschlüsse und Meldungen zur Zeit des Vorfalls; Vorfallsansicht, Abschnitt „Belege“",
+          "where": "Verwaltung der Schutzsoftware: Ausschlüsse und Meldungen zur Zeit des Vorfalls; Vorfall, Abschnitt „Belege“",
           "sign": "Meldung oder Modul der Schutzsoftware zur Zeit des Absturzes; Prozesse von Teams ohne Ausschluss (Microsoft nennt für Schutzsoftware anderer Hersteller ms-teams.exe, msedgewebview2.exe, ms-teamsupdate.exe und msteams_autostarter.exe)",
           "source": "Microsoft: Include or exclude Teams from antivirus or DLP applications"
         },
@@ -2340,6 +2350,7 @@
         },
         {
           "id": "crash.printaurus-version-bringen",
+          "health": "print.mappingClientSupported",
           "when": ["app.printaurus"],
           "text": "PrinTaurus auf eine Version bringen, die AKI noch unterstützt (bei nicht persistenten Servern im Master-Image, danach die Server neu bereitstellen); laut AKI sind alle Versionen vor 6.2 zum 31. Dezember 2025 abgekündigt",
           "precondition": "der SmartSpread Client älter als Version 6.2 ist",
@@ -2377,7 +2388,7 @@
         {
           "when": ["pattern.resource"],
           "text": "Speichermangel als Ursache prüfen: der Hänger fiel in eine Zeit mit knappem Arbeitsspeicher",
-          "where": "Lagebild: Vorfall „Arbeitsspeicher des Servers knapp“ im selben Zeitraum; Expertenansicht, Reiter „Soll-Ist“: RAM- und Commit-Auslastung",
+          "where": "Lagebild: Vorfall „Arbeitsspeicher des Servers knapp“ im selben Zeitraum; „Alle Messwerte“, Reiter „Soll-Ist“: RAM- und Commit-Auslastung",
           "sign": "Arbeitsspeicher-Vorfall kurz vor dem Ereignis oder Fehlercode für eine fehlgeschlagene Speicheranforderung"
         },
         {
@@ -2395,15 +2406,15 @@
         {
           "when": ["pattern.overlap"],
           "text": "Der Hänger fiel in den Zeitraum eines Leistungsvorfalls: auch dessen Anleitung ansehen, beide können dieselbe Ursache haben",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitgleich mit Vorfall …“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitgleich mit Vorfall …“",
           "sign": "Engpass oder Verzögerung im selben Zeitraum"
         },
         {
           "when": ["pattern.companion"],
           "text": "Zeitnahes Ereignis prüfen: höchstens zwei Minuten vor oder nach dem Hänger gab es ein weiteres Ereignis zu Datenträger, Dateiserver, Profil oder Schutzsoftware",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“; Expertenansicht, Reiter „Ereignisse“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“; „Alle Messwerte“, Reiter „Ereignisse“",
           "sign": "Ereignis kurz vor dem Vorfall, das dieselbe Anwendung, denselben Benutzer oder denselben Dateiserver betrifft",
-          "whereQuick": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“"
+          "whereQuick": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“"
         },
         {
           "when": ["skipped.Prozesse", "affected.unknown", "pattern.unchecked"],
@@ -2429,15 +2440,15 @@
         },
         {
           "text": "Betroffene Benutzer fragen, was sie taten, als die Anwendung stehen blieb",
-          "where": "Vorfallsansicht, Abschnitt „Wer war betroffen“; nennt der Bericht keinen Benutzer: Meldungen der Benutzer zur Uhrzeit des Vorfalls; Rückfrage beim Benutzer, telefonisch oder über das Ticket",
+          "where": "Vorfall, Abschnitt „Wer war betroffen“; nennt der Bericht keinen Benutzer: Meldungen der Benutzer zur Uhrzeit des Vorfalls; Rückfrage beim Benutzer, telefonisch oder über das Ticket",
           "sign": "Arbeitsschritt mit Zugriff auf Netz, Datenbank, Drucker oder eine große Datei, der jedem Hänger vorausgeht"
         },
         {
           "text": "Prüfen, ob um dieselbe Zeit eine Verzögerung, eine langsame Freigabe oder eine langsame Gegenstelle gemessen wurde",
-          "where": "Lagebild: Zeitleiste um die Uhrzeit des Hängers; Expertenansicht, Diagramme „Freigabe-Antwortzeit“ und „Antwortzeit der Gegenstellen“",
+          "where": "Lagebild: Zeitleiste um die Uhrzeit des Hängers; „Alle Messwerte“, Diagramme „Freigabe-Antwortzeit“ und „Antwortzeit der Gegenstellen“",
           "sign": "Messwert über dem Soll kurz vor dem Hänger",
           "textQuick": "Prüfen, ob um dieselbe Zeit eine Verzögerung, eine langsame Freigabe oder eine langsame Gegenstelle bestand",
-          "whereQuick": "Leistungsüberwachung des Servers zur Uhrzeit des Hängers; in einem Bericht mit Messung: Expertenansicht, Diagramme „Freigabe-Antwortzeit“ und „Antwortzeit der Gegenstellen“",
+          "whereQuick": "Leistungsüberwachung des Servers zur Uhrzeit des Hängers; in einem Bericht mit Messung: „Alle Messwerte“, Diagramme „Freigabe-Antwortzeit“ und „Antwortzeit der Gegenstellen“",
           "signQuick": "Auffälliger Messwert kurz vor dem Hänger"
         },
         {
@@ -2449,14 +2460,14 @@
         {
           "when": ["pattern.unchecked"],
           "text": "Hänger von Hand eingrenzen (Arbeitsschritt, Uhrzeit, andere Störungen zur selben Zeit): mindestens ein Muster wurde nicht geprüft; welches und warum, steht bei der Ursache",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Angabe „Nicht geprüft“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Angabe „Nicht geprüft“",
           "sign": "Angabe „Nicht geprüft“ mit dem Muster und der Kategorie, die nicht gemessen wurde"
         },
         {
           "id": "hang.edge-haeufige-ursachen",
           "when": ["app.edge"],
           "text": "Die von Microsoft genannten häufigen Ursachen prüfen: verbliebene Hintergrundprozesse von Microsoft Edge, Grafiktreiber, beschädigtes Benutzerprofil des Browsers, defekte Installation",
-          "where": "Task-Manager auf dem Server: Prozesse msedge.exe, die nach dem Schließen aller Fenster weiterlaufen; Vorfallsansicht, Abschnitt „Belege“",
+          "where": "Task-Manager auf dem Server: Prozesse msedge.exe, die nach dem Schließen aller Fenster weiterlaufen; Vorfall, Abschnitt „Belege“",
           "sign": "Hänger nur bei einem Benutzer (Profil des Browsers) oder bei allen (Installation, Grafiktreiber)",
           "source": "Microsoft: Microsoft Edge stops responding or doesn't start"
         },
@@ -2464,7 +2475,7 @@
           "id": "hang.applocker-webview2-runtime",
           "when": ["app.webview2"],
           "text": "Prüfen, ob AppLocker die WebView2-Runtime oder die Anwendung blockiert, die sie nutzt: laut Microsoft führt das zu leeren Ansichten und fehlenden Unterprozessen; trifft es zu, rät Microsoft, beide zuzulassen, bevorzugt mit Herausgeberregeln",
-          "where": "Ereignisanzeige: Anwendungs- und Dienstprotokolle > Microsoft > Windows > AppLocker; Expertenansicht, Reiter „Ereignisse“",
+          "where": "Ereignisanzeige: Anwendungs- und Dienstprotokolle > Microsoft > Windows > AppLocker; „Alle Messwerte“, Reiter „Ereignisse“",
           "sign": "Ausführung von msedgewebview2.exe oder der nutzenden Anwendung zur Zeit des Hängers blockiert",
           "whereQuick": "Ereignisanzeige: Anwendungs- und Dienstprotokolle > Microsoft > Windows > AppLocker",
           "source": "Microsoft: Prevent security tools from blocking WebView2 apps"
@@ -2505,7 +2516,7 @@
           "id": "hang.teams-schutz-ueberwachungs-dlp",
           "when": ["app.teams"],
           "text": "Prüfen, ob Schutz-, Überwachungs- oder DLP-Software in Teams eingreift: laut Microsoft kann solche Software Teams verlangsamen und unerwartet beenden",
-          "where": "Verwaltung der Schutzsoftware: Ausschlüsse und Meldungen zur Zeit des Vorfalls; Vorfallsansicht, Abschnitt „Belege“",
+          "where": "Verwaltung der Schutzsoftware: Ausschlüsse und Meldungen zur Zeit des Vorfalls; Vorfall, Abschnitt „Belege“",
           "sign": "Meldung oder Modul der Schutzsoftware zur Zeit des Hängers; Prozesse von Teams ohne Ausschluss (Microsoft nennt für Schutzsoftware anderer Hersteller ms-teams.exe, msedgewebview2.exe, ms-teamsupdate.exe und msteams_autostarter.exe)",
           "source": "Microsoft: Include or exclude Teams from antivirus or DLP applications"
         },
@@ -2558,21 +2569,21 @@
         {
           "when": ["pattern.resource"],
           "text": "Speichermangel als Ursache prüfen: der Ausfall fiel in eine Zeit mit knappem Arbeitsspeicher",
-          "where": "Lagebild: Vorfall „Arbeitsspeicher des Servers knapp“ im selben Zeitraum; Expertenansicht, Reiter „Soll-Ist“: RAM- und Commit-Auslastung",
+          "where": "Lagebild: Vorfall „Arbeitsspeicher des Servers knapp“ im selben Zeitraum; „Alle Messwerte“, Reiter „Soll-Ist“: RAM- und Commit-Auslastung",
           "sign": "Arbeitsspeicher-Vorfall kurz vor dem Ereignis oder Fehlercode für eine fehlgeschlagene Speicheranforderung"
         },
         {
           "when": ["pattern.overlap"],
           "text": "Der Ausfall fiel in den Zeitraum eines Leistungsvorfalls: auch dessen Anleitung ansehen, beide können dieselbe Ursache haben",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitgleich mit Vorfall …“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitgleich mit Vorfall …“",
           "sign": "Engpass oder Verzögerung im selben Zeitraum"
         },
         {
           "when": ["pattern.companion"],
           "text": "Zeitnahes Ereignis prüfen: höchstens zwei Minuten vor oder nach dem Ausfall gab es ein weiteres Ereignis zu Datenträger, Dateiserver, Profil oder Schutzsoftware",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“; Expertenansicht, Reiter „Ereignisse“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“; „Alle Messwerte“, Reiter „Ereignisse“",
           "sign": "Ereignis kurz vor dem Vorfall, das dieselbe Anwendung, denselben Benutzer oder denselben Dateiserver betrifft",
-          "whereQuick": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“"
+          "whereQuick": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“"
         },
         {
           "when": ["before"],
@@ -2592,7 +2603,7 @@
         },
         {
           "text": "Prüfen, ob der Dienst wieder läuft",
-          "where": "Dienste-Konsole (services.msc) auf dem Server; Name des Dienstes: Vorfallsansicht, Abschnitt „Belege“",
+          "where": "Dienste-Konsole (services.msc) auf dem Server; Name des Dienstes: Vorfall, Abschnitt „Belege“",
           "sign": "Status des Dienstes nicht „Wird ausgeführt“"
         },
         {
@@ -2614,7 +2625,7 @@
         {
           "when": ["pattern.unchecked"],
           "text": "Ausfall von Hand eingrenzen (Meldungstext, Uhrzeit, andere Störungen zur selben Zeit): mindestens ein Muster wurde nicht geprüft; welches und warum, steht bei der Ursache",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Angabe „Nicht geprüft“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Angabe „Nicht geprüft“",
           "sign": "Angabe „Nicht geprüft“ mit dem Muster und der Kategorie, die nicht gemessen wurde"
         }
       ],
@@ -2653,7 +2664,7 @@
           "id": "print.modul-eines-druckertreibers",
           "when": ["pattern.printdriver"],
           "text": "Ein fehlerhaftes Modul gehört zu einem installierten Druckertreiber (welches, steht im Abschnitt „Wer oder was hat es verursacht“): feststellen, welcher Treiber beteiligt ist und ob jeder Absturz dieses Modul nennt",
-          "where": "Vorfallsansicht, Abschnitte „Wer oder was hat es verursacht“ und „Belege“; Expertenansicht, Reiter „Drucken“: Treiberliste, Spalte „An einem Vorfall beteiligt“; Ereignisanzeige, Protokoll „Anwendung“",
+          "where": "Vorfall, Abschnitte „Wer oder was hat es verursacht“ und „Belege“; „Alle Messwerte“, Reiter „Drucken“: Treiberliste, Spalte „An einem Vorfall beteiligt“; Ereignisanzeige, Protokoll „Anwendung“",
           "sign": "Eintrag „beteiligt“ bei einem Treiber; dasselbe Modul bei jedem Absturz",
           "source": "Citrix: Troubleshooting"
         },
@@ -2661,7 +2672,7 @@
           "id": "print.kein-muster-erkannt-treiber",
           "when": ["pattern.none"],
           "text": "Kein Muster erkannt: feststellen, welcher Treiber oder welche Druckwarteschlange das Problem auslöst; nach Thomas Kötzing (Fall von 2025) zeigt ein Speicherabbild von spoolsv.exe oder splwow64.exe vom nächsten Absturz die DLL des Druckertreibers; das Speicherabbild sichert und wertet die Betreuung dieses Servers aus, bei Bedarf mit dem Hersteller des Treibers",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Treiber, Drucker und Meldungstext; Expertenansicht, Reiter „Drucken“: Treiberliste und Druckwarteschlangen",
+          "where": "Vorfall, Abschnitt „Belege“: Treiber, Drucker und Meldungstext; „Alle Messwerte“, Reiter „Drucken“: Treiberliste und Druckwarteschlangen",
           "sign": "Problem nur mit einem Treiber oder nur an einer Druckwarteschlange",
           "source": "Microsoft: Troubleshooting scenarios for printing"
         },
@@ -2669,7 +2680,7 @@
           "id": "print.speichermangel-ursache-druckfehler",
           "when": ["pattern.resource"],
           "text": "Speichermangel als Ursache prüfen: der Druckfehler fiel in eine Zeit mit knappem Arbeitsspeicher",
-          "where": "Lagebild: Vorfall „Arbeitsspeicher des Servers knapp“ im selben Zeitraum; Expertenansicht, Reiter „Soll-Ist“: RAM- und Commit-Auslastung",
+          "where": "Lagebild: Vorfall „Arbeitsspeicher des Servers knapp“ im selben Zeitraum; „Alle Messwerte“, Reiter „Soll-Ist“: RAM- und Commit-Auslastung",
           "sign": "Arbeitsspeicher-Vorfall kurz vor dem Ereignis oder Fehlercode für eine fehlgeschlagene Speicheranforderung",
           "source": "WorkerPerf: Hinweis zur Auswertung"
         },
@@ -2677,7 +2688,7 @@
           "id": "print.modul-der-schutzsoftware",
           "when": ["pattern.securitymodule"],
           "text": "Ein fehlerhaftes Modul gehört zur Schutzsoftware (welches, steht im Abschnitt „Wer oder was hat es verursacht“): deren Meldungen zur Uhrzeit des Druckfehlers ansehen",
-          "where": "Verwaltung der Schutzsoftware: Meldungen und blockierte Vorgänge; Vorfallsansicht, Abschnitt „Belege“",
+          "where": "Verwaltung der Schutzsoftware: Meldungen und blockierte Vorgänge; Vorfall, Abschnitt „Belege“",
           "sign": "Meldung der Schutzsoftware zur selben Zeit, auch über einen blockierten Vorgang",
           "source": "WorkerPerf: Hinweis zur Auswertung"
         },
@@ -2693,7 +2704,7 @@
           "id": "print.druckfehler-fiel-zeitraum",
           "when": ["pattern.overlap"],
           "text": "Der Druckfehler fiel in den Zeitraum eines Leistungsvorfalls: auch dessen Anleitung ansehen, beide können dieselbe Ursache haben",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitgleich mit Vorfall …“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitgleich mit Vorfall …“",
           "sign": "Engpass oder Verzögerung im selben Zeitraum",
           "source": "WorkerPerf: Hinweis zur Auswertung"
         },
@@ -2701,16 +2712,16 @@
           "id": "print.zeitnahes-ereignis",
           "when": ["pattern.companion"],
           "text": "Zeitnahes Ereignis prüfen: höchstens zwei Minuten vor oder nach dem Druckfehler gab es ein weiteres Ereignis zu Datenträger, Dateiserver, Profil oder Schutzsoftware",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“; Expertenansicht, Reiter „Ereignisse“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“; „Alle Messwerte“, Reiter „Ereignisse“",
           "sign": "Ereignis kurz vor dem Vorfall, das dieselbe Anwendung, denselben Benutzer oder denselben Dateiserver betrifft",
-          "whereQuick": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“",
+          "whereQuick": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“",
           "source": "WorkerPerf: Hinweis zur Auswertung"
         },
         {
           "id": "print.treiberisolierung-pruefen",
           "when": ["driver.shared"],
           "text": "Treiberisolierung von {driver} prüfen: der Treiber läuft im Prozess des Dienstes „Druckwarteschlange“ oder teilt sich einen Prozess mit anderen Treibern",
-          "where": "Expertenansicht, Reiter „Drucken“: Spalte „Isolierung“; ändern lässt sich die Einstellung je Treiber in der Druckverwaltung (Treiber, Kontextmenü des Treibers), bei nicht persistenten Servern im Master-Image, danach die Server neu bereitstellen",
+          "where": "„Alle Messwerte“, Reiter „Drucken“: Spalte „Isolierung“; ändern lässt sich die Einstellung je Treiber in der Druckverwaltung (Treiber, Kontextmenü des Treibers), bei nicht persistenten Servern im Master-Image, danach die Server neu bereitstellen",
           "sign": "Isolierung „keine“ (Standardeinstellung für Treiber, deren Installationsdatei die Isolierung nicht als unterstützt angibt) oder „gemeinsam“",
           "source": "Microsoft: Printer driver isolation"
         },
@@ -2718,7 +2729,7 @@
           "id": "print.absturz-einordnen",
           "when": ["driver.isolated", "spooler.crash"],
           "text": "Einordnen, was abgestürzt ist: der Treiber {driver} läuft isoliert in einem eigenen Prozess, ein Fehler dieses Treibers sollte den Dienst „Druckwarteschlange“ selbst deshalb nicht beenden",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Name des abgestürzten Prozesses; Expertenansicht, Reiter „Drucken“: Spalte „Isolierung“",
+          "where": "Vorfall, Abschnitt „Belege“: Name des abgestürzten Prozesses; „Alle Messwerte“, Reiter „Drucken“: Spalte „Isolierung“",
           "sign": "Absturz nur des Treiberprozesses (PrintIsolationHost.exe; die Isolierung hat gewirkt) oder Ausfall des Dienstes „Druckwarteschlange“ (spoolsv.exe) trotz Isolierung (Microsoft beschreibt diese Wirkung der Isolierung für Windows 10 und 11)",
           "source": "Microsoft: Policy CSP - ADMX_Printing"
         },
@@ -2734,7 +2745,7 @@
           "id": "print.stand-druckertreiber",
           "when": ["spooler.crash"],
           "text": "Stand der Druckertreiber und Druckkomponenten mit den aktuellen Versionen der Hersteller vergleichen",
-          "where": "Expertenansicht, Reiter „Drucken“: Spalte „Version“ (wurde Drucken nicht gemessen: Druckverwaltung des Servers, Treiber); Download-Seiten der Druckerhersteller",
+          "where": "„Alle Messwerte“, Reiter „Drucken“: Spalte „Version“ (wurde Drucken nicht gemessen: Druckverwaltung des Servers, Treiber); Download-Seiten der Druckerhersteller",
           "sign": "Version auf dem Server älter als die aktuelle des Herstellers",
           "source": "Microsoft: Troubleshoot printing issues caused by Print Spooler service not running"
         },
@@ -2742,7 +2753,7 @@
           "id": "print.hp-upd-version",
           "when": ["driver.vendor.HP"],
           "text": "Bei einem HP Universal Print Driver: Version mit den Versionshinweisen von HP vergleichen und nachlesen, ob das beobachtete Verhalten dort als behoben genannt ist",
-          "where": "Expertenansicht, Reiter „Drucken“: Version des Treibers; HP Universal Print Driver Release Notes",
+          "where": "„Alle Messwerte“, Reiter „Drucken“: Version des Treibers; HP Universal Print Driver Release Notes",
           "sign": "Eintrag in den Versionshinweisen, der das Verhalten in einer neueren Version als behoben nennt (dann rät HP zur Aktualisierung)",
           "source": "HP: HP Universal Print Driver Release Notes"
         },
@@ -2750,7 +2761,7 @@
           "id": "print.vollstaendige-kx-treiber",
           "when": ["driver.vendor.Kyocera"],
           "text": "Prüfen, ob auf dem Server der vollständige KX-Treiber von Kyocera installiert ist: für Citrix- und Terminalserver-Umgebungen empfiehlt Kyocera stattdessen seine KPDL- oder PCL-Uni-Treiber",
-          "where": "Expertenansicht, Reiter „Drucken“: Treiberliste; Druckverwaltung des Servers: Treiber",
+          "where": "„Alle Messwerte“, Reiter „Drucken“: Treiberliste; Druckverwaltung des Servers: Treiber",
           "sign": "Treibername mit „KX“ statt eines KPDL- oder PCL-Uni-Treibers",
           "source": "Kyocera: KX DRIVER INSTALLER Release Notes (KYOCERA Document Solutions America, Inc.)"
         },
@@ -2806,7 +2817,7 @@
           "id": "print.haengende-auftraege-eingrenzen",
           "when": ["queue.stuck"],
           "text": "Bei Aufträgen, die hängen bleiben oder fehlschlagen: eingrenzen, an welchem Treiber oder welcher Druckwarteschlange es liegt, und im Spool-Ordner nach alten Dateien suchen",
-          "where": "Expertenansicht, Reiter „Drucken“: Druckwarteschlangen mit Auftrags- oder „nicht bereit“-Fehlern; Testdruck aus dem Editor über eine Druckwarteschlange mit anderem Treiber; Spool-Ordner %systemroot%\\System32\\spool\\PRINTERS",
+          "where": "„Alle Messwerte“, Reiter „Drucken“: Druckwarteschlangen mit Auftrags- oder „nicht bereit“-Fehlern; Testdruck aus dem Editor über eine Druckwarteschlange mit anderem Treiber; Spool-Ordner %systemroot%\\System32\\spool\\PRINTERS",
           "sign": "Fehler nur mit einem bestimmten Treiber oder nur an einer Druckwarteschlange; Datei (SHD, SPL) im Spool-Ordner, die älter ist als der letzte Neustart des Dienstes",
           "source": "Microsoft: Troubleshooting scenarios for printing"
         },
@@ -2846,10 +2857,10 @@
           "id": "print.druckproblem-seit-beginn",
           "when": ["before"],
           "text": "Prüfen, ob das Druckproblem seit Beginn der Messung wieder aufgetreten ist und ob es an einem Treiber oder einer Druckwarteschlange hängt",
-          "where": "Lagebild: Vorfälle der Messzeit; Bereich „Vor der Messung“; Expertenansicht, Reiter „Drucken“",
+          "where": "Lagebild: Vorfälle der Messzeit; Bereich „Vor der Messung“; „Alle Messwerte“, Reiter „Drucken“",
           "sign": "Druckproblem mit demselben Treiber oder Drucker auch während der Messung",
           "textQuick": "Prüfen, ob das Druckproblem nach dem Lesen wieder aufgetreten ist (zum Beispiel mit einem neuen Schnelllauf) und ob es an einem Treiber oder einer Druckwarteschlange hängt",
-          "whereQuick": "Bereich „Vor dem Lesen“; Expertenansicht, Reiter „Drucken“",
+          "whereQuick": "Bereich „Vor dem Lesen“; „Alle Messwerte“, Reiter „Drucken“",
           "signQuick": "Druckproblem mit demselben Treiber oder Drucker auch nach dem Lesen",
           "source": "WorkerPerf: Hinweis zur Auswertung"
         },
@@ -2872,14 +2883,14 @@
           "id": "print.von-hand-eingrenzen",
           "when": ["pattern.unchecked"],
           "text": "Treiber, Druckwarteschlange und zeitgleiche Störungen von Hand eingrenzen: mindestens ein Muster wurde nicht geprüft; welches und warum, steht bei der Ursache",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Angabe „Nicht geprüft“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Angabe „Nicht geprüft“",
           "sign": "Angabe „Nicht geprüft“ mit dem Muster und der Kategorie, die nicht gemessen wurde",
           "source": "WorkerPerf: Hinweis zur Auswertung"
         },
         {
           "id": "print.zuordnungswerkzeug-drucker",
           "text": "Wenn ein Zuordnungswerkzeug die Drucker zuordnet: prüfen, ob die Zuordnung bei der Anmeldung und nach einer Wiederverbindung gelaufen ist und ob der Prozess des Werkzeugs in den Sitzungen läuft",
-          "where": "Sitzung eines betroffenen Benutzers: zugeordnete Drucker und Standarddrucker; Expertenansicht, Reiter „Drucken“: Prozesse der Rolle „Drucken“; Verwaltung des Zuordnungswerkzeugs",
+          "where": "Sitzung eines betroffenen Benutzers: zugeordnete Drucker und Standarddrucker; „Alle Messwerte“, Reiter „Drucken“: Prozesse der Rolle „Drucken“; Verwaltung des Zuordnungswerkzeugs",
           "sign": "Drucker, die fehlen, doppelt vorhanden sind oder zu einem anderen Endgerät gehören; Prozess des Zuordnungswerkzeugs in der Sitzung beendet",
           "source": "WorkerPerf: Hinweis zur Auswertung"
         },
@@ -3083,6 +3094,7 @@
         },
         {
           "id": "print.protokoll-windows-printservice",
+          "health": "print.operationalLogOff",
           "text": "Protokoll „Microsoft-Windows-PrintService/Operational“ einschalten und so groß wählen, dass es die Zeit zwischen zwei Neustarts fasst (bei nicht persistenten Servern im Master-Image, danach die Server neu bereitstellen); es führt Einträge je Drucker und je Auftrag, die dem Protokoll „Admin“ fehlen; die Praxisquelle Trentent Tye (2019) schaltet es ein, um Anmeldezeit einzelnen Druckern zuzuordnen",
           "precondition": "das Protokoll ausgeschaltet ist und das nächste Druckproblem von Hand untersucht werden soll",
           "source": "Trentent Tye (Empfehlung aus der Praxis): Printers and their impact on logon duration"
@@ -3124,15 +3136,15 @@
         {
           "when": ["pattern.overlap"],
           "text": "Der Profilfehler fiel in den Zeitraum eines Leistungsvorfalls: auch dessen Anleitung ansehen, beide können dieselbe Ursache haben",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitgleich mit Vorfall …“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitgleich mit Vorfall …“",
           "sign": "Engpass oder Verzögerung im selben Zeitraum"
         },
         {
           "when": ["pattern.companion"],
           "text": "Zeitnahes Ereignis prüfen: höchstens zwei Minuten vor oder nach dem Profilfehler gab es ein weiteres Ereignis zu Datenträger, Dateiserver, Profil oder Schutzsoftware",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“; Expertenansicht, Reiter „Ereignisse“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“; „Alle Messwerte“, Reiter „Ereignisse“",
           "sign": "Ereignis kurz vor dem Vorfall, das dieselbe Anwendung, denselben Benutzer oder denselben Dateiserver betrifft",
-          "whereQuick": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“"
+          "whereQuick": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“"
         },
         {
           "when": ["before"],
@@ -3152,7 +3164,7 @@
         },
         {
           "text": "Meldungstext des Profilfehlers lesen: er nennt meist den Grund",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Ereignisse; Ereignisanzeige, Protokoll „Anwendung“, Quellen „User Profiles Service“ und „Citrix Profile Management“",
+          "where": "Vorfall, Abschnitt „Belege“: Ereignisse; Ereignisanzeige, Protokoll „Anwendung“, Quellen „User Profiles Service“ und „Citrix Profile Management“",
           "sign": "Hinweis auf verweigerten Zugriff, nicht gefundenen Pfad, Datei in Benutzung oder temporäres Profil"
         },
         {
@@ -3193,7 +3205,7 @@
         {
           "when": ["pattern.unchecked"],
           "text": "Profilfehler von Hand eingrenzen (Meldungstext, Profilspeicher, andere Störungen zur selben Zeit): mindestens ein Muster wurde nicht geprüft; welches und warum, steht bei der Ursache",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Angabe „Nicht geprüft“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Angabe „Nicht geprüft“",
           "sign": "Angabe „Nicht geprüft“ mit dem Muster und der Kategorie, die nicht gemessen wurde"
         }
       ],
@@ -3245,15 +3257,15 @@
         {
           "when": ["pattern.overlap"],
           "text": "Die Meldung fiel in den Zeitraum eines Leistungsvorfalls: auch dessen Anleitung ansehen, beide können dieselbe Ursache haben",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitgleich mit Vorfall …“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitgleich mit Vorfall …“",
           "sign": "Engpass oder Verzögerung im selben Zeitraum"
         },
         {
           "when": ["pattern.companion"],
           "text": "Zeitnahes Ereignis prüfen: höchstens zwei Minuten vor oder nach der Meldung gab es ein weiteres Ereignis zu Datenträger, Dateiserver, Profil oder Schutzsoftware",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“; Expertenansicht, Reiter „Ereignisse“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“; „Alle Messwerte“, Reiter „Ereignisse“",
           "sign": "Ereignis kurz vor dem Vorfall, das dieselbe Anwendung, denselben Benutzer oder denselben Dateiserver betrifft",
-          "whereQuick": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“"
+          "whereQuick": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Hinweis „Zeitnah“"
         },
         {
           "when": ["before"],
@@ -3273,12 +3285,12 @@
         },
         {
           "text": "Art und Meldungstext des Systemfehlers feststellen",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Ereignisse mit Quelle und Kennung; Ereignisanzeige, Protokoll „System“ und Anwendungs- und Dienstprotokolle > Microsoft > Windows > SMBClient",
+          "where": "Vorfall, Abschnitt „Belege“: Ereignisse mit Quelle und Kennung; Ereignisanzeige, Protokoll „System“ und Anwendungs- und Dienstprotokolle > Microsoft > Windows > SMBClient",
           "sign": "Quelle „disk“ oder „Ntfs“ (Datenträger), „Resource-Exhaustion-Detector“ (Speichermangel) oder „SMBClient“ (Dateiserver)"
         },
         {
           "text": "Bei einem Datenträger- oder Dateisystemfehler: feststellen, ob das genannte Laufwerk ein Laufwerk des Servers oder ein eingebundener Profilcontainer ist, und den Speicher dahinter prüfen lassen",
-          "where": "Vorfallsansicht, Abschnitt „Belege“: Meldungstext; Laufwerk des Servers: vCenter (Ereignisse und Alarme der virtuellen Maschine und des Datenspeichers); Profilcontainer: Dateiserver mit dem Profilspeicher und Netzstrecke dorthin",
+          "where": "Vorfall, Abschnitt „Belege“: Meldungstext; Laufwerk des Servers: vCenter (Ereignisse und Alarme der virtuellen Maschine und des Datenspeichers); Profilcontainer: Dateiserver mit dem Profilspeicher und Netzstrecke dorthin",
           "sign": "Meldung der Quellen „disk“ oder „Ntfs“ mehrmals; Alarm am Datenspeicher oder Störung am Dateiserver zur selben Zeit"
         },
         {
@@ -3311,7 +3323,7 @@
         {
           "when": ["pattern.unchecked"],
           "text": "Zeitgleiche Störungen von Hand suchen: mindestens ein Muster wurde nicht geprüft; welches und warum, steht bei der Ursache",
-          "where": "Vorfallsansicht, Abschnitt „Wer oder was hat es verursacht“: Angabe „Nicht geprüft“",
+          "where": "Vorfall, Abschnitt „Wer oder was hat es verursacht“: Angabe „Nicht geprüft“",
           "sign": "Angabe „Nicht geprüft“ mit dem Muster und der Kategorie, die nicht gemessen wurde"
         }
       ],
@@ -3338,17 +3350,17 @@
             "cache.critical"
           ],
           "text": "Zuerst einschätzen, wie viel Zeit bleibt: freien Platz und Tempo der Abnahme ablesen und mit der Zeit bis zum nächsten geplanten Neustart vergleichen",
-          "where": "Vorfallsansicht, Abschnitt „Belege“; Expertenansicht: Abschnitt „Schreibcache (MCS)“",
+          "where": "Vorfall, Abschnitt „Belege“; „Alle Messwerte“: Abschnitt „Schreibcache (MCS)“",
           "sign": "freier Platz, der bei gleichem Tempo vor dem nächsten geplanten Neustart aufgebraucht ist"
         },
         {
           "text": "Verlauf ansehen: seit wann und wie schnell der freie Platz des Cache-Laufwerks abnimmt",
-          "where": "Expertenansicht: Abschnitt „Schreibcache (MCS)“, Kurve „frei“ und Kurve der Überlaufdatei",
+          "where": "„Alle Messwerte“: Abschnitt „Schreibcache (MCS)“, Kurve „frei“ und Kurve der Überlaufdatei",
           "sign": "gleichmäßige Abnahme über die ganze Messung (übliche Last des Servers) oder ein Knick zu einer bestimmten Uhrzeit (ein einzelner Vorgang)"
         },
         {
           "text": "Feststellen, welche Prozesse und Sitzungen zur Zeit der Abnahme große Datenmengen bewegt haben",
-          "where": "Expertenansicht mit dem Zeitraum des Vorfalls: Reiter „Prozesse“ und „Sitzungen“, Spalte „I/O MB“; Diagramm der Datenträger",
+          "where": "„Alle Messwerte“ mit dem Zeitraum des Vorfalls: Reiter „Prozesse“ und „Sitzungen“, Spalte „I/O MB“; Diagramm der Datenträger",
           "sign": "ein Prozess oder eine Sitzung mit einer Datenmenge, die zur Abnahme des freien Platzes passt, etwa eine Kopie, ein Export oder eine Installation"
         },
         {
@@ -3425,17 +3437,17 @@
       "checks": [
         {
           "text": "Belege des Vorfalls lesen: welcher Messwert lag über dem Soll, oder welches Ereignis wurde gemeldet",
-          "where": "Vorfallsansicht, Abschnitt „Belege“",
+          "where": "Vorfall, Abschnitt „Belege“",
           "sign": "Messwert mit Spitze und Soll oder Meldungstext des Ereignisses"
         },
         {
-          "text": "Zeitraum des Vorfalls in der Expertenansicht ansehen: was war gleichzeitig auffällig",
-          "where": "Vorfallsansicht, Knopf „In der Expertenansicht zeigen“: Kacheln und Diagramme im Zeitraum; nach Guy Leech (2018) für wenige Minuten um den Vorfall alle Ereignisprotokolle des Servers mit Einträgen lesen, nicht nur die, die dieser Bericht auswertet (Ereignisanzeige, benutzerdefinierte Ansicht über alle Protokolle, Stufen Kritisch, Fehler und Warnung); der Zeitraum muss nach dem letzten Neustart liegen",
+          "text": "Zeitraum des Vorfalls unter „Alle Messwerte“ ansehen: was war gleichzeitig auffällig",
+          "where": "Vorfall, Knopf „Messwerte im Zeitraum“: Kacheln und Diagramme im Zeitraum; nach Guy Leech (2018) für wenige Minuten um den Vorfall alle Ereignisprotokolle des Servers mit Einträgen lesen, nicht nur die, die dieser Bericht auswertet (Ereignisanzeige, benutzerdefinierte Ansicht über alle Protokolle, Stufen Kritisch, Fehler und Warnung); der Zeitraum muss nach dem letzten Neustart liegen",
           "sign": "Messwert über dem Soll oder Vorfall im selben Zeitraum"
         },
         {
           "text": "Bei einer auffälligen Netzstrecke oder Gegenstelle: ihren Messwert im Zeitraum mit dem Rest der Messung vergleichen, dann die zuständige Betreuung mit Uhrzeit und Messwert ansprechen",
-          "where": "Expertenansicht über die gesamte Messung: Diagramm „Antwortzeit der Gegenstellen“; Betreuung von Netz, Datenbank, Proxy oder Dateiserver, je nach Beleg",
+          "where": "„Alle Messwerte“ über die gesamte Messung: Diagramm „Antwortzeit der Gegenstellen“; Betreuung von Netz, Datenbank, Proxy oder Dateiserver, je nach Beleg",
           "sign": "Messwert nur im Zeitraum des Vorfalls über dem Soll; Störung oder Lastspitze dort im selben Zeitraum"
         },
         {

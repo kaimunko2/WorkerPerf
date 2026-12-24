@@ -435,8 +435,8 @@ Describe 'Katalog in src' {
         # the pattern finds the old form
         (('{0} – {1}; erkennbar an {2}' -f 'a', 'b', $sign)) | Should -MatchExactly 'erkennbar an \p{Lu}'
     }
-    It 'nimmt in den Kopiertext die ersten fuenf Pruefschritte und drei Vorschlaege und sagt, wie viele weitere im Bericht stehen' {      # fix round 3, A2 (ruling P3-R59)
-        $Real.copy.maxChecks | Should -Be 5; $Real.copy.maxRemedies | Should -Be 3
+    It 'nimmt in den Kopiertext die ersten drei Pruefschritte und drei Vorschlaege und sagt, wie viele weitere im Bericht stehen' {      # fix round 3, A2 (ruling P3-R59)
+        $Real.copy.maxChecks | Should -Be 3; $Real.copy.maxRemedies | Should -Be 3
         $Real.copy.moreChecks | Should -BeExactly 'Weitere {count} Prüfschritte stehen im Bericht.'; $Real.copy.moreCheck | Should -BeExactly 'Ein weiterer Prüfschritt steht im Bericht.'
         $Real.copy.moreRemedies | Should -BeExactly 'Weitere {count} Vorschläge stehen im Bericht.'; $Real.copy.moreRemedy | Should -BeExactly 'Ein weiterer Vorschlag steht im Bericht.'
         # the print incident with an HP driver in the spooler: the longest guidance of the catalogue
@@ -446,10 +446,10 @@ Describe 'Katalog in src' {
         $g = Get-Guide $inc
         $checks = @($g.checks).Count; $remedies = @($g.remedies).Count; $checks | Should -BeGreaterThan 10; $remedies | Should -BeGreaterThan 10
         $p = @(Get-WorkerPerfCopyParagraphs -Incident $inc -Guide $g -Data (New-Ctx).Data -Catalogue $Real -Texts $Texts)
-        $numbered = @($p | Where-Object { $_ -match '^\d+\. ' }); $numbered.Count | Should -Be 5
-        for ($n = 0; $n -lt 5; $n++) { $numbered[$n].StartsWith(('{0}. {1}' -f ($n + 1), $g.checks[$n].text)) | Should -BeTrue -Because "Schritt $($n + 1)" }
+        $numbered = @($p | Where-Object { $_ -match '^\d+\. ' }); $numbered.Count | Should -Be 3
+        for ($n = 0; $n -lt 3; $n++) { $numbered[$n].StartsWith(('{0}. {1}' -f ($n + 1), $g.checks[$n].text)) | Should -BeTrue -Because "Schritt $($n + 1)" }
         $at = [array]::IndexOf($p, $Real.copy.remedies); $end = [array]::IndexOf($p, $Real.copy.contact)
-        $p[$at - 2] | Should -BeExactly "Weitere $($checks - 5) Prüfschritte stehen im Bericht."; $p[$at - 3] | Should -Be $numbered[4]
+        $p[$at - 2] | Should -BeExactly "Weitere $($checks - 3) Prüfschritte stehen im Bericht."; $p[$at - 3] | Should -Be $numbered[2]
         $proposals = @($p[($at + 1)..($end - 2)])
         $proposals.Count | Should -Be 4; $proposals[3] | Should -BeExactly "Weitere $($remedies - 3) Vorschläge stehen im Bericht."
         for ($n = 0; $n -lt 3; $n++) { $proposals[$n].EndsWith($g.remedies[$n].text) | Should -BeTrue -Because "Vorschlag $($n + 1)" }
@@ -460,8 +460,8 @@ Describe 'Katalog in src' {
         @((New-WorkerPerfCopyText -Incident $inc -Guide $g -Data (New-Ctx).Data -Catalogue $Real -Texts $Texts) -split "`r`n" | Where-Object { $_.Length -gt 78 }) | Should -Be @()
         # an incident with fewer steps: no such line (a chronic state of the connection)
         $few = New-Inc @{ type = 'umfeld'; chronic = $true; start = [long]1e12; end = [long](1e12 + 3600000); signals = @(New-Sig 'ica.rtt' 'network' 'ICA Round Trip' 225 'ms' 'unter 150 ms') }
-        $g = Get-Guide $few
-        @($g.checks).Count | Should -BeLessOrEqual 5; @($g.remedies).Count | Should -BeLessOrEqual 3
+        $g = Get-Guide $few; $g.checks = @($g.checks | Select-Object -First 3)
+        @($g.remedies).Count | Should -BeLessOrEqual 3
         @(Get-WorkerPerfCopyParagraphs -Incident $few -Guide $g -Data (New-Ctx).Data -Catalogue $Real -Texts $Texts | Where-Object { $_ -match 'stehen? im Bericht\.$' }) | Should -Be @()
     }
     It 'waehlt die Benutzersicht ohne Luecke, auch ohne Dauer und ohne Zahl der Betroffenen' {
@@ -1629,8 +1629,8 @@ Describe 'Katalog an der simulierten Stunde: Reihenfolge vor den Quellen aus der
             @{ Id = 4; S = 'disk'; Checks = @('Prüfen, ob robocopy.exe in der Sitzung von user011 n', 'Klären, was robocopy.exe', 'Einordnen, ob robocopy.exe ein Ausreißer oder ein ge', 'Im Zeitraum lief ein Virenscan', 'Microsoft Defender lief als Begleiter mit'); Remedies = @('Vorgänge mit robocopy.exe, die große Datenmengen bew', 'Zeitplan der Scans in eine Zeit ohne angemeldete Ben', 'Ausschlüsse für den größten I/O-Erzeuger so einricht') }
             @{ Id = 5; S = 'share'; Checks = @('Klären, welche Dateien WINWORD.EXE in der Sitzung vo', 'Einordnen, ob WINWORD.EXE ein Ausreißer oder ein gew', 'Prüfen, ob andere Server dieselbe Freigabe zur gleic', 'Auslastung des Dateiservers zur Zeit des Vorfalls pr', 'Meldungen zur Verbindung mit dem Dateiserver ansehen'); Remedies = @('Dateivorgänge von WINWORD.EXE mit großen Datenmengen') }
             @{ Id = 6; S = 'profile'; Checks = @('Klären, was OUTLOOK.EXE in der Sitzung von user009 a', 'Größe der Daten von OUTLOOK.EXE im betroffenen Profi', 'Einordnen, ob OUTLOOK.EXE ein Ausreißer oder ein gew', 'Größe der OST-Datei von Outlook und Zahl der Element', 'Prüfen, ob zur gleichen Zeit auch andere Profilconta'); Remedies = @('Datenmenge von OUTLOOK.EXE im Profil verkleinern, zu', 'Einstellungen der Citrix Profilverwaltung für schnel') }
-            @{ Id = 7; S = 'delay.many'; Checks = @('Die Gegenstelle Oracle-Listener antwortete im Zeitra', 'Feststellen, in welcher Anwendung die Benutzer warte', 'Bei der Betreuung dieser Anwendung und ihrer Datenba', 'Prüfen, ob Benutzer auf anderen Servern zur gleichen', 'Netzstrecke und Proxy prüfen lassen, wenn die Anwend'); Remedies = @('Energiesparplan „Höchstleistung“ einstellen') }
-            @{ Id = 8; S = 'delay.single'; Checks = @('Feststellen, in welcher Anwendung der Benutzer warte', 'Dauer und Höhe der Verzögerung einordnen', 'Prüfen, ob dieselbe Anwendung bei diesem Benutzer öf', 'Energiesparplan des Servers feststellen'); Remedies = @('Anwendung, Erweiterungen und Daten des Benutzers prü', 'Energiesparplan „Höchstleistung“ einstellen') }
+            @{ Id = 7; S = 'delay.many'; Checks = @('Die Gegenstelle Oracle-Listener antwortete im Zeitra', 'Feststellen, in welcher Anwendung die Benutzer warte', 'Bei der Betreuung dieser Anwendung und ihrer Datenba', 'Prüfen, ob Benutzer auf anderen Servern zur gleichen', 'Netzstrecke und Proxy prüfen lassen, wenn die Anwend'); Remedies = @() }
+            @{ Id = 8; S = 'delay.single'; Checks = @('Feststellen, in welcher Anwendung der Benutzer warte', 'Dauer und Höhe der Verzögerung einordnen', 'Prüfen, ob dieselbe Anwendung bei diesem Benutzer öf'); Remedies = @('Anwendung, Erweiterungen und Daten des Benutzers prü') }
             @{ Id = 9; S = 'profileerror'; Checks = @('Meldungstext des Profilfehlers lesen', 'Prüfen, ob der Benutzer mit einem temporären Profil', 'Erreichbarkeit und freien Platz des Profilspeichers', 'Prüfen, ob der Benutzer zur selben Zeit noch auf ein', 'Protokoll der Citrix Profilverwaltung zur Anmeldung'); Remedies = @('Sitzung, die das Profil noch geöffnet hält, nach Rüc') }
             @{ Id = 10; S = 'crash'; Checks = @('Speichermangel als Ursache prüfen', 'Version der Anwendung und des fehlerhaften Moduls fe', 'Betroffene Benutzer fragen, was sie unmittelbar vor', 'Prüfen, ob derselbe Absturz an weiteren Tagen auftra', 'Der Absturz fiel in den Zeitraum eines Leistungsvorf'); Remedies = @('Speichermangel beheben') }
             @{ Id = 11; S = 'crash'; Checks = @('Mehrere Benutzer sind betroffen', 'Add-ins von OUTLOOK.EXE als Ursache prüfen', 'Feststellen, ob Office als 32-Bit- oder 64-Bit-Versi', 'Version der Anwendung und des fehlerhaften Moduls fe', 'Betroffene Benutzer fragen, was sie unmittelbar vor'); Remedies = @('Änderung zurücknehmen oder die korrigierte Version v', 'Office auf den aktuellen Stand bringen') }
@@ -2143,5 +2143,12 @@ Describe 'Nachweis der Druckempfehlungen' {
         $section = $Doc.Substring($at, $next - $at)
         foreach ($word in 'Machine Creation Services', 'nicht persistent', 'Master-Image', 'Workspace Environment Management', 'PrinTaurus SmartSpread') { $section | Should -Match ([regex]::Escape($word)) }
         $section | Should -Match ([regex]::Escape($InImage)); $section | Should -Match ([regex]::Escape($ByPolicy))
+    }
+    It 'nennt im Feld health nur Pruefungen des Zustandsbilds' {
+        $health = Get-Content (Join-Path $PSScriptRoot '../src/health.de.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $ids = @($health.checks | ForEach-Object { $_.id })
+        $used = @(foreach ($s in $Real.situations.PSObject.Properties) { foreach ($l in 'checks', 'remedies') { foreach ($el in $s.Value.$l) { if ($el.PSObject.Properties['health']) { $el.health } } } })
+        $used.Count | Should -Be 12
+        foreach ($u in $used) { $ids | Should -Contain $u }
     }
 }

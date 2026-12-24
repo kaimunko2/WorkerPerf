@@ -77,6 +77,8 @@ Describe 'Katalog laden und pruefen' {
         @{ Change = { $c.situations.cpu.Remove('impact') }; Msg = "*Eintrag 'cpu'*Feld 'impact'*" }
         @{ Change = { $c.situations.cpu.checks[0].when = @('cause.irgendwas') }; Msg = "*Eintrag 'cpu', checks``[0``]*Feld 'when'*cause.irgendwas*" }
         @{ Change = { $c.situations.disk.remedies[0].text = 'Laufwerk {laufwerk} pruefen' }; Msg = "*Eintrag 'disk', remedies``[0``]*Feld 'text'*{laufwerk}*" }
+        @{ Change = { $c.situations.cpu.checks[0].health = '' }; Msg = "*Eintrag 'cpu', checks``[0``]*Feld 'health'*" }
+        @{ Change = { $c.situations.cpu.contacts[0].health = 'operation.powerPlan' }; Msg = "*Eintrag 'cpu', contacts``[0``]*Feld 'health'*" }
         @{ Change = { $c.situations.print.remedies[0].Remove('source') }; Msg = "*Eintrag 'print', remedies``[0``]*Feld 'source'*" }
         @{ Change = { $c.situations.crash.checks += @{ text = 't'; where = 'w'; sign = 's'; when = @('pattern.printdriver') } }; Msg = "*Eintrag 'crash', checks``[1``]*Feld 'source'*" }
         @{ Change = { $c.situations.Remove('hang') }; Msg = "*Eintrag 'hang'*fehlt*" }
@@ -804,7 +806,7 @@ Describe 'Anleitung zusammenstellen' {
         $vals = @{ resource = 'Latenz C:'; app = 'EXCEL.EXE'; security = 'Die Schutzsoftware'; from = '10:00'; to = '10:05'; server = 'SIM-VDA01' }
         $g = New-WorkerPerfGuidance -Catalogue $cat3 -Facts @{ Situation = 'disk'; Conditions = @('scan'); Values = $vals } -Incident (New-Inc @{ type = 'engpass'; lead = 'disk' }) -Texts $Texts
         $g.title | Should -Be 'Laufwerk langsam'; $g.impact | Should -Be 'Langsam auf SIM-VDA01.'; $g.short | Should -Be 'DISK'; $g.tech | Should -Be 'Engpass · Datenträger'
-        @($g.Keys) | Should -Be @('situation', 'fallback', 'title', 'tech', 'meaning', 'impact', 'userView', 'checks', 'remedies', 'contacts', 'short', 'terms', 'conditions')
+        @($g.Keys) | Should -Be @('situation', 'fallback', 'title', 'tech', 'meaning', 'impact', 'userView', 'checks', 'remedies', 'contacts', 'known', 'short', 'terms', 'conditions')
         @($g.checks[0].Keys) | Should -Be @('text', 'where', 'sign', 'source')
         $g.checks[0].source | Should -Be 'Hersteller, Titel'
         @($g.remedies.text) | Should -Be @('Ausschluss fuer EXCEL.EXE', 'Abhelfen')
@@ -1083,10 +1085,26 @@ Describe 'Rangfolge, Gruppen, Lagebild' {
                   (New-Ev 4 1 0 @{ unchecked = @(@{ id = 'overlap'; category = 'Laufwerke' }) }), (New-R 5 'umfeld' 0 10 0), (New-R 6 'engpass' 4 60 0 -Chronic))
         @(Get-WorkerPerfIncidentRanking -Incidents $list) | Should -Be @(4, 3, 1, 2, 5, 6)
     }
-    It 'fasst nach den zehn Karten gleiche Situation und gleichen Verursacher zusammen' {
+    It 'fuehrt einen Schritt nicht als Auftrag, den das Zustandsbild mit In Ordnung beantwortet' {
+        $cat = Read-WorkerPerfGuidance (New-Catalogue {
+                $c.situations.cpu.checks += @{ text = 'Energiesparplan feststellen'; where = 'w'; sign = 's'; health = 'operation.powerPlan' }
+                $c.situations.cpu.remedies += @{ text = 'Working Set einstellen'; precondition = 'p'; health = 'operation.powerPlan' } })
+        $guideFor = { param($Health) New-WorkerPerfGuidance -Catalogue $cat -Facts @{ Situation = 'cpu'; Conditions = @(); Values = @{ from = '10:00'; to = '10:05' } } `
+                -Incident (New-Inc @{ type = 'engpass'; lead = 'cpu' }) -Texts $Texts -Health $Health }
+        $picture = { param($State, $Grade) @{ state = $State; areas = @(@{ id = 'operation'; checks = @(@{ id = 'operation.powerPlan'; title = 'Energiesparplan'; finding = 'Hoechstleistung.'; grade = $Grade }) }) } }
+        $g = & $guideFor (& $picture 'read' 'ok')
+        @($g.checks.text) | Should -Be @('Pruefen'); @($g.remedies.text) | Should -Be @('Abhelfen'); @($g.terms).Count | Should -Be 0
+        @($g.known).Count | Should -Be 1; $g.known[0].check | Should -Be 'operation.powerPlan'; $g.known[0].title | Should -Be 'Energiesparplan'; $g.known[0].finding | Should -Be 'Hoechstleistung.'
+        # not answered: another grade, a picture that was not read, no picture
+        foreach ($h in (& $picture 'read' 'check'), (& $picture 'read' 'unknown'), (& $picture 'skipped' 'ok'), $null) {
+            $g = & $guideFor $h
+            @($g.checks).Count | Should -Be 2; @($g.remedies).Count | Should -Be 2; @($g.known).Count | Should -Be 0; $g.terms | Should -Be @('Working Set')
+        }
+    }
+    It 'fasst gleiche Situation und gleichen Verursacher zusammen' {
         $list = @(1..14 | ForEach-Object { $i = New-R $_ 'engpass' 1 60 ($_ * 100); $i.main = @{ app = $(if ($_ -le 12) { 'EXCEL.EXE' } else { 'WINWORD.EXE' }); user = 'user003' }; $i.guide = @{ situation = 'cpu'; title = 'CPU ausgelastet' }; $i })
-        $g = @(Get-WorkerPerfIncidentGroups -Incidents $list -Order (1..14) -Cards 10 -OffsetMinutes 0 -Texts $Texts)
-        $g.Count | Should -Be 2; $g[0].ids | Should -Be @(11, 12); $g[0].label | Should -Be '2-mal CPU ausgelastet durch EXCEL.EXE von user003'
+        $g = @(Get-WorkerPerfIncidentGroups -Incidents $list -Order (1..14) -OffsetMinutes 0 -Texts $Texts)
+        $g.Count | Should -Be 2; $g[0].ids | Should -Be @(1..12); $g[1].ids | Should -Be @(13, 14); $g[0].label | Should -Be '12-mal CPU ausgelastet durch EXCEL.EXE von user003'
     }
     It 'fasst Vorfaelle ohne Verursacher und Ereignisvorfaelle nach ihrem Schluessel zusammen und benennt einzelne mit Titel und Uhrzeit' {   # addition f)
         $list = @(
@@ -1099,25 +1117,24 @@ Describe 'Rangfolge, Gruppen, Lagebild' {
             $(& { $i = New-R 8 'engpass' 1 60 800; $i.main = @{ app = 'EXCEL.EXE'; user = 'user003' }; $i.guide = @{ situation = 'memory'; title = 'Speicher knapp' }; $i })
             $(& { $i = New-R 9 'engpass' 1 60 900; $i.main = @{ app = 'EXCEL.EXE' }; $i.guide = @{ situation = 'memory'; title = 'Speicher knapp' }; $i }))
         $list[0].guide = @{ situation = 'cpu'; title = 'CPU ausgelastet' }
-        $g = @(Get-WorkerPerfIncidentGroups -Incidents $list -Order @(1, 8, 2, 5, 3, 7, 6, 4, 9) -Cards 1 -OffsetMinutes 0 -Texts $Texts)
+        $g = @(Get-WorkerPerfIncidentGroups -Incidents $list -Order @(8, 2, 5, 3, 7, 6, 4, 9) -OffsetMinutes 0 -Texts $Texts)
         @($g | ForEach-Object { , @($_.ids) }) | ForEach-Object { $_ -join ',' } | Should -Be @('8', '2,3,4', '5,6', '7', '9')
         @($g.situation) | Should -Be @('memory', 'cpu', 'crash', 'crash', 'memory')
         # 1e12 ms is 01:46:40 UTC; without an offset the clock time is UTC, with one the server's
         @($g.label) | Should -Be @('Speicher knapp, 02:00', '3-mal CPU ausgelastet', '2-mal Programm abgestuerzt durch EXCEL.EXE', 'Programm abgestuerzt, 01:58', 'Speicher knapp, 02:01')
-        @(Get-WorkerPerfIncidentGroups -Incidents $list -Order @(1, 8, 2, 5, 3, 7, 6, 4, 9) -Cards 1 -OffsetMinutes 60 -Texts $Texts)[0].label | Should -Be 'Speicher knapp, 03:00'
-        # all on cards, or no incident: no group
-        @(Get-WorkerPerfIncidentGroups -Incidents $list -Order @(1, 8, 2, 5, 3, 7, 6, 4, 9) -Cards 10 -OffsetMinutes 0 -Texts $Texts).Count | Should -Be 0
-        @(Get-WorkerPerfIncidentGroups -Incidents @() -Order @() -Cards 10 -OffsetMinutes 0 -Texts $Texts).Count | Should -Be 0
-        $one = @(Get-WorkerPerfIncidentGroups -Incidents $list -Order @(1, 8, 2, 5, 3, 7, 6, 4, 9) -Cards 8 -OffsetMinutes 0 -Texts $Texts)
+        @(Get-WorkerPerfIncidentGroups -Incidents $list -Order @(8, 2, 5, 3, 7, 6, 4, 9) -OffsetMinutes 60 -Texts $Texts)[0].label | Should -Be 'Speicher knapp, 03:00'
+        # no incident: no group
+        @(Get-WorkerPerfIncidentGroups -Incidents @() -Order @() -OffsetMinutes 0 -Texts $Texts).Count | Should -Be 0
+        $one = @(Get-WorkerPerfIncidentGroups -Incidents $list -Order @(9) -OffsetMinutes 0 -Texts $Texts)
         $one.Count | Should -Be 1; , $one[0].ids | Should -BeOfType [object[]]; $one[0].ids | Should -Be @(9); @($one[0].Keys) | Should -Be @('label', 'situation', 'ids')
     }
     It 'nimmt ein doppeltes Id der Rangfolge einmal und die Woerter der Bezeichnung aus den Texten' {    # carried c1, c4
         $list = @(1..4 | ForEach-Object { $i = New-R $_ 'engpass' 1 60 ($_ * 100); $i.main = @{ app = 'EXCEL.EXE'; user = 'user003' }; $i.guide = @{ situation = 'cpu'; title = 'CPU ausgelastet' }; $i })
-        $g = @(Get-WorkerPerfIncidentGroups -Incidents $list -Order @(1, 2, 2, 3, 1, 3) -Cards 1 -OffsetMinutes 0 -Texts $Texts)
+        $g = @(Get-WorkerPerfIncidentGroups -Incidents $list -Order @(2, 2, 3, 3) -OffsetMinutes 0 -Texts $Texts)
         $g.Count | Should -Be 1; $g[0].ids | Should -Be @(2, 3); $g[0].label | Should -Be '2-mal CPU ausgelastet durch EXCEL.EXE von user003'
         $t = $Texts.Clone(); $t['group.times'] = '{0}x {1}'; $t['group.by'] = ' wegen {0}'; $t['group.of'] = ' bei {0}'; $t['group.at'] = '{0} um {1}'
-        @(Get-WorkerPerfIncidentGroups -Incidents $list -Order @(1, 2, 3) -Cards 1 -OffsetMinutes 0 -Texts $t)[0].label | Should -Be '2x CPU ausgelastet wegen EXCEL.EXE bei user003'
-        @(Get-WorkerPerfIncidentGroups -Incidents $list -Order @(1, 2, 3, 4) -Cards 3 -OffsetMinutes 0 -Texts $t)[0].label | Should -Be 'CPU ausgelastet um 01:53'
+        @(Get-WorkerPerfIncidentGroups -Incidents $list -Order @(2, 3) -OffsetMinutes 0 -Texts $t)[0].label | Should -Be '2x CPU ausgelastet wegen EXCEL.EXE bei user003'
+        @(Get-WorkerPerfIncidentGroups -Incidents $list -Order @(4) -OffsetMinutes 0 -Texts $t)[0].label | Should -Be 'CPU ausgelastet um 01:53'
     }
     It 'bildet Zustand und Kennzahlen; ueberlappende Fenster zaehlen einmal, ein Ereignis ohne Dauer mit 0' {   # Review Focus 5
         # the event without duration lies outside every other window: it adds nothing (not a lead or lag of its own)
@@ -1597,7 +1614,7 @@ Describe 'Situation und Bedingungen der simulierten Stunde' {
             $g.conditions | Should -Be $SimFacts[$id].Conditions -Because "Vorfall $id"
         }
     }
-    It 'ordnet die zwoelf Vorfaelle der Messung, fasst die nach zehn Karten zusammen und bildet das Lagebild' {
+    It 'ordnet die zwoelf Vorfaelle der Messung, fasst sie zusammen und bildet das Lagebild' {
         # the capture's incidents only (not before.incidents), each a copy with its guidance as the report script will add it
         $capture = @(foreach ($inc in @($SimData.incidents)) {
                 $copy = [ordered]@{}
@@ -1628,7 +1645,7 @@ Describe 'Situation und Bedingungen der simulierten Stunde' {
         $single = & $find { $_.type -eq 'ohne-engpass' -and @($_.affected).Count -eq 1 }
         # Aussage geaendert (Schreibcache 2b): das Cache-Laufwerk (ohne Sitzungen, 13 Minuten) steht vor dem Spooler (ohne Sitzungen, ohne Dauer)
         $order[9..12] | Should -Be @($cacheId, $spooler, $single, $homeOffice)
-        @(Get-WorkerPerfIncidentGroups -Incidents $capture -Order $order -Cards 10 -OffsetMinutes $SimCtx.OffsetMinutes -Texts $Texts).Count | Should -Be 3  # Aussage geaendert (Schreibcache 2b)
+        @(Get-WorkerPerfIncidentGroups -Incidents $capture -Order $order -OffsetMinutes $SimCtx.OffsetMinutes -Texts $Texts | ForEach-Object { $_.ids }).Count | Should -Be 13
         $l = Get-WorkerPerfLagebild -Incidents @($SimData.incidents) -Data $SimData -Catalogue $Cat -Texts $Texts
         $l.kpis.bottlenecks | Should -Be 5; $l.kpis.delays | Should -Be 2; $l.kpis.events | Should -Be 4; $l.kpis.chronic | Should -Be 1
         $l.kpis.minutes | Should -Be 12.9; $l.kpis.cache | Should -Be 1

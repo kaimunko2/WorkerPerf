@@ -5,41 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WorkerPerf Bericht</title>
 <style>
-/* Two views of the same data. Both use the same building blocks (status marks, buttons, cards, charts, tables) and differ
-   only in the colour and spacing variables below: the guided view is light and roomy, the expert view dark and dense.
-   The appearance follows the view (body[data-view]), not the colour scheme of the operating system. On paper both views
-   use the light colours. The colour scheme of the browser's own parts (scroll bars, canvas) sits on the root element. */
+/* One view: the situation with the timeline, under it the list (incidents, the state of the server, the days before the
+   capture) beside what is chosen, and every measured value of a time range folded under that. Light colours, on screen and
+   on paper. */
 html { color-scheme: light; }
-@media screen { html[data-view="expert"] { color-scheme: dark; } }
 body {
   --page: #f2f4f7; --surface: #ffffff; --border: #d9dde3; --grid: #e8ebef;
   --text: #111418; --text2: #4b5360; --muted: #656d7a; --hover: #eef1f5; --sel: #e1ecfb;
-  /* the eight series colours of each view (Task 11): every pair differs by CIEDE2000 >= 12 for normal vision and >= 6 after a
+  /* the eight series colours: every pair differs by CIEDE2000 >= 12 for normal vision and >= 6 after a
      simulated protanopia, deuteranopia and tritanopia (Machado 2009, severity 1.0); each has a contrast of 3:1 or more to the
      chart ground and stays clear of the colours of the target lines (warn, crit). tests/report-browser.js checks it. */
   --s1: #2a78d6; --s2: #d9703e; --s3: #03a079; --s4: #906307; --s5: #9b6b9e; --s6: #02763f; --s7: #5a4bbc; --s8: #7b3540;
-  --other: #b5b9c0; --bar: #9ec5f4;
+  --other: #b5b9c0; --bar: #4a80c4;
   --warn: #f0a400; --warn-ink: #b97a00; --crit: #d03b3b; --good: #0c9a0c;
   --accent: #1f62c4; --on-accent: #ffffff; --link: var(--s1);
   --tint-crit: #fdeeee; --tint-crit-edge: #efc9c9; --tint-warn: #fff5d9; --tint-warn-edge: #ead9a4; --tint-good: #e9f6ea; --tint-good-edge: #bfdfc2;
-  --kpi: rgba(255, 255, 255, .78); --kpi-edge: rgba(17, 20, 24, .1);
-  --fs: 15px; --gap: 20px; --pad: 18px 20px;
+   --fs: 14px; --gap: 14px; --pad: 14px 18px;
 }
-@media screen {
-  body[data-view="expert"] {
-    --page: #15171a; --surface: #1d2024; --border: #363a41; --grid: #2a2e34;
-    --text: #eef0f3; --text2: #c0c5cd; --muted: #8e959f; --hover: #262a30; --sel: #1d3152;
-    --s1: #3987e5; --s2: #c05611; --s3: #0f9a59; --s4: #bd8d32; --s5: #fc5790; --s6: #6ae249; --s7: #a69bf8; --s8: #ec917d;
-    --other: #5c616a; --bar: #4a84c9;
-    --warn: #fab219; --warn-ink: #fab219; --crit: #d03b3b; --good: #0ca30c;
-    --accent: #3987e5; --on-accent: #0b1220; --link: #74aef3;
-  }
-}
-body[data-view="expert"] { --fs: 13px; --gap: 10px; --pad: 10px 12px; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--text); font: var(--fs)/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
-#guided[hidden], #expert[hidden] { display: none; }
-/* head bar of both views: what was measured on the left, the switch between the views on the right */
+#expert[hidden] { display: none; }
+/* head bar: what was measured on the left, the search on the right */
 header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 10px 24px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .head-id { flex: 1 1 320px; min-width: 0; }
 h1 { font-size: 17px; margin: 0; font-weight: 700; overflow-wrap: anywhere; }
@@ -47,9 +33,9 @@ h2 { font-size: 16px; margin: 0 0 10px; font-weight: 600; }
 h3 { font-size: 13px; margin: 0; font-weight: 600; }
 .sub { color: var(--text2); font-size: 13px; overflow-wrap: anywhere; }
 .sub .endreason { color: var(--text); font-weight: 600; }
-#viewSwitch { flex: none; margin-left: auto; border-radius: 8px; }
-#viewSwitch button { font-size: 13px; font-weight: 600; padding: 6px 16px; }
-#viewSwitch button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+#findBox { flex: 0 1 340px; margin-left: auto; min-width: 200px; }
+#findBox[hidden] { display: none; }
+#find { width: 100%; font: inherit; font-size: 14px; color: var(--text); background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; }
 /* masking level of the report, next to the subtitle; real text, so it is read aloud and printed */
 #maskInfo { margin-top: 2px; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
 #maskInfo .sym { font-style: normal; margin-right: 4px; }
@@ -67,14 +53,13 @@ h3 { font-size: 13px; margin: 0; font-weight: 600; }
 .unchecked .sym { font-style: normal; color: var(--muted); }
 .tl-row .notmeasured { margin: 3px 0; padding: 3px 8px; font-size: 12px; }
 .note { color: var(--muted); font-size: 12px; }
-/* Expert view: everything refers to one time range. The range bar stays under the head bar (--headh: its height, set by the
-   script); under it the incident column (it scrolls in itself and stays in the picture, --barh: the height of the range bar)
-   beside the tiles, the charts and the tables with their tabs. */
+/* The measured values: everything refers to one time range. The range bar stays under the head bar (--headh: its height, set
+   by the script; --barh: the height of the range bar). */
 .topbar { position: sticky; top: var(--headh, 0px); z-index: 20; background: var(--page); }
 /* The range bar is one line of a fixed height, so nothing below it moves when an incident is chosen: the text of the range is
    cut with an ellipsis where it does not fit (its full text is the tooltip), the hint on how to choose a range is left out
    where it finds no room (class tight, set by the script). */
-#rangeBar { display: flex; align-items: center; gap: 6px 14px; flex-wrap: nowrap; padding: 6px 16px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--text2); height: 40px; }
+#rangeBar { display: flex; align-items: center; gap: 6px 14px; flex-wrap: nowrap; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--text2); height: 40px; margin-bottom: 10px; }
 #rangeInfo { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #rangeInfo b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 #rangeBar .btn { flex: none; font-size: 12px; padding: 3px 12px; }
@@ -83,39 +68,57 @@ h3 { font-size: 13px; margin: 0; font-weight: 600; }
 #rangeSnaps[hidden] { display: none; }
 #rangeBar .note { flex: none; white-space: nowrap; margin-left: auto; }
 #rangeBar.tight .note { display: none; }
-.xcols { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px 16px; }
-#expert main { min-width: 0; }
-#incCol { position: sticky; top: calc(var(--headh, 0px) + var(--barh, 40px) + 10px); max-height: calc(100vh - var(--headh, 0px) - var(--barh, 40px) - 20px); display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
-.inc-head { padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
-.inc-head h2 { margin: 0; font-size: 14px; }
-#findHead { flex: 1 1 100%; margin: 0; color: var(--text2); font-size: 12px; overflow-wrap: anywhere; }
-#incToggle { display: none; font-size: 12px; padding: 3px 10px; }
-#incList { flex: 1 1 auto; min-height: 0; overflow: auto; border-radius: 0 0 8px 8px; }
-#incList:empty { display: none; }
-/* entry of an incident: status and time, the kind, the cause in one line, the way into its guided view */
+/* The page: the situation over the full width, then the list and what is chosen beside each other. The list stays in the
+   picture and scrolls in itself. */
+#page { max-width: 1760px; margin: 0 auto; padding: 14px 20px 24px; display: flex; flex-direction: column; gap: var(--gap); }
+#page > [hidden] { display: none; }
+#cols { display: grid; grid-template-columns: clamp(280px, 24vw, 340px) minmax(0, 1fr); gap: 18px; align-items: start; }
+#nav { position: sticky; top: calc(var(--headh, 0px) + 10px); max-height: calc(100vh - var(--headh, 0px) - 20px); overflow: auto; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+#nav > section { padding: 12px 0 0; }
+#nav > section + section { border-top: 1px solid var(--border); }
+#nav > section:last-child { padding-bottom: 6px; }
+#nav h2 { margin: 0; font-size: 15px; }
+#nav .nav-head, #nav .nav-pad { padding: 0 14px; }
+#nav .nav-head { padding-bottom: 8px; }
+#nav .nav-head p { margin: 2px 0 0; color: var(--text2); font-size: 12px; overflow-wrap: anywhere; }
+#findNote { margin: 0; padding: 8px 14px; background: var(--sel); overflow-wrap: anywhere; }
+#findNote[hidden] { display: none; }
+#findNote .btn { margin-top: 6px; white-space: normal; text-align: left; }
+#values { scroll-margin-top: calc(var(--headh, 0px) + 10px); }
+#valuesToggle { width: 100%; text-align: left; font-size: 15px; padding: 10px 18px; border-radius: 8px; }
+#valuesToggle .tog::before { content: "▸"; color: var(--muted); }
+#valuesToggle[aria-expanded="true"] .tog::before { content: "▾"; }
+#expert { font-size: 13px; padding-top: 6px; }
+#main { min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
+/* entry of the list: a button with the status and the time, the title, the cause, the class and what it did */
 .inc { border-top: 1px solid var(--grid); border-left: 4px solid var(--border); min-width: 0; }
+.inc[hidden], .group[hidden] { display: none; }
 .inc.sev1 { border-left-color: var(--warn); } .inc.sev2 { border-left-color: var(--crit); }
 .inc.selected { background: var(--sel); }
-.inc-main { display: block; width: 100%; font: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 6px 10px 2px; min-width: 0; }
-button.inc-main { cursor: pointer; }
-button.inc-main:hover { background: var(--hover); }
-.inc.selected button.inc-main:hover { background: none; }
-.inc-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 8px; }
+.inc.selected .inum { color: var(--text2); }
+.inc-main { display: block; width: 100%; font: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 7px 12px 8px 10px; min-width: 0; cursor: pointer; }
+.inc-main:hover { background: var(--hover); }
+.inc.selected .inc-main:hover { background: none; }
+.inc-main > span { display: block; overflow-wrap: anywhere; }
+.inc-main > .inc-top, .inc-main > .inc-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 8px; }
 .inc-top .status { margin: 0; }
-.inc-when { color: var(--text2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.inc-kind { display: block; font-weight: 600; overflow-wrap: anywhere; }
-.inc-cause { display: block; color: var(--text2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inc-when { color: var(--text2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.inc-kind { font-weight: 600; }
+.inc-cause, .inc-class { font-size: 13px; }
+.inc-class { color: var(--text2); }
 .inc-cause .notmeasured { font-size: 12px; }
-.inc-class { display: block; color: var(--text2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.inc-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 0 10px 6px; font-size: 12px; }
+.inc-foot { color: var(--text2); font-size: 12px; }
 .inc-foot .inum { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
-.inc-foot .flag { order: 1; border: 1px solid var(--border); border-radius: 10px; padding: 0 8px; color: var(--text); }
-/* the incidents of the days before the capture stand side by side in their tab: they set no range */
-.before-incidents, .before-incidents > .rest { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 8px; }
-.before-incidents > .rest { grid-column: 1 / -1; }
-.before-incidents > .rest[hidden] { display: none; }
-.before-incidents .inc { border: 1px solid var(--border); border-left-width: 4px; border-radius: 6px; scroll-margin-top: calc(var(--headh, 0px) + var(--barh, 40px) + 10px); }
-.before-incidents .inc.sev1 { border-left-color: var(--warn); } .before-incidents .inc.sev2 { border-left-color: var(--crit); }
+.inc-foot .flag { border: 1px solid var(--border); border-radius: 10px; padding: 0 8px; color: var(--text); }
+/* incidents of the same situation and cause: one line with their number, the incidents unfold under it */
+.group { border-top: 1px solid var(--grid); }
+.group > summary { cursor: pointer; padding: 8px 12px 8px 14px; font-weight: 600; overflow-wrap: anywhere; }
+.group > summary:hover { background: var(--hover); }
+.group > summary .status { margin: 0 4px 0 0; }
+.group > .inc { margin-left: 12px; }
+#nav .rest[hidden], #nav.finding #healthRow, #nav.finding .more, #nav .nohit { display: none; }
+#beforeG .bnote, #beforeG .bstate, #beforeG .before-reach, #beforeG > .notmeasured { margin: 0 14px 8px; font-weight: 400; font-size: 13px; }
+#beforeG p > .more { margin: 0 14px 6px; }
 #xtabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 4px 0 10px; border-bottom: 1px solid var(--border); scroll-margin-top: calc(var(--headh, 0px) + var(--barh, 40px) + 6px); }
 #xtabs button { font: inherit; color: var(--text2); background: none; border: 0; border-bottom: 2px solid transparent; padding: 7px 12px; cursor: pointer; }
 #xtabs button:hover { color: var(--text); }
@@ -125,14 +128,13 @@ button.inc-main:hover { background: var(--hover); }
 .rangenote[hidden] { display: none; }
 /* what a detail shows for the whole capture while a range is set says so */
 .whole-tag { display: none; }
-#expert.ranged .whole-tag { display: inline; color: var(--text2); font-size: 12px; font-weight: 400; }
-#expert.ranged .kv > .whole-tag { color: var(--text); font-weight: 600; }
+body.ranged .whole-tag { display: inline; color: var(--text2); font-size: 12px; font-weight: 400; }
+body.ranged .kv > .whole-tag { color: var(--text); font-weight: 600; }
 :focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
 /* a button of a segmented switch shows its ring inside the group, which cuts what lies outside it */
-.seg button:focus-visible { outline-offset: -4px; }
-#viewSwitch button[aria-pressed="true"]:focus-visible { outline-color: var(--on-accent); }
-/* the headings that take the focus when the page returns to a view (back and forward of the browser) */
-#bandSentence:focus, #incHead:focus { outline: none; }
+.seg button:focus-visible, .inc-main:focus-visible, .group > summary:focus-visible { outline-offset: -4px; }
+/* the headings that take the focus when no element that led there can (back and forward of the browser) */
+#bandSentence:focus { outline: none; }
 section[hidden] { display: none; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--gap); margin-bottom: var(--gap); }
 #xsize { margin-top: var(--gap); }
@@ -159,18 +161,13 @@ section[hidden] { display: none; }
 .status .pct { font-weight: 400; color: var(--text2); }
 .tile.info .value small { color: var(--text2); }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr)); gap: var(--gap); margin-bottom: var(--gap); }
-/* the charts of the expert view: two beside each other on a usual screen, three on a wide one. There the two stacked charts
+/* the charts of the measured values: two beside each other on a usual screen, three on a wide one. There the two stacked charts
    (they are higher: switch and legend) share a row of their own, so every row holds charts of one height. */
 #charts .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (min-width: 1544px) {
+@media (min-width: 1700px) {
   #charts .grid2 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   #charts .grid2 > .card { grid-column: span 2; }
   #charts .grid2 > .card.stack { grid-column: span 3; }
-}
-@media (min-width: 2400px) {
-  #charts .grid2 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  #charts .grid2 > .card { grid-column: span 1; }
-  #charts .grid2 > .card.stack { grid-column: span 2; }
 }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: var(--pad); min-width: 0; }
 .card.wide { margin-bottom: var(--gap); }
@@ -188,8 +185,8 @@ section[hidden] { display: none; }
 .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .legend i.dash { height: 0; border-top: 2px dashed; border-radius: 0; width: 14px; }
 .legend i.failmark { width: 2px; height: 10px; border-radius: 0; background: var(--crit); }
-/* the guided view names up to eight series on light ground: larger fields tell two colours near each other apart */
-body[data-view="guided"] .legend i:not(.dash):not(.failmark) { width: 18px; height: 12px; }
+/* up to eight series on light ground: larger fields tell two colours near each other apart */
+.legend i:not(.dash):not(.failmark) { width: 18px; height: 12px; }
 .chart { position: relative; touch-action: none; }
 .chart svg { display: block; overflow: hidden; user-select: none; }
 .chart text { fill: var(--text2); font-size: 11px; font-family: inherit; font-variant-numeric: tabular-nums; }
@@ -202,11 +199,10 @@ body[data-view="guided"] .legend i:not(.dash):not(.failmark) { width: 18px; heig
    (P3-R78): a veil over the plot outside it, its two edges and a strip above the plot; a span of a few pixels (an incident
    without duration) as a mark of its own, a line with a cap above the plot */
 .chart .incband { fill: var(--s1); fill-opacity: .1; pointer-events: none; }
-body[data-view="expert"] .chart .incband { fill-opacity: .16; }
-.chart .incband.incstrip, body[data-view="expert"] .chart .incband.incstrip { fill-opacity: 1; }
+.chart .incband.incstrip { fill-opacity: 1; }
 .chart .incveil { fill: var(--surface); fill-opacity: .55; pointer-events: none; }
 .chart .incedge { fill: none; stroke: var(--text); stroke-width: 1; stroke-opacity: .85; pointer-events: none; }
-.chart .incband.incmark, body[data-view="expert"] .chart .incband.incmark { fill: none; fill-opacity: 1; stroke: var(--text); stroke-width: 2; stroke-dasharray: 5 3; }
+.chart .incband.incmark { fill: none; fill-opacity: 1; stroke: var(--text); stroke-width: 2; stroke-dasharray: 5 3; }
 .chart .inccap { fill: var(--s1); stroke: var(--s1); stroke-width: 2; stroke-linejoin: round; pointer-events: none; }
 .chart .inchalo { fill: none; stroke: var(--surface); stroke-width: 4; stroke-linejoin: round; pointer-events: none; }
 .chart .hit { cursor: crosshair; }
@@ -279,7 +275,9 @@ td .sig { margin-right: 4px; }
 .nofinding ul { margin: 6px 0 0; padding-left: 18px; }
 .nofinding li { margin: 2px 0; overflow-wrap: anywhere; }
 .nofinding .mcols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 12px 28px; margin-top: 10px; }
-.timeline { position: relative; padding-top: 18px; }
+.timeline { position: relative; }
+.timeline.rep { padding-top: 18px; }
+.timeline .mark.selected { outline: 2px solid var(--text); outline-offset: 1px; z-index: 2; }
 .tl-row { display: flex; border-bottom: 1px solid var(--grid); }
 .tl-label { flex: 0 0 108px; font-size: 12px; color: var(--text2); padding: 5px 8px 0 0; }
 .tl-track { position: relative; flex: 1 1 auto; min-width: 0; }
@@ -340,7 +338,7 @@ ul.plain .num { white-space: nowrap; }
 .sigcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 10px; }
 .sigcharts .card { padding: 10px 12px; }
 td.wrap { white-space: normal; min-width: 120px; max-width: 300px; }
-/* the target table fits beside the incident column on a usual screen: heads and names wrap, the columns stand close */
+/* the target table fits beside the list on a usual screen: heads and names wrap, the columns stand close */
 #sollist th, #sollist td { padding: 5px 8px; }
 #sollist th { white-space: normal; }
 #sollist td.wrap { min-width: 100px; }
@@ -356,9 +354,7 @@ td.wrap .note { display: block; }
 .shares .sym { font-style: normal; } .shares .st-good { color: var(--good); } .shares .st-warn { color: var(--warn-ink); } .shares .st-crit { color: var(--crit); }
 #limits ul { margin: 0; padding-left: 18px; } #limits li { margin: 4px 0; }
 .quality .kv { margin-bottom: 10px; }
-footer { color: var(--muted); font-size: 12px; padding: 0 16px 30px; }
-#expert footer { padding: 16px 0 30px; }
-body[data-view="guided"] footer { max-width: 1100px; margin: 0 auto; padding: 0 24px 30px; }
+footer { color: var(--muted); font-size: 12px; max-width: 1760px; margin: 0 auto; padding: 0 20px 30px; }
 /* shown where the script does not run (it removes the message when it starts); it appears after a delay only, so it
    does not flash while a large report loads */
 #oldBrowser { margin: 16px 24px; padding: 12px 16px; border: 1px solid #d03b3b; border-radius: 8px; font-weight: 600; opacity: 0; animation: wp-old 0s linear 4s forwards; }
@@ -386,90 +382,52 @@ body[data-view="guided"] footer { max-width: 1100px; margin: 0 auto; padding: 0 
 #print .cardhead + h4 { margin-top: 4px; }
 .sess-events { margin: 0 0 16px; }
 .sess-events li { display: flex; gap: 10px; }
-/* guided view: one column with the situation band, hints, timeline, incident cards, further incidents, the days before
-   the capture and two folded areas */
-#guided { max-width: 1100px; margin: 0 auto; padding: 24px 24px 40px; display: flex; flex-direction: column; gap: var(--gap); }
-#guided > [hidden] { display: none; }
-#guided h2 { font-size: 18px; margin: 8px 0 -6px; }
-#guided h3 { font-size: 15px; }
-#guided section > h2 { margin: 8px 0 12px; }
-#band { --tint: var(--surface); --edge: var(--muted); background: var(--tint); border: 1px solid var(--border); border-left: 6px solid var(--edge); border-radius: 10px; padding: 20px 24px; }
+/* the situation: state and sentence, the way to the most important incident, the buttons */
+#pane h3 { font-size: 15px; }
+#band { --tint: var(--surface); --edge: var(--muted); background: var(--tint); border: 1px solid var(--border); border-left: 6px solid var(--edge); border-radius: 8px; padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
 #band[data-state="red"] { --tint: var(--tint-crit); --edge: var(--crit); border-color: var(--tint-crit-edge); border-left-color: var(--edge); }
 #band[data-state="yellow"] { --tint: var(--tint-warn); --edge: var(--warn); border-color: var(--tint-warn-edge); border-left-color: var(--edge); }
 #band[data-state="green"] { --tint: var(--tint-good); --edge: var(--good); border-color: var(--tint-good-edge); border-left-color: var(--edge); }
-.band-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
-#bandState { flex: none; display: flex; align-items: center; gap: 10px; margin: 0; font-size: 22px; font-weight: 700; }
-#bandState .sym { font-size: 34px; line-height: 1; }
-#guided #bandSentence { flex: 1 1 360px; min-width: 0; margin: 0; font-size: 20px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
-#kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
-.kpi { background: var(--kpi); border: 1px solid var(--kpi-edge); border-radius: 8px; padding: 10px 14px; min-width: 0; }
-.kpi .num { display: block; font-size: 30px; line-height: 1.15; font-weight: 700; font-variant-numeric: tabular-nums; }
-.kpi.zero .num { color: var(--muted); }
-.kpi .lbl { display: block; font-size: 13px; color: var(--text2); }
-.kpi .notmeasured { display: block; margin-top: 4px; font-size: 12px; }
-.band-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 12px; margin-top: 18px; }
+.band-text { flex: 1 1 420px; min-width: 0; }
+#bandState { margin: 0; font-size: 12px; font-weight: 600; }
+.band-name { color: var(--text2); font-weight: 600; margin-right: 6px; }
+#bandSentence { margin: 0; font-size: 16px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
+#openTop { font: inherit; text-align: left; color: var(--accent); background: none; border: 0; padding: 2px 0; cursor: pointer; overflow-wrap: anywhere; }
+#openTop:hover { text-decoration: underline; }
+.band-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .band-actions label.inline { color: var(--text); }
-#hints { display: flex; flex-direction: column; gap: 6px; margin-top: -8px; }
+#hints { display: flex; flex-direction: column; gap: 6px; }
 .hint { background: var(--tint-warn); border: 1px solid var(--tint-warn-edge); border-radius: 8px; padding: 8px 14px 8px 38px; position: relative; overflow-wrap: anywhere; }
 .hint .sym { position: absolute; left: 14px; font-style: normal; color: var(--warn-ink); }
-.cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
-.cards[hidden] { display: none; }
-.cards + .cards { margin-top: var(--gap); }
-.card.inc { display: flex; flex-direction: column; gap: 8px; border-left: 4px solid var(--border); }
-.card.inc.sev1 { border-left-color: var(--warn); } .card.inc.sev2 { border-left-color: var(--crit); }
-.card.inc p { margin: 0; overflow-wrap: anywhere; }
-.card-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; font-size: 13px; color: var(--text2); }
-.card-view { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
-.card-when { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
-/* a card of the days before the capture carries date and time span: they stand on a line of their own above the classification */
-#beforeG .card-top { flex-direction: column; }
-#beforeG .card-view { flex: none; }
-#beforeG .card-when { order: -1; margin-left: 0; white-space: normal; }
-.card-foot .status { margin: 0; font-size: 13px; }
-#guided .card-title { font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
-.card.inc .card-cause { color: var(--text2); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card-skip { color: var(--text2); font-size: 13px; }
-.card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: auto; padding-top: 6px; }
-.card-short { max-width: 100%; font-size: 12px; font-weight: 600; color: var(--text2); background: var(--page); border: 1px solid var(--border); border-radius: 10px; padding: 1px 10px; overflow-wrap: anywhere; }
-.card-actions { display: flex; gap: 8px; margin-left: auto; }
-#more .group { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
-#more .group + .group { margin-top: 8px; }
-#more summary { cursor: pointer; padding: 10px 16px; font-weight: 600; overflow-wrap: anywhere; }
-#more details .row { border-top: 1px solid var(--grid); }
-.row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 8px 16px; }
-.row .status { margin: 0; flex: none; font-size: 13px; }
-.row-when { flex: none; color: var(--text2); font-variant-numeric: tabular-nums; }
-.row-title { flex: 1 1 240px; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-.row .btn { margin-left: auto; padding: 4px 12px; }
+#tlCard { padding: 10px 16px 8px; }
 details.fold > summary { cursor: pointer; }
-#guided details.fold > summary h2 { display: inline; margin: 0; font-size: 15px; font-weight: 600; }
+details.fold > summary h2 { display: inline; margin: 0; font-size: 15px; font-weight: 600; }
 details.fold[open] > summary { margin-bottom: 12px; }
 #aroundReported .grid3 { margin-top: 8px; }
 #aroundReported .chartbox { padding: 12px 14px; }
 .chart .repmark line { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 5 4; }
-/* incident view: it replaces the content of the guided view. Head with title, time and buttons, then what happened, the cause,
-   what to do, who was affected and, folded, the evidence */
-#guided.in-incident > :not(#incident) { display: none; }
-/* the first screen (1400 x 900) reaches the first step of "Was ist zu tun": the buttons stand in one row above the head, the
-   head holds title, time and classification, the chart of the first section is small */
-#incident { display: flex; flex-direction: column; gap: 16px; }
+/* the chosen incident: head with title, time and buttons, the cause, what to do, who was affected, what happened and, folded,
+   the evidence */
+#pane > [hidden] { display: none; }
+#incident { display: flex; flex-direction: column; gap: 12px; }
 #incident p { overflow-wrap: anywhere; }
 /* the button row stands above the head but follows the title in the page: the first Tab from the title (which takes the focus
-   when the view opens) reaches "Zurück" */
+   when an incident opens on a narrow page) reaches "Zurück". Beside the list there is nothing to go back to. */
 .iv-nav, .av-nav { order: -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+#ivBack, #areaBack { display: none; }
 .iv-actions, .av-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .iv-actions label.inline, .av-actions label.inline { color: var(--text); }
-.iv-head { border-left: 6px solid var(--border); padding: 16px 24px; }
+.iv-head { border-left: 6px solid var(--border); padding: 12px 18px; }
 .iv-head.sev1 { border-left-color: var(--warn); } .iv-head.sev2 { border-left-color: var(--crit); }
-#guided .iv-title { font-size: 24px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
+#pane .iv-title { font-size: 20px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
 .iv-title:focus { outline: none; }
-.iv-tech { margin: 2px 0 0; color: var(--text2); font-size: 13px; }
-.iv-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin: 10px 0 0; }
+.iv-tech { color: var(--text2); }
+.iv-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin: 6px 0 0; }
 .iv-meta .status { margin: 0; font-size: 14px; }
 .iv-meta .inum, .iv-meta .iv-when { color: var(--text2); font-variant-numeric: tabular-nums; }
 .iv-meta .iv-view { font-weight: 600; min-width: 0; }
 .iv-meta .flag, ul.aff .flag { border: 1px solid var(--border); border-radius: 10px; padding: 0 8px; font-size: 13px; }
-#incident section > h3 { font-size: 17px; margin: 0 0 12px; }
+#incident section > h3 { font-size: 15px; margin: 0 0 8px; }
 .iv-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 28px; align-items: start; }
 .iv-cols.single { grid-template-columns: minmax(0, 1fr); }
 .iv-text p { margin: 0 0 10px; max-width: 78ch; }
@@ -489,8 +447,8 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .iv-todo p { margin: 0; }
 .iv-todo .fallback { margin-bottom: 14px; }
 ol.checks { margin: 0; padding-left: 28px; }
-ol.checks > li { padding: 0 0 14px 6px; }
-ol.checks > li + li { padding-top: 14px; border-top: 1px solid var(--grid); }
+ol.checks > li { padding: 0 0 10px 6px; }
+ol.checks > li + li { padding-top: 10px; border-top: 1px solid var(--grid); }
 ol.checks > li:last-child { padding-bottom: 0; }
 ol.checks > li::marker { font-weight: 700; }
 /* a long list of steps shows its first items; the rest is folded behind a line that says how many more there are (it goes
@@ -504,6 +462,12 @@ details.morefold li:focus { outline: none; }
 details.morefold li:focus-visible { outline: 2px solid var(--s1); outline-offset: 4px; }
 .remedies details.morefold { margin-top: 8px; }
 .iv-todo .step { font-weight: 600; }
+/* what the report has already looked up: no step, one line each */
+.known { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.known h4 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+.known ul { list-style: none; margin: 0; padding: 0; }
+.known li { margin: 3px 0; overflow-wrap: anywhere; }
+.known .sym { font-style: normal; color: var(--good); margin-right: 4px; }
 .how { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 6px 0 0; font-size: 14px; color: var(--text2); }
 .how > div { display: contents; }
 .how dt { font-weight: 600; }
@@ -525,11 +489,11 @@ ul.aff .flag { margin-left: 6px; white-space: nowrap; }
 .iv-affected > p { margin: 0; }
 .iv-affected > ul.aff + p { margin-top: 10px; }
 details.iv-evidence > summary { cursor: pointer; }
-details.iv-evidence > summary h3 { display: inline; margin: 0; font-size: 17px; }
+details.iv-evidence > summary h3 { display: inline; margin: 0; }
 details.iv-evidence[open] > summary { margin-bottom: 14px; }
 .iv-evbody { font-size: 14px; }
 .techtext { margin: 0 0 14px; padding: 10px 14px; background: var(--page); border-left: 3px solid var(--border); border-radius: 4px; }
-/* the rankings stand in the column of the guided view: the processes over the full width, applications and sessions under them */
+/* the rankings: the processes over the full width, applications and sessions under them */
 @media (min-width: 701px) { .iv-evbody .grid3.contrib { grid-template-columns: repeat(2, minmax(0, 1fr)); } .iv-evbody .grid3.contrib > :first-child { grid-column: 1 / -1; } }
 /* a list of names with one measured value each (ul.vals): in the evidence the value stands at the right in a column of its
    own, so every row wraps the same way */
@@ -555,45 +519,42 @@ details.iv-evidence[open] > summary { margin-bottom: 14px; }
 #copyFallback p { margin: 0 0 12px; color: var(--text2); font-size: 14px; }
 #copyFallback textarea { display: block; width: 100%; height: min(420px, 50vh); font: 13px/1.4 ui-monospace, Consolas, monospace; white-space: pre; overflow: auto; resize: vertical; padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); color: var(--text); }
 #copyFallback .dlg-foot { display: flex; justify-content: flex-end; margin-top: 14px; }
-/* the health picture: in the head bar when it was read, in the guided view the row "Zustand des Servers" with a tile per area
-   (six to a row from 900 px, three and two below, one column on a phone); a tile opens the area view, which replaces the
-   content of the guided view like the incident view. The colour of a grade follows the status marks: act as kritisch, check as
-   auffällig, ok as normal, unknown and na as nicht gemessen; symbol and word always stand beside it. */
+/* the health picture: in the head bar when it was read, in the list the section "Zustand des Servers" with a line per area (the
+   areas without a finding folded); an area opens beside the list. The colour of a grade follows the status marks: act as
+   kritisch, check as auffällig, ok as normal, unknown and na as nicht gemessen; symbol and word always stand beside it. */
 #healthInfo { margin-top: 2px; overflow-wrap: anywhere; }
-#healthRow .cardhead { margin-bottom: 2px; }
-#healthSummary { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-#healthEnv { margin: 0 0 12px; font-size: 13px; }
-#healthRow .hr-text { margin: 0; overflow-wrap: anywhere; }
-.htiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
-.htile { --edge: var(--border); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; font: inherit; text-align: left; color: var(--text); background: var(--surface);
-  border: 1px solid var(--border); border-left: 4px solid var(--edge); border-radius: 8px; padding: 7px 8px 8px 9px; cursor: pointer; transition: background-color .12s ease; }
+#healthSummary { font-weight: 600; }
+#healthRow .hr-text { margin: 0; padding: 0 14px 10px; font-size: 13px; overflow-wrap: anywhere; }
+#healthRow > .notmeasured { margin: 0 14px 10px; }
+.htile { --edge: var(--border); display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; width: 100%; min-width: 0; font: inherit; text-align: left; color: var(--text); background: none;
+  border: 0; border-top: 1px solid var(--grid); border-left: 4px solid var(--edge); padding: 6px 12px 6px 10px; cursor: pointer; transition: background-color .12s ease; }
+.htile:focus-visible { outline-offset: -4px; }
+.htile.selected { background: var(--sel); }
+#healthFine > summary { cursor: pointer; padding: 7px 14px; border-top: 1px solid var(--grid); color: var(--text2); font-size: 13px; }
 .htile:hover { background: var(--hover); }
 .htile[data-grade="act"], .av-head[data-grade="act"], .hcheck[data-grade="act"], .ivh-item[data-grade="act"] { --edge: var(--crit); }
 .htile[data-grade="check"], .av-head[data-grade="check"], .hcheck[data-grade="check"], .ivh-item[data-grade="check"] { --edge: var(--warn); }
 .htile[data-grade="ok"], .av-head[data-grade="ok"], .hcheck[data-grade="ok"], .ivh-item[data-grade="ok"] { --edge: var(--good); }
 .htile[data-grade="unknown"], .av-head[data-grade="unknown"], .hcheck[data-grade="unknown"], .ivh-item[data-grade="unknown"] { --edge: var(--muted); }
-.ht-label { font-size: 14px; font-weight: 600; line-height: 1.25; overflow-wrap: break-word; hyphens: auto; max-width: 100%; }
+.ht-label { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
 .htile .status { margin: 0; font-size: 13px; }
 .ht-counts { color: var(--text2); font-size: 12px; line-height: 1.3; overflow-wrap: anywhere; max-width: 100%; }
+.htile .ht-counts { flex: 1 1 100%; }
 /* the health report (body[data-mode="health"], a quick run without a measurement): the parts of a measurement stay off the
-   screen and off the paper (the band with its key figures and buttons, the hints, the timeline, the cards and the list of
-   incidents, what was measured, the limits of what a measurement says; the range bar, the incident column, the tiles, the charts and the
-   tabs of a measurement); the expert view is one column with the tabs of the sources, of printing, of the days before and of the health picture; the
-   sources (their table and the failed queries) are what the quick run says about itself */
-body[data-mode="health"] #band, body[data-mode="health"] #hints, body[data-mode="health"] #tlCard, body[data-mode="health"] #aroundReported,
-body[data-mode="health"] #cardsHead, body[data-mode="health"] #cards, body[data-mode="health"] #more, body[data-mode="health"] #measured,
-body[data-mode="health"] #limits, body[data-mode="health"] #rangeBar, body[data-mode="health"] #incCol, body[data-mode="health"] #noFinding,
+   screen and off the paper (the situation, the hints, the timeline, the incidents of the capture, what was measured, the
+   range bar, the tiles, the charts and the tabs of a measurement); the sources (their table and the failed queries) are what
+   the quick run says about itself */
+body[data-mode="health"] #band, body[data-mode="health"] #hints, body[data-mode="health"] #tlCard, body[data-mode="health"] #navInc,
+body[data-mode="health"] #measured, body[data-mode="health"] #limits, body[data-mode="health"] #rangeBar,
 body[data-mode="health"] #xtiles, body[data-mode="health"] #charts,
 body[data-mode="health"] #xtabs button:not([data-tab="print"]):not([data-tab="before"]):not([data-tab="health"]):not([data-tab="quality"]),
 body[data-mode="health"] #xtables > section:not(#xt-print):not(#xt-before):not(#xt-health):not(#xt-quality) { display: none !important; }
-body[data-mode="health"] .xcols { grid-template-columns: minmax(0, 1fr); }
 #healthHead:focus { outline: none; }
 .before-reach { margin: 0 0 10px; overflow-wrap: anywhere; }
-#guided.in-area > :not(#area) { display: none; }
-#area { display: flex; flex-direction: column; gap: 16px; }
+#area { display: flex; flex-direction: column; gap: 12px; }
 #area p { overflow-wrap: anywhere; }
-.av-head { --edge: var(--border); border-left: 6px solid var(--edge); padding: 16px 24px; }
-#guided .av-title { font-size: 24px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
+.av-head { --edge: var(--border); border-left: 6px solid var(--edge); padding: 12px 18px; }
+#pane .av-title { font-size: 20px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
 .av-title:focus { outline: none; }
 .av-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin: 8px 0 0; }
 .av-meta .status { margin: 0; font-size: 14px; }
@@ -611,7 +572,7 @@ ul.av-apps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: 
 .hcheck[open] > summary::before { content: "▾"; }
 .hcheck > summary > * { grid-column: 2; }
 .hc-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 0; }
-#guided .hc-title { font-size: 16px; }
+#pane .hc-title { font-size: 15px; }
 .hc-name { min-width: 0; overflow-wrap: anywhere; }
 .hc-title .status { margin: 0; font-size: 13px; }
 .hc-finding, .hc-note { display: block; overflow-wrap: anywhere; }
@@ -622,14 +583,14 @@ ul.av-apps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: 
 .hc-body h4:first-child { margin-top: 0; }
 .hc-body p { margin: 0; max-width: 100ch; }
 .hc-todo .step { font-weight: 600; }
-/* the link of a source in the colour of the accent: 4.5:1 or more on the light ground of the guided view (--link has less) */
+/* the link of a source in the colour of the accent: 4.5:1 or more on the light ground (--link has less) */
 .hc-source a { color: var(--accent); }
 .hc-body .hc-source { margin-top: 14px; }
 .hc-body .hc-actions { margin-top: 12px; }
 .area-notcovered p { margin: 0; max-width: 100ch; color: var(--text2); }
-#guided .area-notcovered h3 { font-size: 15px; margin: 0 0 6px; }
-/* the incident view names the checks that can contribute to the incident: one line each with its grade (the edge in its colour),
-   title and finding, the button that opens the check in its area view at the right */
+#pane .area-notcovered h3 { font-size: 15px; margin: 0 0 6px; }
+/* an incident names the checks that can contribute to the incident: one line each with its grade (the edge in its colour),
+   title and finding, the button that opens the check in its area at the right */
 .ivh-note { margin: 0 0 12px; max-width: 100ch; color: var(--text2); }
 ul.ivh-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .ivh-item { --edge: var(--border); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; border-left: 4px solid var(--edge); padding: 4px 0 4px 14px; }
@@ -638,9 +599,9 @@ ul.ivh-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direc
 .ivh-title { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .ivh-item p.ivh-finding { grid-column: 1; margin: 0; max-width: 100ch; }
 .ivh-open { grid-column: 2; grid-row: 1 / span 2; }
-/* the tab "Zustand" of the expert view: every check in a table, the values as read folded under it */
+/* the tab "Zustand": every check in a table, the values as read folded under it */
 #healthNote { margin: 0 0 8px; }
-/* the table of the checks fits beside the incident column on a usual screen: heads and cells wrap, only the grade stays whole */
+/* the table of the checks fits beside the list on a usual screen: heads and cells wrap, only the grade stays whole */
 #tHealth th, #tHealth td { white-space: normal; overflow-wrap: break-word; }
 #tHealth td:first-child { min-width: 110px; }
 #tHealth td:nth-child(4) { white-space: nowrap; }
@@ -655,13 +616,10 @@ details#healthRaw[open] > summary { margin-bottom: 8px; }
 #tHealthRaw td.raw { min-width: 220px; max-width: 560px; overflow-wrap: anywhere; }
 .raw-item { display: block; }
 .raw-item + .raw-item { margin-top: 3px; padding-top: 3px; border-top: 1px dotted var(--border); }
-@media (max-width: 899px) { .htiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .av-head { padding: 16px; } }
-@media (max-width: 599px) { .htiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hc-body { margin-left: 0; } .ivh-item { grid-template-columns: minmax(0, 1fr); } .ivh-open { grid-column: 1; grid-row: auto; justify-self: start; } }
-@media (max-width: 420px) { .htiles { grid-template-columns: minmax(0, 1fr); } }
-@media (min-width: 900px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 599px) { .hc-body { margin-left: 0; } .ivh-item { grid-template-columns: minmax(0, 1fr); } .ivh-open { grid-column: 1; grid-row: auto; justify-self: start; } }
 /* a usual screen (below about 1500 px): the tiles stand closer and are smaller, so that they need one row less and more of
    the charts is in the first screen */
-@media (max-width: 1499px) {
+@media (max-width: 1699px) {
   .tiles { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
   .tile { padding: 6px 8px; }
   .tile .value { font-size: 18px; }
@@ -673,7 +631,7 @@ details#healthRaw[open] > summary { margin-bottom: 8px; }
   .tile .extra.why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 }
 /* the target table fits its box down to 1000 px: the time shares wrap, the columns of text get narrower */
-@media (max-width: 1399px) {
+@media (max-width: 1599px) {
   #sollist th, #sollist td { padding: 4px 6px; }
   #sollist .shares { white-space: normal; }
   #sollist .sharebar { width: 110px; }
@@ -681,27 +639,29 @@ details#healthRaw[open] > summary { margin-bottom: 8px; }
   #sollist td.src { min-width: 120px; }
   #sollist td:first-child { min-width: 110px; }
 }
-/* below 1180 px the incident column is a list that unfolds, over the tiles: tiles, charts and tables get the full width
-   (the target table needs 835 px) */
-@media (max-width: 1179px) {
-  .xcols { grid-template-columns: minmax(0, 1fr); padding: 10px 12px; }
-  #incCol { position: static; max-height: none; scroll-margin-top: calc(var(--headh, 0px) + var(--barh, 40px) + 10px); }
-  #incToggle { display: inline-block; }
-  #incCol:not(.unfolded) #incList { display: none; }
-  #incList { max-height: 60vh; }
+/* below 1100 px list and incident do not stand beside each other: first the situation with the list, a tap shows the incident
+   (or the area) in their place, "Zurück" the list again. Without an incident what was measured follows the list. */
+@media (max-width: 1099px) {
+  #cols { grid-template-columns: minmax(0, 1fr); }
+  #nav { position: static; max-height: none; overflow: visible; }
+  body.opened #band, body.opened #hints, body.opened #tlCard, body.opened #nav, body.opened #measured, body.opened #findBox { display: none; }
+  body:not(.opened) #incident, body:not(.opened) #area { display: none; }
+  #ivBack, #areaBack { display: inline-block; }
+  /* the list comes before the timeline: its first incident stands on the first screen */
+  #tlCard { order: 1; }
 }
+/* without an incident to show beside the list, the way back to what was measured */
+body.nodefault #ivBack, body.nodefault #areaBack { display: inline-block; }
 @media (max-width: 899px) {
   header { position: static; padding: 10px 16px; }
   .topbar { top: 0; }
-  #rangeBar { flex-wrap: wrap; height: auto; min-height: 40px; padding: 6px 12px; }
+  #rangeBar { flex-wrap: wrap; height: auto; min-height: 40px; }
   #rangeInfo, #rangeSnaps { white-space: normal; overflow: visible; }
   #rangeBar .note { display: none; }
   #charts .grid2 { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
-  #guided { padding: 16px 16px 32px; }
-  #band { padding: 16px; }
-  #kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
-  .band-actions { justify-content: flex-start; }
-  .iv-head { padding: 16px; }
+  #page { padding: 10px 12px 24px; }
+  #band { padding: 10px 12px; }
+  #findBox { flex: 1 1 100%; }
   .iv-cols { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 599px) {
@@ -711,7 +671,7 @@ details#healthRaw[open] > summary { margin-bottom: 8px; }
   .how dt, .how dd { display: inline; }
   .how dt { margin-right: 6px; }
 }
-/* Motion (Task 11). The views and the incident view fade in when they replace each other; charts glide into a new range
+/* Motion. What is chosen fades in; charts glide into a new range
    (from the side the range moved to) and the values of the tiles rise into place; an incident entry and its time window
    light each other up while the pointer is over one of them; buttons darken while pressed and send out a ring when they
    confirm ("Kopiert"); nothing changes the size of an element. Every transition and animation lasts at most 0.24 s; where
@@ -721,10 +681,10 @@ details#healthRaw[open] > summary { margin-bottom: 8px; }
 @keyframes wp-glide { from { opacity: .3; transform: translateX(var(--glide, 0px)); } to { opacity: 1; transform: none; } }
 @keyframes wp-rise { from { opacity: .2; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 @keyframes wp-pop { from { box-shadow: 0 0 0 4px var(--s1); } to { box-shadow: 0 0 0 0 transparent; } }
-#guided, #guided:not(.in-incident) > :not(#incident), #incident, #expert { animation: wp-fade .18s ease-out; }
+.fresh, #expert { animation: wp-fade .18s ease-out; }
 .chart svg.glide .plot { animation: wp-glide .2s ease-out; }
 #tiles .tile .value { animation: wp-rise .16s ease-out; }
-.btn, .seg button, #xtabs button, button.inc-main, .lnk, .inc, .term { transition: background-color .12s ease, color .12s ease, box-shadow .12s ease; }
+.btn, .seg button, #xtabs button, .inc-main, .lnk, .inc, .term { transition: background-color .12s ease, color .12s ease, box-shadow .12s ease; }
 .btn:active:not(:disabled), .seg button:active { filter: brightness(.92); }
 .btn.confirmed { animation: wp-pop .22s ease-out; }
 /* the incident under the pointer in a chart, and the time window of the entry under the pointer */
@@ -734,18 +694,24 @@ details#healthRaw[open] > summary { margin-bottom: 8px; }
 @media (prefers-reduced-motion: reduce) {
   *:not(#oldBrowser), *::before, *::after { transition: none !important; animation: none !important; }
 }
-/* printing prints the view on screen (the script opens its folded areas); controls stay off the paper */
+/* printing prints what is on screen (the script opens its folded parts): an incident or an area that was opened alone, else the
+   situation with the list and the most important incident; controls stay off the paper */
 @media print {
-  #xtabs, .toolbar, #rangeBar .btn, #rangeBar .note, #incToggle, .inc-guided, #viewSwitch, .iv-nav, .iv-actions, .av-nav, .hc-actions, .ivh-open, .term-pop, #copyFallback { display: none; } header, .topbar { position: static; } section[hidden] { display: block; } .tablewrap { max-height: none; }
-  #guided > section[hidden] { display: none; }
+  #xtabs, .toolbar, #rangeBar .btn, #rangeBar .note, #findBox, #valuesToggle, .iv-nav, .iv-actions, .av-nav, .hc-actions, .ivh-open, .term-pop, #copyFallback { display: none; } header, .topbar { position: static; } section[hidden] { display: block; } .tablewrap { max-height: none; }
+  #page > section[hidden], #nav > section[hidden] { display: none; }
+  #cols { display: block; }
+  #nav { position: static; max-height: none; overflow: visible; margin-bottom: 10px; }
+  #main { display: block; }
+  #main > * + * { margin-top: 10px; }
+  body.opened #band, body.opened #hints, body.opened #tlCard, body.opened #nav, body.opened #measured, body.values #measured { display: none; }
+  body:not(.opened) #incident:not([hidden]), body:not(.opened) #area:not([hidden]) { display: flex; }
+  body:not(.values) #values { display: none; }
+  .inc { break-inside: avoid; page-break-inside: avoid; }
   /* the write cache of MCS stays off the paper where it was not measured */
   #xcache[hidden] { display: none; }
-  /* the expert view on paper: one column, the whole incident list, every tab under its name; the range in full */
+  /* the measured values on paper: every tab under its name; the range in full */
   #rangeBar { flex-wrap: wrap; height: auto; }
   #rangeInfo, #rangeSnaps { white-space: normal; overflow: visible; }
-  .xcols { display: block; }
-  #incCol { position: static; max-height: none; margin-bottom: 10px; }
-  #incCol #incList, #incCol:not(.unfolded) #incList { display: block; max-height: none; overflow: visible; }
   #xtables > section::before { content: attr(aria-label); display: block; font-size: 16px; font-weight: 600; margin: 14px 0 8px; }
   /* the target table fits the paper: every cell may wrap */
   #sollist th, #sollist td, #sollist .shares { white-space: normal; }
@@ -760,7 +726,7 @@ details#healthRaw[open] > summary { margin-bottom: 8px; }
 }
 </style>
 </head>
-<body data-view="guided">
+<body>
 <div id="oldBrowser">Dieser Bericht benötigt einen aktuellen Browser (Microsoft Edge, Chrome oder Firefox).</div>
 <header>
   <div class="head-id">
@@ -768,45 +734,38 @@ details#healthRaw[open] > summary { margin-bottom: 8px; }
     <div class="sub" id="subtitle"></div>
     <p class="sub focusinfo" id="focusInfo" hidden></p>
   </div>
-  <div class="seg" id="viewSwitch" role="group" aria-label="Ansicht des Berichts" hidden>
-    <button type="button" data-view="guided" aria-pressed="true">Geführt</button><button type="button" data-view="expert" aria-pressed="false">Experte</button>
-  </div>
+  <div id="findBox" role="search"><input type="search" id="find" placeholder="Benutzer, Anwendung oder Uhrzeit suchen …" aria-label="Benutzer, Anwendung oder Uhrzeit suchen" autocomplete="off" spellcheck="false"></div>
 </header>
 
-<div id="guided">
+<div id="page">
   <section id="band" aria-labelledby="bandSentence">
-    <div class="band-head"><p id="bandState"></p><h2 id="bandSentence" tabindex="-1"></h2></div>
-    <div id="kpis"></div>
+    <div class="band-text"><p id="bandState"></p><h2 id="bandSentence" tabindex="-1"></h2><div id="bandTop"></div></div>
     <div class="band-actions" id="bandActions"></div>
   </section>
   <div id="hints" hidden></div>
-  <section class="card" id="healthRow" aria-labelledby="healthHead" hidden></section>
-  <section class="card" id="tlCard"><div class="cardhead"><h3>Zeitleiste der Messung</h3></div><div id="timeline" class="timeline"></div><div class="tl-legend" id="tlLegend"></div></section>
-  <section class="card" id="aroundReported" hidden></section>
-  <h2 id="cardsHead" hidden>Vorfälle</h2>
-  <div class="cards" id="cards" hidden></div>
-  <section id="more" hidden></section>
-  <section id="beforeG" hidden></section>
-  <details class="card fold" id="measured"><summary><h2>Was wurde gemessen, was nicht</h2></summary><div class="nofinding" id="measuredBody"></div></details>
-  <details class="card fold" id="qualityG"><summary><h2>Messqualität</h2></summary><div class="quality" id="qualityGBody"></div></details>
-  <article id="incident" aria-labelledby="ivTitle" hidden></article>
-  <article id="area" aria-labelledby="avTitle" hidden></article>
-</div>
-
+  <section class="card" id="tlCard" aria-label="Zeitleiste der Messung"><div id="timeline" class="timeline"></div><div class="tl-legend" id="tlLegend"></div></section>
+  <div id="cols">
+    <nav id="nav" aria-label="Vorfälle und Zustand">
+      <p id="findNote" role="status" hidden></p>
+      <section id="navInc"><div class="nav-head"><h2 id="incHead">Vorfälle</h2><p id="findHead"></p></div><div id="incList"></div></section>
+      <section id="healthRow" aria-labelledby="healthHead" hidden></section>
+      <section id="beforeG" hidden></section>
+    </nav>
+    <main id="main">
+      <div id="pane">
+        <article id="incident" aria-labelledby="ivTitle" hidden></article>
+        <article id="area" aria-labelledby="avTitle" hidden></article>
+        <div id="paneNone" hidden><section class="card" id="aroundReported" hidden></section><div class="card nofinding" id="noFinding"></div></div>
+      </div>
+      <section id="values" aria-labelledby="valuesToggle">
+        <button type="button" class="btn" id="valuesToggle" aria-expanded="false" aria-controls="expert"><span class="tog" aria-hidden="true"></span> Alle Messwerte</button>
 <div id="expert" hidden>
 <div class="topbar" id="rangeBar">
   <span id="rangeInfo" aria-live="polite"></span>
   <button type="button" class="btn" id="rangeAll" disabled>Gesamte Messung</button>
   <span id="rangeSnaps" hidden></span>
-  <span class="note">Zeitraum wählen: einen Vorfall anklicken oder in einem Diagramm mit gedrückter Maustaste über die gewünschte Zeit ziehen.</span>
+  <span class="note">Zeitraum wählen: Vorfall anklicken oder im Diagramm ziehen.</span>
 </div>
-<div class="xcols">
-  <aside id="incCol" aria-labelledby="incHead">
-    <div class="inc-head"><h2 id="incHead" tabindex="-1">Vorfälle</h2><button type="button" class="btn" id="incToggle" aria-expanded="false" aria-controls="incList">Liste anzeigen</button><p id="findHead"></p></div>
-    <div id="incList"></div>
-  </aside>
-  <main>
-    <div class="card wide nofinding" id="noFinding" hidden></div>
     <section id="xtiles" aria-label="Messwerte im Zeitraum"><div class="tiles" id="tiles"></div></section>
     <section id="charts" aria-label="Verläufe im Zeitraum">
       <div class="grid2">
@@ -838,7 +797,7 @@ details#healthRaw[open] > summary { margin-bottom: 8px; }
     <section id="xcache" aria-label="Schreibcache von MCS im Zeitraum" hidden><h3 class="sizehead">Schreibcache (MCS)</h3><div class="tiles" id="cacheTiles"></div>
       <div class="card"><div class="cardhead"><h3>Cache-Laufwerk: freier Platz und Überlaufdatei</h3></div><div id="chCache"></div></div></section>
     <div id="xtables">
-      <div id="xtabs" role="tablist" aria-label="Tabellen der Expertenansicht">
+      <div id="xtabs" role="tablist" aria-label="Tabellen der Messwerte">
         <button type="button" role="tab" id="xtab-sollist" data-tab="sollist" aria-selected="true" aria-controls="xt-sollist">Soll-Ist</button>
         <button type="button" role="tab" id="xtab-sessions" data-tab="sessions" aria-selected="false" aria-controls="xt-sessions" tabindex="-1">Sitzungen <span class="cnt"></span></button>
         <button type="button" role="tab" id="xtab-apps" data-tab="apps" aria-selected="false" aria-controls="xt-apps" tabindex="-1">Anwendungen <span class="cnt"></span></button>
@@ -856,7 +815,7 @@ details#healthRaw[open] > summary { margin-bottom: 8px; }
           Die Bewertung folgt den Befunden: Überschreitungen, die kürzer als die Mindestdauer eines Befunds sind, ändern sie nicht und stehen als „einzelne Überschreitungen“ dabei.</p>
       </section>
       <section id="xt-sessions" role="tabpanel" aria-label="Sitzungen" hidden>
-        <div class="toolbar"><input type="search" id="fSessions" placeholder="Benutzer, Client oder Sitzungs-ID filtern …" aria-label="Sitzungen filtern"><span class="note">Zeile anklicken oder mit Eingabetaste öffnen. <span id="sessCpuNote">CPU-Werte in % der gesamten Server-Kapazität; </span>Eingabeverzögerung über Takte mit Verzögerung.</span></div>
+        <div class="toolbar"><input type="search" id="fSessions" placeholder="Benutzer, Client, Sitzungs-ID filtern …" aria-label="Sitzungen filtern"><span class="note">Zeile anklicken oder mit Eingabetaste öffnen. <span id="sessCpuNote">CPU-Werte in % der gesamten Server-Kapazität; </span>Eingabeverzögerung über Takte mit Verzögerung.</span></div>
         <p class="note rangenote" id="sessRange" hidden></p>
         <div class="tablewrap"><table id="tSessions"></table></div>
         <div class="detail" id="dSessions"></div>
@@ -899,8 +858,11 @@ details#healthRaw[open] > summary { margin-bottom: 8px; }
       </section>
       <section id="xt-health" role="tabpanel" aria-label="Zustand" hidden></section>
     </div>
-  </main>
 </div>
+      </section>
+      <details class="card fold" id="measured"><summary><h2>Was wurde gemessen, was nicht</h2></summary><div class="nofinding" id="measuredBody"></div></details>
+    </main>
+  </div>
 </div>
 <footer id="footer"></footer>
 <div id="termPop" class="term-pop" role="tooltip" hidden></div>
@@ -918,12 +880,11 @@ details#healthRaw[open] > summary { margin-bottom: 8px; }
 document.getElementById("oldBrowser").remove();
 const D = JSON.parse(document.getElementById('wp-data').textContent);
 // The report of a quick run (meta.healthOnly: meta, quality, health, before, print and skipped, no measurement) is a health report
-// (body[data-mode="health"]): the head says so, the guided view holds the row of the health picture, its area views and the
-// days before the reading, the expert view the tabs of the sources, of printing, of those days and of the health picture. Every part of a
-// measurement stays off the screen and off the paper (the style rules of the mode: a chart that is not shown is not drawn), and
-// the head, the foot and the column of incidents say nothing of a measurement. The lists of a measurement that the shared code
-// of both views reads when the page opens stand empty for it; every other field of a measurement it lacks is read where it
-// is used, with a fallback there.
+// (body[data-mode="health"]): the head says so, the list holds the health picture and the days before the reading, the values
+// under it the tabs of the sources, of printing, of those days and of the health picture. Every part of a measurement stays off
+// the screen and off the paper (the style rules of the mode: a chart that is not shown is not drawn), and the head, the foot and
+// the list say nothing of a measurement. The lists of a measurement that the shared code reads when the page opens stand empty
+// for it; every other field of a measurement it lacks is read where it is used, with a fallback there.
 const HEALTH_ONLY = !!(D.meta && D.meta.healthOnly);
 if (HEALTH_ONLY) {
   document.body.dataset.mode = "health";
@@ -932,8 +893,8 @@ if (HEALTH_ONLY) {
 }
 // "vor der Messung" of a sentence about the days before the capture; in the health report those days lie before the reading
 const BEFORE_WORD = HEALTH_ONLY ? "vor dem Lesen" : "vor der Messung";
-// the label of the button back to the guided view: the health report has no band of the situation, its start is the overview
-const BACK_GUIDED = HEALTH_ONLY ? "Zurück zur Übersicht" : "Zurück zum Lagebild";
+// the label of the button back to the list (only on a narrow page, where list and incident do not stand beside each other)
+const BACK_LIST = "Zurück zur Liste";
 // the note that the days before the capture have no measured values; a quick run records none at all
 const NO_VALUES = HEALTH_ONLY ? "Ein Schnelllauf zeichnet keine Messwerte auf." : "Für diese Zeit liegen keine Messwerte vor.";
 const M = D.meta, Q = D.quality;
@@ -1008,9 +969,9 @@ function notMeasured(place, inline) {
 const levelOf = (v, th) => (v == null || !th) ? 0 : v >= th.crit ? 2 : v >= th.warn ? 1 : 0;
 // Small inline marker for table cells whose value reached a target band.
 const sigMark = (v, th) => { const l = levelOf(v, th); return l ? `<i class="sig st-${STATUS[l][2]}" title="${STATUS[l][1]}">${STATUS[l][0]}</i>` : ""; };
-// The same as symbol and word, before a value of the guided view ("◆ kritisch 598 ms").
+// The same as symbol and word, before a value of an incident ("◆ kritisch 598 ms").
 const sigWord = (v, th) => { const l = levelOf(v, th); return l ? statusHtml(String(l)) + " " : ""; };
-// What does not follow the range of the expert view says so while a range is set (the marks show only then): the figures and
+// What does not follow the range of the measured values says so while a range is set (the marks show only then): the figures and
 // tables of a detail that the report data hold for the whole capture only, the statement of a capture without a finding, the
 // tabs of printing and of the quality of the capture; the tab of the days before the capture and the tab of the health
 // picture (read at one moment) lie outside every range.
@@ -1032,45 +993,18 @@ const FULL = (() => {
 const MIN_ZOOM = 10000;
 const zoomFns = [];
 const view = () => window.WP.zoom || FULL;
-// The incident chosen in the incident column of the expert view (its id, or null): its time is tinted in every chart that
+// The incident whose window is the range of the measured values (its id, or null): its time is tinted in every chart that
 // follows the shared range. selecting: the range is being set for that incident.
 let selInc = null, selecting = false;
 // the incident entry under the pointer or the keyboard focus: its time window shows in the charts (hoverWindow)
 let hoverInc = null;
-// The two views of the page: the guided one the report opens in and the expert one. Each keeps its scroll position.
-const VIEWS = ["guided", "expert"], viewScroll = { guided: 0, expert: 0 };
-// setView shows a view; WP.showView (the switch of the head bar) also writes a step of the history (further down). The view
-// shown last is remembered for this file (localStorage, "wp-view:" + path): a later visit without an address opens it.
-const VIEW_KEY = "wp-view:" + location.pathname;
-function rememberView(name) { try { window.localStorage.setItem(VIEW_KEY, name); } catch (e) { /* no storage: nothing remembered */ } }
-function rememberedView() { try { const v = window.localStorage.getItem(VIEW_KEY); return VIEWS.includes(v) ? v : null; } catch (e) { return null; } }
-function setView(name) {
-  const wp = window.WP;
-  if (!VIEWS.includes(name) || name === wp.view) return;
-  rememberView(name);
-  viewScroll[wp.view] = window.scrollY;
-  wp.view = name;
-  document.body.dataset.view = document.documentElement.dataset.view = name;
-  for (const v of VIEWS) document.getElementById(v).hidden = v !== name;
-  // the foot stands under the content: in the expert view under tiles, charts and tables, so the incident column beside them
-  // keeps its place down to the end of the page
-  const foot = document.getElementById("footer");
-  if (name === "expert") document.querySelector("#expert main").appendChild(foot); else document.getElementById("expert").after(foot);
-  for (const b of document.querySelectorAll("#viewSwitch button")) b.setAttribute("aria-pressed", b.dataset.view === name ? "true" : "false");
-  syncBars();
-  window.scrollTo(0, viewScroll[name]);
-  // what was hidden so far is drawn now, in the width it has now
-  refreshCharts(); drawTimeline(false);
-}
+// The page has one view. window.WP: the incident or the area of the health picture that was opened (one at most, null: none; then
+// the most important incident shows beside the list), whether the measured values are unfolded, and their time range.
+const expertEl = document.getElementById("expert"), valuesEl = document.getElementById("values"), valuesToggle = document.getElementById("valuesToggle");
+// below this width list and incident take turns (the same width as in the styles)
+const NARROW = window.matchMedia("(max-width: 1099px)");
 window.WP = {
-  view: "guided",
-  // the switch between the views: a step of the history (written before the view changes, so the step it leaves keeps its
-  // scroll position)
-  showView(name) {
-    if (!VIEWS.includes(name) || name === this.view) return;
-    histWrite(true, stepFor(name, this.incident, ivFrom && ivFrom.view, this.area));
-    setView(name);
-  },
+  incident: null, area: null, values: false,
   zoom: null,
   setZoom(t0, t1) {
     t0 = Number(t0); t1 = Number(t1);
@@ -1092,17 +1026,17 @@ window.WP = {
 function rangeText(r, sec) {
   return fmtDate(r.t0) === fmtDate(r.t1) ? `${fmtDT(r.t0, sec)}–${fmtTime(r.t1, sec)}` : `${fmtDT(r.t0, sec)} bis ${fmtDT(r.t1, sec)}`;
 }
-// One range for the whole expert view: the range bar, the charts, the tiles, the target table, the tables of sessions,
+// One range for all measured values: the range bar, the charts, the tiles, the target table, the tables of sessions,
 // applications and processes and the event list follow it (refreshRange, further down).
 // A range that is set (a click on an incident, the end of a drag, "Gesamte Messung", a row of the events) is a step of the
-// history; one that comes with a step already written by the same action (the way into the expert view) goes into that step.
+// history; one that comes with a step already written by the same action (the way to the measured values) goes into that step.
 function zoomChanged() { refreshRange(); for (const fn of zoomFns) fn(window.WP.zoom); rangeStep(); }
-// "Gesamte Messung" is disabled once the whole capture shows: the focus moves to the place of the view (landFocus)
-document.getElementById("rangeAll").addEventListener("click", (ev) => { window.WP.resetZoom(); landFocus(ev.currentTarget); });
-// The range bar sticks under the head bar and the incident column under both: the height of the head bar while it sticks
+// "Gesamte Messung" is disabled once the whole capture shows: the focus moves to the head of the measured values (landFocus)
+document.getElementById("rangeAll").addEventListener("click", (ev) => { window.WP.resetZoom(); landFocus(ev.currentTarget, valuesToggle); });
+// The range bar and the list stick under the head bar: the height of the head bar while it sticks
 // (wide page), else none, and the height of the range bar while it is shown. The hint of the range bar on how to choose a
 // range is shown only where it fits beside the range on the one line of the bar. Called whenever the bars or their content
-// change, so that what is placed under them (the chosen entry of the incident column) finds their final heights.
+// change, so that what is placed under them finds their final heights.
 function syncBars() {
   const head = document.querySelector("header"), bar = document.getElementById("rangeBar");
   document.documentElement.style.setProperty("--headh", (getComputedStyle(head).position === "sticky" ? head.offsetHeight : 0) + "px");
@@ -1114,9 +1048,6 @@ function syncBars() {
   document.documentElement.style.setProperty("--barh", bar.offsetHeight + "px");
 }
 {
-  const sw = document.getElementById("viewSwitch");
-  sw.addEventListener("click", (ev) => { const b = ev.target.closest("button[data-view]"); if (b) window.WP.showView(b.dataset.view); });
-  sw.hidden = false;
   if (window.ResizeObserver) { const ro = new ResizeObserver(syncBars); ro.observe(document.querySelector("header")); ro.observe(document.getElementById("rangeBar")); }
   window.addEventListener("resize", syncBars);
   syncBars();
@@ -1129,7 +1060,7 @@ function syncBars() {
 // mark { t, label } draws a dashed line with a label at a point in time (the reported time).
 // band { t0, t1 } tints a time span (the time of an incident): behind the lines, in a stacked chart above its areas; a span
 // of a few pixels is drawn as a mark of its own.
-// still: true leaves the shared zoom alone when the pointer is dragged over the chart (charts of the guided view).
+// still: true leaves the shared zoom alone when the pointer is dragged over the chart (charts of an incident).
 // A series is dense ({ values, o }) or sparse ({ t, v }). Sparse series with missing: 0 count absent points as 0 (input delay);
 // otherwise absent points are a gap (response times; dense series with resp: true drop their null values the same way).
 // Charts are drawn only while visible and redrawn when the zoom or the width changes.
@@ -1225,7 +1156,7 @@ function chart(host, opt) {
   return host;
 }
 // The time span tinted in a chart: the one it was given, or, in a chart that follows the shared range, the incident chosen in
-// the incident column. A span that fills the chart is not tinted.
+// the list. A span that fills the chart is not tinted.
 function chartBand(opt, z) {
   const inc = opt.band || opt.window || opt.still || selInc == null ? null : incById.get(selInc), b = opt.band || (inc ? { t0: inc.start, t1: inc.end } : null);
   return b && b.t1 >= z.t0 && b.t0 <= z.t1 && !(b.t0 <= z.t0 && b.t1 >= z.t1) ? b : null;
@@ -1269,7 +1200,7 @@ function drawChart(host) {
   const stacked = !!opt.stacked, agg = stacked ? "mean" : (opt.agg || "mean");
   const red = st.series.map((s) => reduceSeries(s, z, agg));
   if (!red.some((r) => r.visible)) { host.innerHTML = `<div class="empty">Keine Messwerte im gewählten Zeitraum.</div>`; return; }
-  // the charts of the expert view stand close together: lower than a chart of a detail
+  // the charts of the measured values stand close together: lower than a chart of a detail
   const W = Math.max(280, Math.floor(host.clientWidth)); let H = opt.height || (host.closest("#charts") ? 150 : 190);
   const unit = opt.unit || "", tdec = opt.decimals ?? 1;
 
@@ -1532,7 +1463,7 @@ function drawChart(host) {
     tip.innerHTML = html; tip.style.display = "block";
     const cx = X(tx), tw = tip.offsetWidth;
     tip.style.left = Math.max(0, cx + 14 + tw > W ? cx - tw - 14 : cx + 14) + "px"; tip.style.top = "8px";
-    // the incidents at this time light up in the incident column (charts that follow the shared range)
+    // the incidents at this time light up in the list (charts that follow the shared range)
     if (st.geo) markIncidentsAt(tx, 3 * span / pw);
   }
   hit.addEventListener("pointerdown", (ev) => {
@@ -1719,10 +1650,10 @@ if (HEALTH_ONLY) document.getElementById("footer").textContent = `Zeiten in Orts
 else document.getElementById("footer").innerHTML = `${fmt(M.ticks, 0)} Takte, ` +
   (notMeasured("procs") ? `${fmt(M.snapshots, 0)} Schnappschüsse, Prozessdaten: ${notMeasured("procs", true)} Messaufwand: ` :
     `${fmt(M.snapshots, 0)} Prozess-Schnappschüsse, ${fmt(M.processRows, 0)} Prozess-Messwerte von ${fmt(M.processCount, 0)} Prozessen. Messaufwand: WorkerPerf selbst ${fmt(Q.collectorCpuPct, 2)} % der CPU-Zeit (Spitze ${fmt(Q.collectorCpuMaxPct, 2)} % des Servers), `) +
-  `${fmt(Q.skippedTicks, 0)} verspätete Takte. ` +
+  `${fmt(Q.skippedTicks, 0)} verspätete Takte${Q.loadGuard && Q.loadGuard.throttledMin > 0 ? `, ${fmtSpan(Q.loadGuard.throttledMin * 60000)} gedrosselt` : ""}. ` +
   `Diagramme zeigen die volle Auflösung; mit mehr als ${fmt(MAX_POINTS, 0)} Punkten im Zeitraum werden sie auf ${fmt(BUCKETS, 0)} Abschnitte verdichtet. Zeiten in Ortszeit des Servers. Bericht erstellt am ${fmtDT(M.generated)}.`;
 
-// ---------- expert view: tiles ----------
+// ---------- measured values: tiles ----------
 // Status of a measured value, one rule for tiles, target table and incidents: from the findings of the signal (kritisch with a
 // critical finding, auffällig with any finding). Points over a threshold that form no finding leave it normal and are named.
 // With a range set, a row holds the values of the range (rangedSoll, further down): its status comes from the findings that
@@ -2074,7 +2005,7 @@ const procTable = table("tProcs", procCols(true), D.procs, { sort: "cpuSec", id:
   onSelect: (k) => { const h = document.getElementById("dProcs"); procDetail(h, D.procs.find((p) => p.k === k)); h.scrollIntoView({ behavior: scrollMode(), block: "start" }); } });
 skipTab("procs", "procs");
 
-// ---------- expert view: tabs of the tables ----------
+// ---------- measured values: tabs of the tables ----------
 // the health report has four of them (the others are of a measurement; the style rules of the mode hide them)
 const HEALTH_TABS = ["quality", "print", "before", "health"];
 const tabButtons = [...document.querySelectorAll("#xtabs button[data-tab]")].filter((b) => !HEALTH_ONLY || HEALTH_TABS.includes(b.dataset.tab));
@@ -2094,7 +2025,7 @@ document.getElementById("xtabs").addEventListener("keydown", (ev) => {
   if (n < 0) return;
   ev.preventDefault(); tabButtons[n].focus(); activate(tabButtons[n].dataset.tab);
 });
-// the health report opens its expert view on the health picture; the tab of the days before is named after the reading
+// the health report opens its values on the health picture; the tab of the days before is named after the reading
 if (HEALTH_ONLY) {
   for (const b of document.querySelectorAll("#xtabs button[data-tab]")) if (!tabButtons.includes(b)) { b.setAttribute("aria-selected", "false"); b.tabIndex = -1; }
   document.getElementById("xtab-before").firstChild.textContent = "Vor dem Lesen ";
@@ -2102,7 +2033,6 @@ if (HEALTH_ONLY) {
   // the quality section holds the table of the sources and the failed queries only: it is named after that
   document.getElementById("xtab-quality").textContent = "Quellen";
   document.getElementById("xt-quality").setAttribute("aria-label", "Quellen");
-  document.querySelector("#qualityG > summary h2").textContent = "Quellen";
   activate("health");
 }
 // ---------- findings ----------
@@ -2173,7 +2103,7 @@ function incWindow(inc) {
 }
 // what that window shows beside the incident: time before it, time after it, or neither (the incident fills the capture)
 const winMargin = (inc, win) => ({ before: win.t0 < inc.start, after: win.t1 > inc.end });
-// Start and end of an incident, for the cards, the incident view and the entries of the expert view. An incident from events
+// Start and end of an incident, for the list and the incident. An incident from events
 // shows each end in the local time of its own event (the first and the last kept event), a single point in time alone.
 // clock: the clock times without the date, with seconds only below a minute (cards and rows of the capture).
 function incRange(inc, clock) {
@@ -2190,25 +2120,20 @@ function incWhen(inc, clock) {
   return incRange(inc, clock) + (span > 0 || (!clock && inc.type !== "ereignis") ? " · " + fmtSpan(Math.max(0, span)) : "");
 }
 
-// head sentence: number of incidents per type, singular and plural, zero counts left out
+// under the heading of the list: how many incidents there are and how they are ordered
 {
-  const KINDS = [
-    [(i) => !i.chronic && i.type === "engpass", "Engpass", "Engpässe"],
-    [(i) => !i.chronic && i.type === "ohne-engpass" && !i.unverified, "Verzögerung ohne Engpass", "Verzögerungen ohne Engpass"],
-    [(i) => !i.chronic && i.type === "ohne-engpass" && i.unverified, "Verzögerung ohne erkannten Engpass", "Verzögerungen ohne erkannten Engpass"],
-    [(i) => !i.chronic && i.type === "umfeld", "Auffälligkeit im Umfeld", "Auffälligkeiten im Umfeld"],
-    [(i) => i.chronic && i.type === "engpass", "Dauerzustand mit Engpass", "Dauerzustände mit Engpass"],
-    [(i) => i.chronic && i.type === "ohne-engpass" && !i.unverified, "Dauerzustand ohne Engpass", "Dauerzustände ohne Engpass"],
-    [(i) => i.chronic && i.type === "ohne-engpass" && i.unverified, "Dauerzustand ohne erkannten Engpass", "Dauerzustände ohne erkannten Engpass"],
-    [(i) => i.chronic && i.type === "umfeld", "Dauerzustand im Umfeld", "Dauerzustände im Umfeld"],
-    [(i) => i.type === "ereignis" && !isCacheInc(i), "Vorfall aus Ereignissen", "Vorfälle aus Ereignissen"],
-    [isCacheInc, "Warnung aus Messwerten", "Warnungen aus Messwerten"]];
-  const parts = KINDS.map(([f, one, many]) => [INC.filter(f).length, one, many]).filter((k) => k[0] > 0).map((k) => plural(k[0], k[1], k[2]));
   // without the events of the capture no incident from events can form: the count says so, never "Keine Vorfälle" alone
   const evSkip = SKIP_AT.get("events"), evNote = evSkip ? `Vorfälle aus Ereignissen wurden nicht erfasst (-Skip ${evSkip.id}).` : "";
-  // the health report has no incident column: it says nothing about incidents of a measurement
-  if (!HEALTH_ONLY) document.getElementById("findHead").textContent = INC.length ? `${plural(INC.length, "Vorfall", "Vorfälle")}: ${parts.join(", ")}.` + (evNote ? " " + evNote : "")
+  // the health report has no incidents of a measurement: it says nothing about them
+  if (!HEALTH_ONLY) document.getElementById("findHead").textContent = INC.length ? `${plural(INC.length, "Vorfall", "Vorfälle")}, geordnet nach Betroffenen und Dauer.` + (evNote ? " " + evNote : "")
     : evNote ? "Keine Vorfälle aus den gemessenen Werten; " + evNote : "Keine Vorfälle im Messzeitraum.";
+  // the incidents of the reported user keep their place in the ranking; the line leads to them
+  const mine = INC.filter((i) => i.focus);
+  if (mine.length) {
+    const head = document.getElementById("findHead");
+    head.insertAdjacentHTML("beforeend", ` <span id="focusInc">${mine.length === 1 ? "Den gemeldeten Benutzer betrifft" : "Den gemeldeten Benutzer betreffen"} ${mine.slice(0, 5).map((i) => `<button type="button" class="lnk" data-incident="${i.id}">Vorfall ${i.id}</button>`).join(", ")}${mine.length > 5 ? " und " + (mine.length - 5) + " weitere" : ""}.</span>`);
+    head.addEventListener("click", (ev) => { const b = ev.target.closest("button[data-incident]"); if (b) window.WP.openIncident(Number(b.dataset.incident)); });
+  }
 }
 
 // focus: reported user and time
@@ -2275,13 +2200,6 @@ function measuredHtml(lead, where) {
       <div class="notm"><h3>Nicht gemessen (${notMeasuredCount()})</h3><ul>${notMeasuredItems() || "<li>keine: alle Messwerte wurden erfasst</li>"}</ul></div>
     </div>`;
 }
-// no finding: explicit statement and what was (not) measured
-if (D.noFinding) {
-  const el = document.getElementById("noFinding");
-  el.innerHTML = measuredHtml(true, "unten");
-  el.hidden = false;
-}
-
 // ---------- findings: timeline ----------
 const TL_MIN_W = 12, TL_LANE = 24;
 // short words that fit on a timeline mark
@@ -2307,11 +2225,9 @@ function packLanes(items, pw) {
   }
   return Math.max(1, ends.length);
 }
-// events in rows by group, in the order of GROUP_WORD; an event without a known group (format 2) goes into a last row
-const EVENTS_BY_ROW = new Map();
-for (const e of D.events) { const g = GROUP_WORD[e.group] ? e.group : "other"; if (!EVENTS_BY_ROW.has(g)) EVENTS_BY_ROW.set(g, []); EVENTS_BY_ROW.get(g).push(e); }
-const EVENT_ROWS = Object.keys(GROUP_WORD).concat(["other"]).filter((g) => EVENTS_BY_ROW.has(g));
-let tlWidth = -1;
+// paneReady: what shows beside the list is known, so its mark can stand out
+let tlWidth = -1, paneReady = false;
+document.getElementById("timeline").classList.toggle("rep", FOCUS.reportedMs != null);
 function drawTimeline(force) {
   const host = document.getElementById("timeline");
   if (!isShown(host)) return;
@@ -2346,12 +2262,10 @@ function drawTimeline(force) {
   let h = `<div class="tl-row"><div class="tl-label">Vorfälle</div><div class="tl-track" style="height:${nA * TL_LANE + 4}px">` +
     acute.map((it) => markHtml(it, 3 + it.lane * TL_LANE)).join("") + (acute.length ? "" : `<span class="note" style="position:absolute;top:5px">keine</span>`) + "</div></div>";
   if (nC) h += `<div class="tl-row"><div class="tl-label">Dauerzustände</div><div class="tl-track" style="height:${nC * 20 + 4}px">` + chronic.map((it) => markHtml(it, 3 + it.lane * 20)).join("") + "</div></div>";
-  for (const g of EVENT_ROWS) {
-    h += `<div class="tl-row" data-group="${esc(g)}"><div class="tl-label">${esc(GROUP_WORD[g] || "Weitere Ereignisse")}</div><div class="tl-track" style="height:22px">` +
-      EVENTS_BY_ROW.get(g).map((e) => `<span class="event" data-group="${esc(e.group || "")}" data-kind="${esc(e.kind)}" style="left:${X(Math.max(FULL.t0, Math.min(FULL.t1, e.t))).toFixed(1)}px" ` +
-        `title="${esc(evTime(e.t, e.offsetMin, true) + " · " + kindWord(e) + (e.user ? " · " + e.user : "") + " · " + e.source + " " + e.id + ": " + msgText(e.text))}"></span>`).join("") + "</div></div>";
-  }
-  // events left out with -Skip: one row with the hint instead of the rows of events
+  if (D.events.length) h += '<div class="tl-row" data-group="events"><div class="tl-label">Ereignisse</div><div class="tl-track" style="height:22px">' +
+    D.events.map((e) => `<span class="event" data-group="${esc(e.group || "")}" data-kind="${esc(e.kind)}" style="left:${X(Math.max(FULL.t0, Math.min(FULL.t1, e.t))).toFixed(1)}px" ` +
+      `title="${esc(evTime(e.t, e.offsetMin, true) + " · " + (GROUP_WORD[e.group] ? GROUP_WORD[e.group] + ": " : "") + kindWord(e) + (e.user ? " · " + e.user : "") + " · " + e.source + " " + e.id + ": " + msgText(e.text))}"></span>`).join("") + "</div></div>";
+  // events left out with -Skip: the row holds the hint instead of the events
   if (notMeasured("events")) h += `<div class="tl-row" data-group="skipped"><div class="tl-label">Ereignisse</div><div class="tl-track">${notMeasured("events")}</div></div>`;
   // time axis: first and last label on the edges, round server-local times in between
   const ticks = timeTicks(FULL.t0, FULL.t1, pw, 34);
@@ -2366,12 +2280,13 @@ function drawTimeline(force) {
   }
   host.innerHTML = h + `<div class="tl-overlay">${ov}</div>`;
   // the word on a mark is shown only when it fits completely; it stays in the accessible name and tooltip
+  if (paneReady) markChosen();
   for (const m of host.querySelectorAll(".mark")) if (m.scrollWidth > m.clientWidth) m.querySelector(".lbl")?.remove();
 }
 // the legend names only what the timeline shows: without an incident no severity and no click
 document.getElementById("tlLegend").innerHTML =
   (INC.length ? `<span class="st-crit"><i class="sym" aria-hidden="true">◆</i> kritisch</span><span class="st-warn"><i class="sym" aria-hidden="true">▲</i> auffällig</span>` : "") +
-  (D.events.length ? `<span><i class="ev"></i>Ereignis (Tooltip mit Text und Uhrzeit in der Ortszeit des Ereignisses), eine Zeile je Gruppe: ${esc(EVENT_ROWS.map((g) => GROUP_WORD[g] || "Weitere Ereignisse").join(", "))}</span>` : "") +
+  (D.events.length ? `<span><i class="ev"></i>Ereignis (beim Überfahren Text und Uhrzeit in der Ortszeit des Ereignisses; nach Gruppen unter „Alle Messwerte“, Reiter „Ereignisse“)</span>` : "") +
   (FOCUS.reportedMs != null ? '<span><i class="rep"></i>gemeldete Uhrzeit</span>' : "") +
   (INC.length ? "<span>Klick auf eine Markierung öffnet den Vorfall.</span>" : "");
 // a time cut leaves events of the capture out of every list
@@ -2383,7 +2298,7 @@ if (D.eventsOutsideCut > 0) {
   document.getElementById("tlLegend").after(el);
 }
 
-// events as a list as well (the timeline ticks are reachable by mouse only), in their tab of the expert view; the list
+// events as a list as well (the timeline ticks are reachable by mouse only), in their tab; the list
 // follows the range
 const MAX_EVENTS = 200, EVS = D.events.map((e, k) => Object.assign({ k }, e));
 const eventTable = !EVS.length ? null : table("tEvents", [
@@ -2406,15 +2321,33 @@ function refreshEvents(z) {
 }
 window.addEventListener("resize", () => { clearTimeout(drawTimeline._t); drawTimeline._t = setTimeout(() => drawTimeline(false), 150); });
 
-// ---------- expert view: incident column ----------
-// order: incidents of the reported user first, then by start; chronic conditions last
-const incOrder = INC.slice().sort((a, b) => (b.focus - a.focus) || (a.chronic - b.chronic) || (a.start - b.start) || (a.id - b.id));
-// Entry of an incident: status as symbol and word, time, kind, the cause in one line (its full text as the tooltip) and the
-// way into its guided view; the number names the incident the sentences refer to ("Zeitgleich mit Vorfall 3"). An entry of
-// the capture is a button that sets the range to the incident; an incident of the days before the capture has no range. The
-// detail of an incident stands in its incident view.
+// ---------- the list of incidents ----------
+// Clock time and duration of an incident; an incident of the days before the capture with its date, one of the capture with
+// its date where it starts on another day than the capture (a capture over midnight).
+const FIRST_DAY = fmtDate(FULL.t0);
+function cardWhen(inc) {
+  if (inc.event && inc.event.before) return incWhen(inc, false);
+  const day = inc.type === "ereignis" ? evDate(inc.start, inc.events[0].offsetMin) : fmtDate(inc.start);
+  return (day === FIRST_DAY ? "" : day + " ") + incWhen(inc, true);
+}
+// The place of the page whose category decides whether the cause of a performance incident could be determined.
+function causePlace(inc) { return inc.type === "engpass" ? "incidents.contributors" : inc.type === "ohne-engpass" ? "incidents.delayProcs" : ""; }
+// A text without the sentence that ends with the reason of a category left out with -Skip.
+function withoutReason(text, reason) {
+  const at = text.indexOf(reason);
+  return at < 0 ? text : (text.substring(0, text.lastIndexOf(". ", at) + 1) + text.substring(at + reason.length)).trim();
+}
+// The cause of an incident as the report data state it (full). Where it depends on a category left out with -Skip (skip, at
+// place), the page says "nicht gemessen" with the reason there, and text is the cause without the sentence of the same reason.
+function causeParts(inc) {
+  const full = inc.causeText || "", place = causePlace(inc), skip = SKIP_AT.get(place);
+  return { full, place, skip, text: skip ? withoutReason(full, skip.text) : full };
+}
+// Entry of an incident: one button with the status as symbol and word, the time, the title, the cause (its first sentence: who or
+// what; the whole text stands in the incident), the class, whom it reached, and the number the sentences refer to ("Zeitgleich mit
+// Vorfall 3"). A click opens the incident beside the list.
 // The class of an incident (size of the server): the cause of a CPU or memory bottleneck, set by the report script.
-// classLabels: the labels of its classes for the column; classHtml: the line "Einordnung: ..." of the incident view and, per
+// classLabels: the labels of its classes for the list; classHtml: the line "Einordnung: ..." of the incident and, per
 // class, what helps (its direction) with the titles of its sources (sizing.sources). Values of the report data go in as text.
 const classLabels = (inc) => (inc.classes || []).map((c) => c.label).join(", ");
 function classHtml(inc) {
@@ -2427,61 +2360,52 @@ function classHtml(inc) {
   // what helps and the sources fold away: the first step of "Was ist zu tun" stays on the first screen
   return `<p class="classline">${esc(inc.classLine)}</p>${dirs ? `<details class="classmore"><summary>Was hilft, und Quellen der Einordnung</summary><ul class="classdirs">${dirs}</ul></details>` : ""}`;
 }
+const firstSentence = (text) => (/^.*?(?:[)\d%]|\p{L}{3})\.(?=\s+\p{Lu}|$)/su.exec(text) || [text])[0];
 function incEntry(inc) {
-  const k = sevKey(inc.severity), before = !!(inc.event && inc.event.before), c = causeParts(inc);
+  const k = sevKey(inc.severity), g = inc.guide || {}, c = causeParts(inc), cause = [c.skip ? notMeasured(c.place, true) : "", esc(firstSentence(c.text))].filter(Boolean).join(" ");
   const cls = ["inc", "sev" + k, "type-" + inc.type, inc.focus ? "focus" : "", inc.nearReported ? "near" : "", inc.chronic ? "chronic" : ""].filter(Boolean).join(" ");
-  const cause = [c.skip ? notMeasured(c.place, true) : "", esc(c.text)].filter(Boolean).join(" ");
-  return `<article class="${cls}" data-id="${inc.id}">
-    <${before ? "div" : 'button type="button" aria-pressed="false"'} class="inc-main"><span class="inc-top">${statusHtml(k)}<span class="inc-when">${esc(incWhen(inc, !before))}</span></span>
-      <span class="inc-kind">${esc((inc.guide || {}).tech || typeText(inc))}</span>${cause ? `<span class="inc-cause" title="${esc(c.full)}">${cause}</span>` : ""}${classLabels(inc) ? `<span class="inc-class" title="${esc(inc.classLine)}">Einordnung: ${esc(classLabels(inc))}</span>` : ""}</${before ? "div" : "button"}>
-    <div class="inc-foot"><button type="button" class="lnk inc-guided">Geführt öffnen</button>${flagsHtml(inc)}<span class="inum">Vorfall ${inc.id}</span></div></article>`;
+  return `<article class="${cls}" data-id="${inc.id}"><button type="button" class="inc-main"><span class="inc-top">${statusHtml(k)}<span class="inc-when">${esc(cardWhen(inc))}</span></span>
+    <span class="inc-kind">${esc(g.title || typeText(inc))}</span>${cause ? `<span class="inc-cause">${cause}</span>` : ""}${classLabels(inc) ? `<span class="inc-class">Einordnung: ${esc(classLabels(inc))}</span>` : ""}
+    <span class="inc-foot">${g.userView ? `<span class="inc-impact">${esc(g.userView)}</span>` : ""}${flagsHtml(inc)}<span class="inum">Vorfall ${inc.id}</span></span></button></article>`;
 }
-document.getElementById("incList").innerHTML = incOrder.map(incEntry).join("");
-// An incident chosen in the column: the range is set to its window with a margin, the entry is marked and the incident is
-// tinted in the charts (refreshRange).
+// The incidents of the capture in their ranking; those of the same situation and cause stand as one line with their number (a
+// group without a known incident is left out).
+const GROUPS = (D.groups || []).map((grp) => ({ label: grp.label, list: [].concat(grp.ids || []).map((id) => incById.get(id)).filter(Boolean) })).filter((grp) => grp.list.length);
+document.getElementById("incList").innerHTML = GROUPS.map((grp) => grp.list.length === 1 ? incEntry(grp.list[0])
+  : `<details class="group"><summary>${statusHtml(sevKey(Math.max(...grp.list.map((i) => i.severity))))}${esc(grp.label)}</summary>${grp.list.map(incEntry).join("")}</details>`).join("");
+// The range of the measured values set to an incident of the capture with a margin; the incident is tinted in the charts
+// (refreshRange). An incident of the days before the capture has no measured values.
+const isBefore = (inc) => !!(inc.event && inc.event.before);
 function selectIncident(id) {
-  const inc = incById.get(id); if (!inc || (inc.event && inc.event.before)) return;
+  const inc = incById.get(id); if (!inc) return;
+  // an incident of the days before has no measured values: the whole capture, not the range of the incident chosen before
+  if (isBefore(inc)) { selInc = null; if (window.WP.zoom) window.WP.resetZoom(); return; }
   const w = incWindow(inc);
   selInc = id; selecting = true;
   try { window.WP.setZoom(w.t0, w.t1); } finally { selecting = false; }
 }
-// The entry of the column is a button that stays pressed: pressed again while the range is still the incident's window, it
-// lets go of the incident and shows the whole capture; after another range was chosen, it sets the incident's window again.
-function toggleIncident(id) {
-  const z = window.WP.zoom, w = incWindow(incById.get(id)), whole = w.t0 <= FULL.t0 && w.t1 >= FULL.t1;
-  if (id === selInc && (z ? Math.abs(z.t0 - w.t0) <= 1 && Math.abs(z.t1 - w.t1) <= 1 : whole)) { selInc = null; window.WP.resetZoom(); }
-  else selectIncident(id);
-}
-document.getElementById("incList").addEventListener("click", (ev) => {
-  const entry = ev.target.closest(".inc[data-id]"); if (!entry) return;
-  if (ev.target.closest(".inc-guided")) { window.WP.openIncident(Number(entry.dataset.id)); return; }
-  toggleIncident(Number(entry.dataset.id));
-  // below 1180 px the unfolded list lies over the tiles: after a choice it folds, so tiles and charts come into view; the focus
-  // stays at the column, on its toggle
-  if (incCol.classList.contains("unfolded") && getComputedStyle(incToggle).display !== "none") {
-    foldIncidents(false); incToggle.focus({ preventScroll: true });
-    incCol.scrollIntoView({ block: "start", behavior: scrollMode() });
-  }
-});
-// Keyboard in the incident column: the arrow keys (and Home, End) move between the entries, Enter sets the range of the
-// entry (it is a button), Shift+Enter opens its guided incident view (named by aria-keyshortcuts on every entry).
 {
-  const list = document.getElementById("incList"), mains = () => [...list.querySelectorAll("button.inc-main")];
-  for (const b of mains()) b.setAttribute("aria-keyshortcuts", "Shift+Enter");
-  list.addEventListener("keydown", (ev) => {
-    const b = ev.target.closest("button.inc-main"); if (!b || ev.altKey || ev.ctrlKey || ev.metaKey) return;
-    if (ev.key === "Enter" && ev.shiftKey) { ev.preventDefault(); window.WP.openIncident(Number(b.closest(".inc").dataset.id)); return; }
-    const all = mains(), k = all.indexOf(b), to = { ArrowDown: k + 1, ArrowUp: k - 1, Home: 0, End: all.length - 1 }[ev.key];
-    if (to == null || ev.shiftKey) return;
+  // Keyboard in the list: the arrow keys (and Home, End) move between the entries on screen, Enter opens one (it is a button).
+  const nav = document.getElementById("nav"), list = document.getElementById("incList");
+  nav.addEventListener("keydown", (ev) => {
+    const b = ev.target.closest(".inc-main"); if (!b || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    const all = [...nav.querySelectorAll(".inc-main")].filter(isShown), k = all.indexOf(b), to = { ArrowDown: k + 1, ArrowUp: k - 1, Home: 0, End: all.length - 1 }[ev.key];
+    if (to == null) return;
     ev.preventDefault();
     const next = all[Math.max(0, Math.min(all.length - 1, to))];
-    next.focus(); next.scrollIntoView({ block: "nearest" });
+    next.focus({ preventScroll: true }); next.scrollIntoView({ block: "nearest" });
+  });
+  nav.addEventListener("click", (ev) => {
+    const b = ev.target.closest(".inc-main"), tile = ev.target.closest(".htile");
+    if (b) window.WP.openIncident(Number(b.closest(".inc").dataset.id));
+    else if (tile) window.WP.openArea(tile.dataset.area);
+    else showRest(ev);
   });
   // An entry under the pointer or the focus shows its time window in the charts; the pointer over a chart lights up the
   // entries of the incidents at that time (markIncidentsAt).
   // The window shows while the pointer is over an entry or an entry has the keyboard's focus (:focus-visible); an entry clicked
-  // with the mouse keeps its focus, but its window goes when the pointer leaves the column.
-  const hoverOf = (ev) => { const e = ev.target.closest(".inc[data-id]"); return e && e.querySelector("button.inc-main") ? Number(e.dataset.id) : null; };
+  // with the mouse keeps its focus, but its window goes when the pointer leaves the list.
+  const hoverOf = (ev) => { const e = ev.target.closest(".inc[data-id]"); return e ? Number(e.dataset.id) : null; };
   const keyed = () => { const a = document.activeElement; return a && list.contains(a) && a.matches(":focus-visible") ? hoverOf({ target: a }) : null; };
   list.addEventListener("mouseover", (ev) => hoverWindow(hoverOf(ev)));
   list.addEventListener("mouseleave", () => hoverWindow(keyed()));
@@ -2519,15 +2443,6 @@ function markIncidentsAt(t, tol) {
     e.classList.toggle("hl", t != null && !!inc && !inc.chronic && !(inc.start <= FULL.t0 && inc.end >= FULL.t1) && t >= inc.start - tol && t <= inc.end + tol);
   }
 }
-// below 1180 px the column is a list over the tiles that unfolds
-const incCol = document.getElementById("incCol"), incToggle = document.getElementById("incToggle");
-function foldIncidents(open) {
-  incCol.classList.toggle("unfolded", open);
-  incToggle.setAttribute("aria-expanded", open ? "true" : "false");
-  incToggle.textContent = open ? "Liste verbergen" : "Liste anzeigen";
-}
-incToggle.addEventListener("click", () => foldIncidents(!incCol.classList.contains("unfolded")));
-
 // Cause box in the evidence of an incident: the same statement as the incident's text, by type.
 // engpass: the main cause, a security product as the largest consumer, or why no main cause is named.
 // ohne-engpass: no bottleneck on the server (as far as measured) and the process with the highest input delay.
@@ -2645,7 +2560,7 @@ function renderCacheDetail(inc, host) {
   host.innerHTML = `<p class="techtext">${esc(inc.text)}</p><div class="kv cachekv">${kv.join("")}</div>
     <h4>Stufen der Meldung</h4><ul class="plain cachemarks">${marks}</ul>
     <div class="note cachelimits">Warnung, wenn das Cache-Laufwerk beim Wachstum der letzten ${num(L.windowMin)} Minuten in unter ${num(L.fullMin)} Minuten voll wäre, frühestens nach ${num(L.minMin)} Minuten Messung. Kritisch unter ${num(L.critPct)} % oder unter ${num(L.critGB)} GB frei. Die Zahlen stehen in der Schwellendatei im Block „cache“.</div>
-    <div class="note">Den Verlauf des freien Platzes zeigt die Expertenansicht im Abschnitt „Schreibcache (MCS)“.</div>${notMeasuredBlock()}`;
+    <div class="note">Den Verlauf des freien Platzes zeigt „Alle Messwerte“ im Abschnitt „Schreibcache (MCS)“.</div>${notMeasuredBlock()}`;
 }
 // evidence of an incident from events: its sentence, count, span, users, module; then the patterns, the events and the
 // overlapping incidents
@@ -2702,7 +2617,7 @@ const sigChartOpt = (c, win, more) => Object.assign({
   empty: "Für diesen Messwert ist kein Verlauf gespeichert.",
   note: c.total > 8 ? `Die ersten 8 von ${c.total} Messreihen.` : c.missing ? "Nicht für alle Messreihen ist ein Verlauf gespeichert." : ""
 }, more || {});
-// Evidence of an incident in its incident view: the incident's sentence, the cause box with its links, the course of every
+// Evidence of an incident: the incident's sentence, the cause box with its links, the course of every
 // signal in the incident's window, the rankings, the measured values and events that belong to it and, at the end, what was
 // not measured. Who was affected stands in the section of that name. The charts leave the shared range alone.
 function renderDetail(inc, host) {
@@ -2768,11 +2683,11 @@ function renderDetail(inc, host) {
     { key: "start", head: "Zeitraum", num: true, fmt: (v, r) => fmtTime(r.start, true) + "–" + fmtTime(r.end, true) }
   ], sigRows, { sort: null, id: (r) => r.k, text: () => "" });
 }
-// A session, an application or a process in its table of the expert view: the links and the ranking rows of an incident
-// view lead there. A row the range in force leaves out is shown by the whole capture.
+// A session, an application or a process in its table of the measured values: the links and the ranking rows of an incident
+// lead there. A row the range in force leaves out is shown by the whole capture.
 function toTable(tab, id) {
   const t = ({ sessions: sessTable, apps: appTable, procs: procTable })[tab];
-  showExpertView();
+  window.WP.openValues();
   if (window.WP.zoom && !t.has(id)) window.WP.resetZoom();
   activate(tab);
   t.select(id);
@@ -2784,33 +2699,6 @@ function followLink(b) {
   else if (b.dataset.k != null) toTable("procs", Number(b.dataset.k));
   else return false;
   return true;
-}
-// An incident in the expert view ("In der Expertenansicht zeigen" of the incident view): the range set to its window with a
-// margin, its entry marked in the incident column. An incident of the days before the capture has no measured values: its
-// entry is marked in the tab of those days, the range stays.
-function openInExpert(id) {
-  const inc = incById.get(id); if (!inc) return;
-  showExpertView();
-  for (const e of document.querySelectorAll("#before .inc.selected")) e.classList.remove("selected");
-  if (inc.event && inc.event.before) {
-    const entry = document.querySelector(`#before .inc[data-id="${id}"]`); if (!entry) return;
-    activate("before");
-    // an incident in the folded part of the list: unfold it first
-    const rest = entry.closest(".rest[hidden]");
-    if (rest) { rest.hidden = false; document.getElementById("beforeMore")?.remove(); }
-    entry.classList.add("selected");
-    entry.scrollIntoView({ behavior: scrollMode(), block: "center" });
-    // the button that led here went with the incident view: the focus moves to the marked entry
-    if (!canFocus(document.activeElement)) { entry.tabIndex = -1; entry.focus({ preventScroll: true }); }
-    return;
-  }
-  selectIncident(id);
-  window.scrollTo(0, 0);
-  // the column stands under the head bar and the range bar: their heights are settled before the entry is brought into it
-  syncBars();
-  document.querySelector(`#incList .inc[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
-  // the button that led here went with the incident view: the focus moves to the chosen entry
-  landFocus(document.activeElement);
 }
 // a mark of the timeline opens its incident
 document.getElementById("timeline").addEventListener("click", (ev) => {
@@ -2833,7 +2721,7 @@ const nearShown = reportedBefore && BEFORE.near.length > 0;
 // partial: only the available logs were read; the page names both and never speaks for the logs that were not read
 const beforePartial = BEFORE_STATUS === "partial";
 // a lookback with events to sum up, else the sentence on its state (with the hint of -Skip Rueckblick the state sentence would
-// say the same once more); the guided view of the health report says it too
+// say the same once more); the list of the health report says it too
 const beforeSummary = (BEFORE_STATUS === "read" || beforePartial) && (BEFORE.eventCount > 0 || BEFORE.capped.length);
 const beforeState = beforeSummary ? "" : BEFORE_STATUS === "off" ? (notMeasured("before") ? "" : "Der Rückblick war abgeschaltet (-Skip Rueckblick oder -EventLookbackDays 0).")
   : BEFORE_STATUS === "missingFile" ? `Für die Tage ${BEFORE_WORD} liegt keine Ereignisdatei vor (events_before.csv fehlt).`
@@ -2858,10 +2746,6 @@ if (BEFORE_STATUS !== "notRecorded" || nearShown) {
   // what the lookback skipped per log (I5): numbers and fixed words only
   const readHint = (BEFORE.readCounts || []).map((r) => esc(LOG_WORD[r.log] || r.log) + ": " + [r.skipped ? plural(r.skipped, "Datensatz", "Datensätze") + " nicht lesbar und übersprungen" : "",
     r.unformatted ? plural(r.unformatted, "Meldungstext", "Meldungstexte") + " nicht lesbar" : ""].filter((x) => x).join(", ")).join("; ");
-  // a long list of incidents folds after 20 behind a button (M16)
-  const BEFORE_FOLD = 20, beforeSorted = BEFORE.incidents.slice().sort((a, b) => (b.focus - a.focus) || (a.start - b.start) || (a.id - b.id));
-  const beforeList = beforeSorted.length <= BEFORE_FOLD ? beforeSorted.map(incEntry).join("")
-    : beforeSorted.slice(0, BEFORE_FOLD).map(incEntry).join("") + `<div class="rest" hidden>${beforeSorted.slice(BEFORE_FOLD).map(incEntry).join("")}</div><button type="button" class="lnk more" id="beforeMore">weitere ${fmt(beforeSorted.length - BEFORE_FOLD, 0)} Vorfälle anzeigen</button>`;
   const nNear = BEFORE.nearCapture.length, nearStart = BEFORE.near.length - nNear;
   const near = !nearShown ? "" : `<h4>Ereignisse um die gemeldete Uhrzeit ${fmtDT(FOCUS.reportedMs)} (bis 15 min davor oder danach)</h4>` +
     `<ul class="plain">${BEFORE.near.map((e, k) => `<li><span class="num">${evDT(e, true)}</span> ${esc(kindWord(e))}${e.user ? " · " + esc(e.user) : ""} · ${esc(e.source)} ${esc(e.id)}: ${esc(msgText(e.text))}${k >= nearStart ? ' <span class="tag">(während der Messung)</span>' : ""}</li>`).join("")}</ul>`;
@@ -2870,9 +2754,9 @@ if (BEFORE_STATUS !== "notRecorded" || nearShown) {
   const logs = BEFORE.logs || [];
   const logLine = !beforePartial ? "" : `<p class="bstate">Gelesen: ${esc(logs.filter((l) => l.available).map((l) => l.label).join(", ") || "–")}. ` +
     `Nicht gelesen: ${esc(logs.filter((l) => !l.available).map((l) => l.label).join(", ") || "–")}.</p>`;
-  // the incidents of these days under their heading; the health report leaves the heading out with an empty list
-  const incHead = `<h4>Vorfälle ${BEFORE_WORD}</h4>`;
-  const incidents = BEFORE.incidents.length ? `${incHead}<div class="before-incidents">${beforeList}</div>` : HEALTH_ONLY ? "" : `${incHead}<div class="note">keine</div>`;
+  // the incidents of these days stand in the list beside; the health report says nothing about an empty list
+  const incidents = BEFORE.incidents.length ? `<p class="note" id="beforeWhere">Die Vorfälle ${BEFORE_WORD} stehen in der Liste der Vorfälle unter „${HEALTH_ONLY ? "Vor dem Lesen" : "Vor der Messung"}“.</p>`
+    : HEALTH_ONLY ? "" : `<h4>Vorfälle ${BEFORE_WORD}</h4><div class="note">keine</div>`;
   if (!beforeSummary) el.innerHTML = head + notMeasured("before") + logLine + (beforeState ? `<p class="bstate">${beforeState}</p>` : "") + near;
   else el.innerHTML = `${head}
     ${logLine}
@@ -2886,12 +2770,6 @@ if (BEFORE_STATUS !== "notRecorded" || nearShown) {
     ${days ? `<h4>Ereignisse mit Vorfallsart je Tag</h4><div class="days">${days}</div><div class="note" style="margin-top:4px">Tage ohne solche Ereignisse sind nicht aufgeführt. Der erste und der letzte Tag des Rückblicks sind nur zum Teil erfasst: der Rückblick beginnt zur Uhrzeit des ${HEALTH_ONLY ? "Lesens" : "Messbeginns"} und endet mit ihm.</div>` : ""}
     ${incidents}
     ${near}`;
-  // an entry leads into its incident view; the folded rest of a long list unfolds
-  el.addEventListener("click", (ev) => {
-    if (showRest(ev)) return;
-    const entry = ev.target.closest(".inc[data-id]");
-    if (entry && ev.target.closest(".inc-guided")) window.WP.openIncident(Number(entry.dataset.id));
-  });
   el.hidden = false;
   // the number of incidents only of a lookback that was read (whole or in part): where nothing was read, a 0 would read as
   // "no incident in the days before"
@@ -2958,7 +2836,7 @@ if (PRINT.drivers.length || PRINT.queues.length || ["print.drivers", "print.queu
   el.hidden = false;
 } else document.getElementById("printNone").innerHTML = `<div class="empty">Zum Drucken enthält die Aufzeichnung nichts: ${HEALTH_ONLY ? "keine Treiberliste." : "keine Treiberliste und keine Zähler der Druckwarteschlangen."}</div>`;
 
-// ---------- expert view: target table, limits, quality ----------
+// ---------- measured values: target table, limits, quality ----------
 let sollTable = null;
 {
   const stOf = sollStatus;
@@ -2993,6 +2871,9 @@ let sollTable = null;
   // burst mode: its duration from the tick flags, the spacing of its snapshots as measured
   const burstText = !Q.burstTicks ? "nicht aktiv" : `${fmtSpan((Q.burstMin || 0) * 60000)} (${fmt(Q.burstTicks, 0)} Takte), ${fmt(Q.burstSnapshots, 0)} zusätzliche Schnappschüsse` +
     (Q.burstSnapSec != null ? ` im Abstand von ${fmt(Q.burstSnapSec, Number.isInteger(Q.burstSnapSec) ? 0 : 1)} s` : "");
+  // the load limit of the capture: named with its time when it stretched the snapshots
+  const G = Q.loadGuard, loadText = !G ? "" : !(G.limitPct > 0) ? "aus" : !(G.throttledMin > 0) ? `${fmt(G.limitPct, Number.isInteger(G.limitPct) ? 0 : 1)} % · nie erreicht` :
+    `${fmt(G.limitPct, Number.isInteger(G.limitPct) ? 0 : 1)} % · ${fmtSpan(G.throttledMin * 60000)} gedrosselt${G.firstMs == null ? "" : `, zuerst ${fmtDT(G.firstMs, true)}`} (Schnappschüsse bis zu alle ${fmt(G.snapSec, 0)} s, keine Verdichtung)`;
   const unread = Q.unreadable || { ticks: 0, snapshots: 0 }, srcErr = Q.sourceErrors || [];
   // ticks.csv and snapshots.csv always (as before), the other files where rows were skipped
   const UNREAD_FILES = [["events", "events.csv"], ["eventsBefore", "events_before.csv"], ["printDrivers", "printdrivers.csv"], ["printQueues", "printqueues.csv"]];
@@ -3005,26 +2886,25 @@ let sollTable = null;
       r.skipped ? `${plural(r.skipped, "Datensatz", "Datensätze")} nicht lesbar und übersprungen` : "", r.unformatted ? `${plural(r.unformatted, "Meldungstext", "Meldungstexte")} nicht lesbar` : ""].filter((x) => x);
     return `<li>${esc(r.label || r.log)}: ${parts.join(" · ")}</li>`;
   }).join("");
-  // the same content twice: in the expert view and, folded, in the guided view (there its ids carry the suffix G and its
-  // headings the level under the heading of the folded area: sub)
-  const renderQuality = (host, sfx, head, sub) => {
+  const renderQuality = (host, head) => {
     // the health report says nothing of a measurement here: the failed queries and the table of the sources only
-    const srcErrHtml = srcErr.length ? `<${sub} style="font-size:13px;margin:0 0 4px">${HEALTH_ONLY ? "Fehlgeschlagene Abfragen beim Lesen" : "Fehlgeschlagene Abfragen während der Aufzeichnung"}</${sub}><ul class="errlist" id="sourceErrors${sfx}">${srcErr.map((e) =>
+    const srcErrHtml = srcErr.length ? `<h4 style="font-size:13px;margin:0 0 4px">${HEALTH_ONLY ? "Fehlgeschlagene Abfragen beim Lesen" : "Fehlgeschlagene Abfragen während der Aufzeichnung"}</h4><ul class="errlist" id="sourceErrors">${srcErr.map((e) =>
       `<li>${esc(e.label || e.source)}: <b>${fmt(e.count, 0)}</b> mal, zuerst ${e.firstMs == null ? "–" : fmtDT(e.firstMs, true)}: ${esc(e.firstMessage || (MASKED ? REMOVED : "ohne Meldung"))}</li>`).join("")}</ul>` : "";
-    host.innerHTML = HEALTH_ONLY ? `${head}${srcErrHtml}<div class="tablewrap small"><table id="tSources${sfx}"></table></div>` : `${head}
+    host.innerHTML = HEALTH_ONLY ? `${head}${srcErrHtml}<div class="tablewrap small"><table id="tSources"></table></div>` : `${head}
       <div class="kv"><span>Verspätete oder ausgelassene Takte <b>${fmt(Q.skippedTicks, 0)}</b></span>
         <span>Messdauer je Takt <b>Ø ${fmt(Q.tickMsAvg, 1)} ms · Max ${fmt(Q.tickMsMax, 0)} ms</b></span>
         <span>je Schnappschuss <b>Ø ${fmt(Q.snapMsAvg, 1)} ms · Max ${fmt(Q.snapMsMax, 0)} ms</b></span>
         <span>Verdichtung <b>${burstText}</b></span>
         <span>WorkerPerf selbst ${notMeasured("procs") ? notMeasured("procs", true) : `<b>${fmt(Q.collectorCpuPct, 2)} % der CPU-Zeit</b> (Spitze ${fmt(Q.collectorCpuMaxPct, 2)} % des Servers)`}</span>` +
-        (unread.ticks || unread.snapshots || unreadMore.length ? `<span id="unreadable${sfx}">Übersprungene unlesbare Zeilen <b>${unreadText}</b></span>` : "") + `</div>` +
-      (BEFORE.capped.length ? `<p class="capped" id="lookbackCapped${sfx}"><i class="sym" aria-hidden="true">▲</i> Rückblick unvollständig gelesen für ${esc(logWords(BEFORE.capped))} (Obergrenze, Lesefehler oder Zeitbudget).</p>` : "") +
-      (reads ? `<${sub} style="font-size:13px;margin:0 0 4px">Ereignisprotokolle: nicht vollständig aufgezeichnet</${sub}><ul class="errlist" id="eventReads${sfx}">${reads}</ul>` +
+        (loadText ? `<span id="loadGuard">Lastgrenze <b>${loadText}</b></span>` : "") +
+        (unread.ticks || unread.snapshots || unreadMore.length ? `<span id="unreadable">Übersprungene unlesbare Zeilen <b>${unreadText}</b></span>` : "") + `</div>` +
+      (BEFORE.capped.length ? `<p class="capped" id="lookbackCapped"><i class="sym" aria-hidden="true">▲</i> Rückblick unvollständig gelesen für ${esc(logWords(BEFORE.capped))} (Obergrenze, Lesefehler oder Zeitbudget).</p>` : "") +
+      (reads ? `<h4 style="font-size:13px;margin:0 0 4px">Ereignisprotokolle: nicht vollständig aufgezeichnet</h4><ul class="errlist" id="eventReads">${reads}</ul>` +
         '<div class="note" style="margin:0 0 10px">Die Vorfälle aus Ereignissen dieser Protokolle können zu wenige Ereignisse zählen.</div>'
-        : notMeasured("events") ? `<${sub} style="font-size:13px;margin:0 0 4px">Ereignisprotokolle während der Messung</${sub}><div style="margin:0 0 10px">${notMeasured("events")}</div>` : "") +
+        : notMeasured("events") ? `<h4 style="font-size:13px;margin:0 0 4px">Ereignisprotokolle während der Messung</h4><div style="margin:0 0 10px">${notMeasured("events")}</div>` : "") +
       srcErrHtml +
-      `<div class="tablewrap small"><table id="tSources${sfx}"></table></div>`;
-    table("tSources" + sfx, [
+      `<div class="tablewrap small"><table id="tSources"></table></div>`;
+    table("tSources", [
       { key: "label", head: "Quelle" },
       // a log that could not be read at least once during the capture (M13); a switched-off log the lookback read (M14)
       { key: "available", head: "Verfügbar", fmt: (v, r) => (v ? '<span class="status st-good"><i class="sym" aria-hidden="true">●</i> verfügbar</span>' : '<span class="status st-na"><i class="sym" aria-hidden="true">○</i> nicht verfügbar</span>') +
@@ -3033,12 +2913,11 @@ let sollTable = null;
       { key: "detail", head: "Hinweis", cls: "wrap", fmt: (v) => esc(v || "–") }
     ], Q.sources || [], { sort: null, id: (r) => r.id, text: () => "" });
   };
-  renderQuality(document.getElementById("quality"), "", HEALTH_ONLY ? '<h3 style="margin-bottom:8px">Quellen</h3>' : `<h3 style="margin-bottom:8px">Messqualität${WHOLE_H}</h3>`, "h4");
-  renderQuality(document.getElementById("qualityGBody"), "G", "", "h3");
+  renderQuality(document.getElementById("quality"), HEALTH_ONLY ? '<h3 style="margin-bottom:8px">Quellen</h3>' : `<h3 style="margin-bottom:8px">Messqualität${WHOLE_H}</h3>`);
 }
 
-// ---------- expert view: the values of a time range ----------
-// One range holds for the whole expert view. What it shows for a range comes from the report data alone: the series of the
+// ---------- measured values: the values of a time range ----------
+// One range holds for all of them. What it shows for a range comes from the report data alone: the series of the
 // signals, of the sessions, applications and processes, and the findings (the signals of the incidents). Nothing is detected
 // again.
 const FINDINGS = INC.flatMap((i) => i.signals || []), RESPONSE_TIMES = ["disk.latency", "smb.latency", "probe.connect"];
@@ -3197,7 +3076,7 @@ function refreshRange() {
   // window is the whole capture (a chronic state over the capture: choosing it sets no range)
   if (selInc != null && !selecting) { const i = incById.get(selInc), w = incWindow(i); if (z ? z.t1 < i.start || z.t0 > i.end : w.t0 > FULL.t0 || w.t1 < FULL.t1) selInc = null; }
   const sel = selInc == null ? null : incById.get(selInc), snaps = snapsIn(r.t0, r.t1), when = z ? "Zeitraum " + rangeText(z, z.t1 - z.t0 < 3600000) : "";
-  document.getElementById("expert").classList.toggle("ranged", !!z);
+  document.getElementById("expert").classList.toggle("ranged", !!z); document.body.classList.toggle("ranged", !!z);
   // the chosen incident by its kind; an incident from events by the kind of its events ("Vorfall 10: Anwendungsabsturz")
   const selWord = !sel ? "" : sel.type === "ereignis" ? evLong(sel) : (sel.guide || {}).tech || typeText(sel);
   const info = document.getElementById("rangeInfo");
@@ -3209,10 +3088,6 @@ function refreshRange() {
   few.hidden = snaps >= 3;
   few.innerHTML = few.hidden ? "" : '<i class="sym" aria-hidden="true">▲</i>Tabellenwerte ' + (snaps ? "gestützt auf " + plural(snaps, "Schnappschuss", "Schnappschüsse") : z ? "ohne Schnappschuss im Zeitraum" : "ohne Schnappschuss in der Messung");
   few.title = "Die Tabellen der Sitzungen, Anwendungen und Prozesse stützen sich auf die Schnappschüsse im Zeitraum.";
-  for (const e of document.querySelectorAll("#incList .inc")) {
-    const on = Number(e.dataset.id) === selInc;
-    e.classList.toggle("selected", on); e.querySelector(".inc-main").setAttribute("aria-pressed", on ? "true" : "false");
-  }
   const note = (id, text) => { const el = document.getElementById(id); el.textContent = text; el.hidden = !text; };
   const soll = z ? D.sollIst.map((row) => rangedSoll(row, z)) : D.sollIst;
   renderTiles(soll);
@@ -3241,123 +3116,57 @@ function refreshRange() {
   refreshCharts();
 }
 
-// The timeline is drawn and the range of the expert view is set up before the guided view is filled: they do not depend on
-// its data.
+// The timeline is drawn and the range is set up before the list is filled: they do not depend on its data.
 drawTimeline(true);
 refreshRange();
 
-// ---------- guided view ----------
-// State, sentence, key figures and hints of the situation summary, the ranking and the guidance of each incident come from the
-// report data; the page shows them as delivered and adds only the labels of its own elements. Every value is escaped. Parts
-// of the data that are missing leave their place empty.
-// Clock time and duration of an incident; an incident of the days before the capture with its date, one of the capture with
-// its date where it starts on another day than the capture (a capture over midnight).
-const FIRST_DAY = fmtDate(FULL.t0);
-function cardWhen(inc) {
-  if (inc.event && inc.event.before) return incWhen(inc, false);
-  const day = inc.type === "ereignis" ? evDate(inc.start, inc.events[0].offsetMin) : fmtDate(inc.start);
-  return (day === FIRST_DAY ? "" : day + " ") + incWhen(inc, true);
-}
-// The place of the page whose category decides whether the cause of a performance incident could be determined.
-function causePlace(inc) { return inc.type === "engpass" ? "incidents.contributors" : inc.type === "ohne-engpass" ? "incidents.delayProcs" : ""; }
-// A text without the sentence that ends with the reason of a category left out with -Skip.
-function withoutReason(text, reason) {
-  const at = text.indexOf(reason);
-  return at < 0 ? text : (text.substring(0, text.lastIndexOf(". ", at) + 1) + text.substring(at + reason.length)).trim();
-}
-// The cause of an incident as the report data state it (full). Where it depends on a category left out with -Skip (skip, at
-// place), the page says "nicht gemessen" with the reason there, and text is the cause without the sentence of the same reason.
-function causeParts(inc) {
-  const full = inc.causeText || "", place = causePlace(inc), skip = SKIP_AT.get(place);
-  return { full, place, skip, text: skip ? withoutReason(full, skip.text) : full };
-}
-// Card of an incident: only its two buttons can be operated. The cause line is one line; its full text is the tooltip.
-function cardHtml(inc) {
-  const g = inc.guide || {}, k = sevKey(inc.severity), first = (g.checks || [])[0], c = causeParts(inc);
-  return `<article class="card inc sev${k}" data-id="${inc.id}">
-    <div class="card-top"><span class="card-view">${esc(g.userView)}</span><span class="card-when">${esc(cardWhen(inc))}</span></div>
-    <h3 class="card-title">${esc(g.title)}</h3>
-    <p class="card-impact">${esc(g.impact)}</p>${c.skip ? `
-    <p class="card-skip">${notMeasured(c.place, true)}</p>` : ""}${c.text ? `
-    <p class="card-cause" title="${esc(c.full)}">${esc(c.text)}</p>` : ""}${first ? `
-    <p class="card-first"><b>Erster Schritt:</b> ${esc(first.text)}</p>` : ""}
-    <div class="card-foot">${statusHtml(k)}<span class="card-short">${esc(g.short)}</span><span class="card-actions"><button type="button" class="btn primary card-open">Öffnen</button><button type="button" class="btn card-copy">Kopieren</button></span></div>
-  </article>`;
-}
-// Line of an incident in the compact list after the cards.
-const rowHtml = (inc) => `<div class="row" data-id="${inc.id}">${statusHtml(sevKey(inc.severity))}<span class="row-when">${esc(cardWhen(inc))}</span><span class="row-title">${esc((inc.guide || {}).title)}</span><button type="button" class="btn row-open">Öffnen</button></div>`;
+// ---------- the situation, the list, what is chosen ----------
+// State, sentence and hints of the situation summary, the ranking and the guidance of each incident come from the report data;
+// the page shows them as delivered and adds only the labels of its own elements. Every value is escaped. Parts of the data that
+// are missing leave their place empty.
 // the incidents of the days before the capture in their own ranking
 const LOOKBACK = BEFORE_INC.slice().sort((a, b) => (a.rank - b.rank) || (a.start - b.start) || (a.id - b.id));
+// what shows beside the list while nothing was opened: the most important incident; in the health report the first area that
+// needs attention
+const TOP = D.lagebild && incById.has(D.lagebild.top) ? D.lagebild.top : null;
 {
-  const LB = D.lagebild || {}, K = LB.kpis || {}, hints = LB.hints || [];
-  // band: the state as symbol and word, the sentence, five key figures, the buttons
+  const LB = D.lagebild || {}, hints = LB.hints || [];
+  // the situation: the state as symbol and word, the sentence, the way to the most important incident, the buttons
   document.getElementById("band").dataset.state = LB.state || "";
   const state = document.getElementById("bandState");
   state.className = "status st-" + ({ red: "crit", yellow: "warn", green: "good" }[LB.state] || "na");
-  state.innerHTML = `<i class="sym" aria-hidden="true">${esc(LB.symbol)}</i> ${esc(LB.word)}`;
+  state.innerHTML = `<span class="band-name">Lagebild</span><i class="sym" aria-hidden="true">${esc(LB.symbol)}</i> ${esc(LB.word)}`;
   document.getElementById("bandSentence").textContent = LB.sentence || "";
-  // without the events of the capture no incident from events can form: that figure is not a 0
-  const kpi = (id, value, label, hint) => `<div class="kpi${!hint && !value ? " zero" : ""}" data-kpi="${id}"><span class="num">${hint ? "–" : fmt(value, Number.isInteger(value) ? 0 : 1)}</span><span class="lbl">${label}</span>${hint}</div>`;
-  document.getElementById("kpis").innerHTML = kpi("bottlenecks", K.bottlenecks, "Engpässe auf dem Server", "") +
-    kpi("delays", K.delays, K.delaysUnverified > 0 ? "Verzögerungen ohne erkannten Engpass" : "Verzögerungen von außen", "") +
-    kpi("events", K.events, "Abstürze und Fehler", notMeasured("events", true)) +
-    // chronic states of the network paths form from the ICA values: without them a count of 0 is no measured 0
-    kpi("chronic", K.chronic, "Dauerzustände", K.chronic ? "" : notMeasured("citrix", true)) +
-    kpi("minutes", K.minutes, "Minuten mit spürbarer Störung", "");
+  if (TOP != null) {
+    const inc = incById.get(TOP), why = firstSentence(causeParts(inc).text);
+    document.getElementById("bandTop").innerHTML = `<button type="button" id="openTop"><b>Zuerst:</b> ${esc((inc.guide || {}).title || typeText(inc))}${why ? " – " + esc(why) : ""}</button>`;
+  }
   // a masked report has no second version of the copy texts: the switch is left out
-  document.getElementById("bandActions").innerHTML = (incById.has(LB.top) ? '<button type="button" class="btn primary" id="openTop">Wichtigsten Vorfall öffnen</button>' : "") +
-    '<button type="button" class="btn" id="copyAll">Zusammenfassung kopieren</button>' +
+  document.getElementById("bandActions").innerHTML = '<button type="button" class="btn" id="copyAll">Zusammenfassung kopieren</button>' +
     (MASKED || HEALTH_ONLY ? "" : '<label class="inline"><input type="checkbox" id="anonSwitch"> ohne Namen</label>');
   const hintBox = document.getElementById("hints");
   hintBox.innerHTML = hints.map((h) => `<div class="hint" role="note"><i class="sym" aria-hidden="true">▲</i>${esc(h)}</div>`).join("");
   hintBox.hidden = !hints.length;
 
-  // cards of the most important incidents in their ranking, the others as a compact list of groups (a group without a known
-  // incident is left out)
-  const pick = (ids) => [].concat(ids || []).map((id) => incById.get(id)).filter(Boolean), cards = pick(D.cards);
-  const cardBox = document.getElementById("cards"), more = document.getElementById("more");
-  cardBox.innerHTML = cards.map(cardHtml).join("");
-  cardBox.hidden = document.getElementById("cardsHead").hidden = !cards.length;
-  const groups = (D.more || []).map((grp) => {
-    const list = pick(grp.ids), rows = list.map(rowHtml).join("");
-    return !list.length ? "" : list.length > 1 ? `<details class="group"><summary>${esc(grp.label)}</summary>${rows}</details>` : `<div class="group">${rows}</div>`;
-  }).join("");
-  more.innerHTML = "<h2>Weitere Vorfälle</h2>" + groups;
-  more.hidden = !groups;
-
-  // the days before the capture: the same cards in their own ranking, a long list folded after ten. The health report always
+  // the days before the capture: the same entries in their own ranking, a long list folded after ten. The health report always
   // shows them (the days before the reading), with how far back the logs reach and, without an incident, the sentence on
   // the state of the lookback.
   const FOLD = 10, beforeBox = document.getElementById("beforeG");
   if (LOOKBACK.length || notMeasured("before") || HEALTH_ONLY) {
-    // the health report has no band: its switch "ohne Namen" stands where the cards with their copy buttons are
-    const anonBox = HEALTH_ONLY && !MASKED && LOOKBACK.length ? '<p><label class="inline"><input type="checkbox" id="anonSwitch"> ohne Namen</label></p>' : "";
-    beforeBox.innerHTML = `<h2>${HEALTH_ONLY ? "Vor dem Lesen" : "Vor der Messung"}</h2>` + BEFORE_REACH + notMeasured("before") + (!LOOKBACK.length ? (HEALTH_ONLY && beforeState ? `<p class="bstate">${beforeState}</p>` : "")
-      : `<p class="bnote">${NO_VALUES}</p>${anonBox}
-      <div class="cards">${LOOKBACK.slice(0, FOLD).map(cardHtml).join("")}</div>` + (LOOKBACK.length <= FOLD ? "" : `<div class="cards" hidden>${LOOKBACK.slice(FOLD).map(cardHtml).join("")}</div>
-      <p><button type="button" class="lnk more" id="beforeMoreG">weitere ${fmt(LOOKBACK.length - FOLD, 0)} Vorfälle anzeigen</button></p>`));
+    beforeBox.innerHTML = `<div class="nav-head"><h2>${HEALTH_ONLY ? "Vor dem Lesen" : "Vor der Messung"}</h2></div>` + BEFORE_REACH + notMeasured("before") + (!LOOKBACK.length ? (HEALTH_ONLY && beforeState ? `<p class="bstate">${beforeState}</p>` : "")
+      : `<p class="bnote">${NO_VALUES}</p>${LOOKBACK.slice(0, FOLD).map(incEntry).join("")}` + (LOOKBACK.length <= FOLD ? "" : `<div class="rest" hidden>${LOOKBACK.slice(FOLD).map(incEntry).join("")}</div><button type="button" class="lnk more" id="beforeMoreG">weitere ${fmt(LOOKBACK.length - FOLD, 0)} Vorfälle anzeigen</button>`));
     beforeBox.hidden = false;
   }
-  // the buttons of band, cards and rows: open the incident view, copy the summary of the capture or of an incident
-  document.getElementById("guided").addEventListener("click", (ev) => {
-    const b = ev.target.closest("button"); if (!b || b.closest("#incident")) return;
-    const of = () => Number(b.closest("[data-id]").dataset.id);
-    if (b.id === "beforeMoreG") { b.parentNode.previousElementSibling.hidden = false; b.parentNode.remove(); }
-    else if (b.id === "openTop") {
-      // one click to the first step of the most important incident: where the head of its view leaves the step below the
-      // window, the view scrolls just so far that the step shows whole
-      window.WP.openIncident(LB.top);
-      const below = (ivEl.querySelector("ol.checks > li") || { getBoundingClientRect: () => ({ bottom: 0 }) }).getBoundingClientRect().bottom + 12 - window.innerHeight;
-      if (below > 0) window.scrollBy(0, below);
-    }
+  document.getElementById("band").addEventListener("click", (ev) => {
+    const b = ev.target.closest("button"); if (!b) return;
+    if (b.id === "openTop") { window.WP.openIncident(TOP); paneToTop(true); }
     else if (b.id === "copyAll") copyText(copyVersion(D.copyAll), b);
-    else if (b.matches(".card-open, .row-open")) window.WP.openIncident(of());
-    else if (b.matches(".card-copy")) copyText(copyVersion((incById.get(of()) || {}).copy), b);
   });
 
-  // no incident: what was measured stands open; with a reported time the values around it (the health report measured nothing)
-  if (!HEALTH_ONLY) document.getElementById("measuredBody").innerHTML = measuredHtml(!!D.noFinding, "der Expertenansicht");
-  document.getElementById("measured").open = !INC.length;
+  // no incident: what was measured stands beside the list, with a reported time the values around it; else it is folded at the end
+  // (the health report measured nothing)
+  if (!HEALTH_ONLY) document.getElementById(INC.length ? "measuredBody" : "noFinding").innerHTML = measuredHtml(!!D.noFinding, "unter „Alle Messwerte“");
+  document.getElementById("measured").hidden = !INC.length;
   if (!INC.length && FOCUS.reportedMs != null) {
     const box = document.getElementById("aroundReported"), t = FOCUS.reportedMs;
     const common = { window: { t0: t - 900000, t1: t + 900000 }, mark: { t, label: "gemeldet " + fmtTime(t) }, still: true, agg: "max", height: 170 };
@@ -3372,13 +3181,13 @@ const LOOKBACK = BEFORE_INC.slice().sort((a, b) => (a.rank - b.rank) || (a.start
 
 // ---------- copying ----------
 // The texts come complete from the report data (copy.named and copy.anonymous of an incident, copyAll of the capture) and are
-// handed over unchanged. A masked report has one version; elsewhere the switch "ohne Namen" (in the band, in the incident view
-// and in the area view of the health picture, all show the same choice) takes the version without names.
-// one state for all the switches (the band's, the card list's of the health report, the incident view's and the area view's)
+// handed over unchanged. A masked report has one version; elsewhere the switch "ohne Namen" (in the band, in an incident
+// and in an area of the health picture, all show the same choice) takes the version without names.
+// one state for all the switches (the band's, the incident's and the area's)
 let anonState = false;
 const anonChosen = () => anonState;
 const copyVersion = (c) => !c ? "" : (anonChosen() && c.anonymous != null ? c.anonymous : c.named) || "";
-document.getElementById("guided").addEventListener("change", (ev) => {
+document.getElementById("page").addEventListener("change", (ev) => {
   if (ev.target.matches("#anonSwitch, #ivAnon, #avAnon")) anonState = ev.target.checked;
   if (ev.target.matches("#anonSwitch, #ivAnon, #avAnon")) for (const b of document.querySelectorAll("#anonSwitch, #ivAnon, #avAnon")) b.checked = ev.target.checked;
 });
@@ -3426,12 +3235,12 @@ function copyText(text, button) {
   if (written && typeof written.then === "function") written.then(() => confirmCopy(button), older); else older();
 }
 
-// ---------- incident view ----------
-// One page per incident, also for the days before the capture: head, what happened with the chart of the triggering value,
-// the cause, what to do, who was affected and, folded, the evidence. Title, texts, steps and their sources come from the
+// ---------- an incident ----------
+// An incident beside the list, also one of the days before the capture: head with whom it reached, the cause, what to do, who was
+// affected, what happened with the chart of the triggering value and, folded, the evidence. Title, texts, steps and their sources come from the
 // report data (guide, causeText) and are inserted as text; the evidence (renderDetail) holds what the measurement shows of the
 // incident. The page adds the labels of its sections and buttons.
-const ivEl = document.getElementById("incident"), guidedEl = document.getElementById("guided"), termPop = document.getElementById("termPop");
+const ivEl = document.getElementById("incident"), termPop = document.getElementById("termPop");
 const TERMS = (D.guidance && D.guidance.terms) || {};
 const termText = (t) => Object.prototype.hasOwnProperty.call(TERMS, t) ? TERMS[t] : "";
 // A text with the terms of its guidance marked. A term starts a word and may carry an ending, as the report script finds it
@@ -3470,10 +3279,10 @@ ivEl.addEventListener("focusin", (ev) => { const t = ev.target.closest(".term");
 ivEl.addEventListener("focusout", (ev) => { if (ev.target.closest(".term")) hideTerm(); });
 document.addEventListener("click", (ev) => { const t = ev.target.closest(".term"); if (t) showTerm(t); else hideTerm(); });
 
-// The items of a list of steps (of a guide in the incident view, of a check in the area view of the health picture): each its
+// The items of a list of steps (of a guide of an incident, of a check of the health picture): each its
 // text (bold) and, where given, where to do it and how to recognise it. textHtml(tag, cls, text) renders a text as an element
-// ("" without a text): with the terms of the guidance marked in the incident view, as plain text in the area view; more(step)
-// adds HTML after them (the incident view: the source of the step).
+// ("" without a text): with the terms of the guidance marked in an incident, as plain text in an area; more(step)
+// adds HTML after them (an incident: the source of the step).
 function stepsHtml(list, textHtml, more) {
   const how = (label, text) => text ? `<div><dt>${label}</dt>${textHtml("dd", "", text)}</div>` : "";
   return list.map((c) => `<li>${textHtml("p", "step", c.text)}${c.where || c.sign ? `<dl class="how">${how("Wo:", c.where)}${how("Woran erkennbar:", c.sign)}</dl>` : ""}${more ? more(c) : ""}</li>`).join("");
@@ -3513,7 +3322,7 @@ function affectedHtml(inc) {
 }
 // "Dazu im Zustandsbild": the checks of the health picture that the report data name for the incident (incident.health, those
 // that can contribute to it and are not in order), under the sentence of the report data that says they can contribute; each
-// with its grade, title and finding and the button that opens it in its area view (described by the title of its check, so
+// with its grade, title and finding and the button that opens it in its area (described by the title of its check, so
 // that the buttons differ for a screen reader). Without such a check, or where the health picture was not read, the section is
 // left out.
 function ivHealthHtml(inc) {
@@ -3526,16 +3335,19 @@ function ivHealthHtml(inc) {
     <section class="iv-health card"><h3>Dazu im Zustandsbild</h3>${plainHtml("p", "ivh-note", HEALTH.incidentNote)}
       <ul class="ivh-list">${items.map(item).join("")}</ul></section>`;
 }
+// what the health picture has already answered (guide.known): title and finding of each check, no step for the reader
+const knownHtml = (known) => !known.length ? "" : `
+      <div class="known"><h4>Schon geprüft</h4><ul>${known.map((k) => `<li data-check="${esc(k.check)}"><i class="sym" aria-hidden="true">●</i>${esc(k.title)}${k.finding ? ": " + esc(k.finding) : ""}</li>`).join("")}</ul></div>`;
 // the incident after this one in its ranking (the capture and the days before it are ranked apart), or null
 function nextIncident(id) {
   const list = LOOKBACK.some((i) => i.id === id) ? LOOKBACK.map((i) => i.id) : (D.order || []).filter((x) => incById.has(x)), k = list.indexOf(id);
   return k >= 0 && k + 1 < list.length ? list[k + 1] : null;
 }
 // A long list of steps shows its first items (as many as a copy text carries: guidance.copy.maxChecks and maxRemedies of the
-// report data, else five checks and three remedies); the rest is folded behind a line that says how many more there are.
+// report data, else three of each); the rest is folded behind a line that says how many more there are.
 const STEP_MAX = (() => {
   const c = (D.guidance && D.guidance.copy) || {}, count = (v, d) => Number.isInteger(v) && v > 0 ? v : d;
-  return { checks: count(c.maxChecks, 5), remedies: count(c.maxRemedies, 3) };
+  return { checks: count(c.maxChecks, 3), remedies: count(c.maxRemedies, 3) };
 })();
 function foldRest(items, max, wrap, one, many) {
   const n = items.length - max;
@@ -3546,7 +3358,7 @@ function renderIncident(id) {
   const inc = incById.get(id), g = inc.guide || {}, k = sevKey(inc.severity), terms = (g.terms || []).filter(termText);
   // a paragraph of the guidance: its terms are marked once
   const tx = (tag, cls, text) => text ? `<${tag} class="tx${cls ? " " + cls : ""}">${termHtml(text, terms)}</${tag}>` : "";
-  const before = !!(inc.event && inc.event.before), charts = inc.type === "ereignis" ? [] : signalCharts(inc);
+  const before = isBefore(inc), known = g.known || [], charts = inc.type === "ereignis" ? [] : signalCharts(inc);
   // the chart of the triggering value: the lead resource of a bottleneck, the input delay of a delay without one
   const lead = (inc.type === "ohne-engpass" && charts.find((c) => c.g.resource === "input")) || charts[0], win = lead ? incWindow(inc) : null;
   const margin = win ? winMargin(inc, win) : {}, tinted = margin.before || margin.after;
@@ -3562,21 +3374,20 @@ function renderIncident(id) {
   const next = nextIncident(id);
   ivEl.dataset.id = id;
   ivEl.innerHTML = `<div class="iv-head card sev${k}">
-      <h2 class="iv-title" id="ivTitle" tabindex="-1">${esc(g.title || typeText(inc))}</h2>${g.tech ? `
-      <p class="iv-tech">${esc(g.tech)}</p>` : ""}
-      <p class="iv-meta">${statusHtml(k)}<span class="inum">Vorfall ${inc.id}</span><span class="iv-when">${esc(incWhen(inc))}</span>${g.userView ? `<span class="iv-view">${esc(g.userView)}</span>` : ""}${flagsHtml(inc)}</p>
+      <h2 class="iv-title" id="ivTitle" tabindex="-1">${esc(g.title || typeText(inc))}</h2>
+      <p class="iv-meta">${statusHtml(k)}${g.tech ? `<span class="iv-tech">${esc(g.tech)}</span>` : ""}<span class="inum">Vorfall ${inc.id}</span><span class="iv-when">${esc(incWhen(inc))}</span>${g.userView ? `<span class="iv-view">${esc(g.userView)}</span>` : ""}${flagsHtml(inc)}</p>
     </div>
-    <div class="iv-nav"><button type="button" class="btn" id="ivBack"><span aria-hidden="true">←</span> ${ivFrom && ivFrom.view === "expert" ? "Zurück zur Expertenansicht" : BACK_GUIDED}</button>
-      <div class="iv-actions"><button type="button" class="btn primary" id="ivCopy">Zusammenfassung kopieren</button>${MASKED ? "" : `<label class="inline"><input type="checkbox" id="ivAnon"${anonChosen() ? " checked" : ""}> ohne Namen</label>`}<button type="button" class="btn" id="ivExpert">In der Expertenansicht zeigen</button>${next == null ? "" : `<button type="button" class="btn" id="ivNext">Nächster Vorfall <span aria-hidden="true">→</span></button>`}</div></div>${text || lead ? `
-    <section class="iv-what card"><h3>Was war los</h3>
-      <div class="iv-cols${text && lead ? "" : " single"}">${text ? `<div class="iv-text">${text}</div>` : ""}${lead ? `
-        <div class="iv-chart"><h4>${esc(lead.title)}</h4><div class="iv-plot"></div><p class="note">${rangeText(win, win.t1 - win.t0 < 3600000)}: ${caption}</p></div>` : ""}</div></section>` : ""}${cause.skip || cause.text || inc.classLine ? `
-    <section class="iv-cause card"><h3>Wer oder was hat es verursacht</h3>${cause.skip ? notMeasured(cause.place) : ""}${tx("p", "causetext", cause.text)}${classHtml(inc)}</section>` : ""}${note || checks.length || remedies.length || contacts.length ? `
+    <div class="iv-nav"><button type="button" class="btn" id="ivBack"><span aria-hidden="true">←</span> ${BACK_LIST}</button>
+      <div class="iv-actions"><button type="button" class="btn primary" id="ivCopy">Zusammenfassung kopieren</button>${MASKED ? "" : `<label class="inline"><input type="checkbox" id="ivAnon"${anonChosen() ? " checked" : ""}> ohne Namen</label>`}${before ? "" : `<button type="button" class="btn" id="ivValues">Messwerte im Zeitraum</button>`}${next == null ? "" : `<button type="button" class="btn" id="ivNext">Nächster Vorfall <span aria-hidden="true">→</span></button>`}</div></div>${cause.skip || cause.text || inc.classLine ? `
+    <section class="iv-cause card"><h3>Wer oder was hat es verursacht</h3>${cause.skip ? notMeasured(cause.place) : ""}${tx("p", "causetext", cause.text)}${classHtml(inc)}</section>` : ""}${note || checks.length || remedies.length || contacts.length || known.length ? `
     <section class="iv-todo card"><h3>Was ist zu tun</h3>${note ? `<p class="hint fallback" role="note"><i class="sym" aria-hidden="true">▲</i>${esc(note)}</p>` : ""}
-      ${foldRest(checks, STEP_MAX.checks, checkList, "Weiteren Prüfschritt anzeigen", "Prüfschritte")}${remedies.length ? `
+      ${foldRest(checks, STEP_MAX.checks, checkList, "Weiteren Prüfschritt anzeigen", "Prüfschritte")}${knownHtml(known)}${remedies.length ? `
       <div class="remedies"><h4>Mögliche Abhilfe – Vorschlag</h4>${foldRest(remedies, STEP_MAX.remedies, remedyList, "Weiteren Vorschlag anzeigen", "Vorschläge")}</div>` : ""}${contacts.length ? `
       <div class="contact"><h4>An wen wenden</h4><ul>${contacts.map((c) => `<li>${tx("p", "", c.text)}${sourceHtml(c.source)}</li>`).join("")}</ul></div>` : ""}</section>` : ""}${ivHealthHtml(inc)}
-    <section class="iv-affected card"><h3>Wer war betroffen</h3>${affectedHtml(inc)}</section>
+    <section class="iv-affected card"><h3>Wer war betroffen</h3>${affectedHtml(inc)}</section>${text || lead ? `
+    <section class="iv-what card"><h3>Was war los</h3>
+      <div class="iv-cols${text && lead ? "" : " single"}">${text ? `<div class="iv-text">${text}</div>` : ""}${lead ? `
+        <div class="iv-chart"><h4>${esc(lead.title)}</h4><div class="iv-plot"></div><p class="note">${rangeText(win, win.t1 - win.t0 < 3600000)}: ${caption}</p></div>` : ""}</div></section>` : ""}
     <details class="iv-evidence card"><summary><h3>Belege</h3></summary><div class="iv-evbody incdetail"></div></details>`;
   // the incident tinted where the chart shows time beside it; the reported time marked as on the timeline
   if (lead) chart(ivEl.querySelector(".iv-plot"), sigChartOpt(lead, win, { still: true, height: 150, band: tinted ? { t0: inc.start, t1: inc.end } : null,
@@ -3596,50 +3407,45 @@ ivEl.addEventListener("click", (ev) => {
     if (first) { first.tabIndex = -1; first.focus({ preventScroll: true }); }
     return;
   }
-  const b = ev.target.closest("button"), id = window.WP.incident; if (!b) return;
+  const b = ev.target.closest("button"), id = Number(ivEl.dataset.id); if (!b) return;
   if (b.id === "ivBack") window.WP.closeIncident();
   else if (b.id === "ivNext") window.WP.openIncident(nextIncident(id));
   else if (b.id === "ivCopy") copyText(copyVersion(incById.get(id).copy), b);
-  else if (b.id === "ivExpert") openInExpert(id);
+  else if (b.id === "ivValues") { window.WP.openValues(); selectIncident(id); }
   else if (b.classList.contains("ivh-open")) { const it = b.closest(".ivh-item"); window.WP.openArea(it.dataset.area, it.dataset.check); }
   else if (b.classList.contains("lnk") && !followLink(b) && b.dataset.incident != null) window.WP.openIncident(Number(b.dataset.incident));
 });
 
-// ---------- incident view: opening and leaving ----------
-// The view replaces the content of the guided view; leaving it returns to the place the reader came from: the view (the
-// situation summary or the expert view), its scroll position and the button that opened it.
 // ---------- the address and the history of the page ----------
-// Every change of the screen is a step of the browser's history and stands in the address (the part after #):
-// v=guided|expert, i=<incident> (guided: the incident view; expert: the incident chosen in the incident column), a=<area> (guided:
-// the area view of the health picture; i and a exclude each other, an address with both opens the incident), t0 and t1 (the
-// range, ms). The state of a step tells the incident view where it was opened from and which incident view or area view lies
-// behind the expert view: null (situation summary), { wpIncident[, wpFrom: "expert"] } (incident view), { wpArea } (area
-// view), { wpView: "expert"[, wpIncident | wpArea] } (expert view). A step is written when the view changes, an incident view
-// or an area view opens or closes and a range has been set; back and forward show the step again and put the focus on the
-// element that opened the step they leave (else on the heading of the view). A bookmark opens its place; an unknown incident or
-// area or a range that cannot be read gives the situation summary or the whole capture. The address holds numbers and the
-// fixed keys of the areas only, also in a masked report.
-let ivFrom = null;
+// Every change of the screen is a step of the browser's history and stands in the address (the part after #): i=<incident> or
+// a=<area> (what was opened beside the list; an address with both opens the incident), m=1 (the measured values are unfolded) and
+// t0, t1 (their range, ms). The state of a step holds the same: null (nothing opened), else { wpIncident | wpArea, wpValues }. A
+// step is written when an incident or an area opens or closes, when the values unfold or fold and when a range has been set;
+// back and forward show the step again and put the focus on the element that opened the step they leave (else on the heading of
+// what is on screen). A bookmark opens its place; an unknown incident or area or a range that cannot be read counts as missing.
+// Addresses of earlier reports stay valid: v=expert stands for m=1. The address holds numbers and the fixed keys of the areas
+// only, also in a masked report.
 const histState = () => { try { return history.state; } catch (e) { return null; } };
-// the step that shows a view with an incident (guided: its incident view, opened from "from"; expert: the incident view behind it)
-// or with an area of the health picture (guided: its area view; expert: the area view behind it)
-function stepFor(view, incident, from, area) {
-  if (view === "expert") return incident != null ? { wpIncident: incident, wpView: "expert" } : area != null ? { wpArea: area, wpView: "expert" } : { wpView: "expert" };
-  if (incident == null) return area != null ? { wpArea: area } : null;
-  return from === "expert" ? { wpIncident: incident, wpFrom: "expert" } : { wpIncident: incident };
+function stepOf(incident, area, values) {
+  if (incident == null && area == null && !values) return null;
+  const st = {};
+  if (incident != null) st.wpIncident = incident; else if (area != null) st.wpArea = area;
+  if (values) st.wpValues = true;
+  return st;
 }
-// the address of a step with the range and the chosen incident as they are now
+// the address of a step with the range as it is now
 function addressOf(st) {
-  const expert = !!st && st.wpView === "expert", id = expert ? selInc : st ? st.wpIncident : null, z = window.WP.zoom, p = ["v=" + (expert ? "expert" : "guided")];
-  if (id != null) p.push("i=" + id);
-  else if (!expert && st && st.wpArea != null) p.push("a=" + encodeURIComponent(st.wpArea));
-  if (z) p.push("t0=" + z.t0, "t1=" + z.t1);
-  return "#" + p.join("&");
+  const z = window.WP.zoom, p = [];
+  if (st && st.wpIncident != null) p.push("i=" + st.wpIncident);
+  else if (st && st.wpArea != null) p.push("a=" + encodeURIComponent(st.wpArea));
+  if (st && st.wpValues) { p.push("m=1"); if (z) p.push("t0=" + z.t0, "t1=" + z.t1); }
+  return p.length ? "#" + p.join("&") : location.pathname + location.search;
 }
 // The steps this page has written, with the element that opened each (the trail is lost on a reload: then the heading takes
 // the focus). fresh: a step was written by the action under way, so a range it sets goes into that step.
-let trail = [{ key: "|null", el: null }], at = 0, fresh = false, applying = false;
-const stepKey = (st, address) => address + "|" + JSON.stringify(st == null ? null : st);
+let trail = [{ key: "", el: null }], at = 0, fresh = false, applying = false;
+const stepKey = (st, address) => (address.includes("#") ? address.slice(address.indexOf("#")) : "") + "|" + JSON.stringify(st == null ? null : st);
+trail[0].key = stepKey(null, "");
 // a page that may not write its history (some embedded viewers) works without the steps
 function histWrite(push, state) {
   const address = addressOf(state), key = stepKey(state, address);
@@ -3655,119 +3461,170 @@ function settle(step) {
   try { history.replaceState(step, "", address); } catch (e) { /* no history */ }
   trail = [{ key: stepKey(step, address), el: null }]; at = 0;
 }
-// the step of the screen as it is now (the incident view keeps the origin of its step)
-function screenStep() { return stepFor(window.WP.view, window.WP.incident, ivFrom && ivFrom.view, window.WP.area); }
+// the step of the screen as it is now
+function screenStep() { return stepOf(window.WP.incident, window.WP.area, window.WP.values); }
 function rangeStep() { if (!applying) histWrite(!fresh, screenStep()); }
-// step: shown by this step of the history (forward, reload); it names the view the incident view was opened from
-function showIncidentView(id, step) {
-  const guided = window.WP.view === "guided", from = !step ? window.WP.view : step.wpFrom === "expert" ? "expert" : "guided";
-  // an area view of the health picture gives way: the incident view returns to the place the area view would have returned to
-  const area = window.WP.area != null ? avFrom || { y: 0, el: null } : null;
-  if (area) { dropAreaView(); ivFrom = { view: from, y: area.y, el: guided ? area.el : document.activeElement }; }
-  else if (!guided || window.WP.incident == null) ivFrom = { view: from, y: guided ? window.scrollY : viewScroll.guided, el: document.activeElement };
-  else if (step) ivFrom.view = from;
-  setView("guided");
-  window.WP.incident = id;
-  guidedEl.classList.add("in-incident"); ivEl.hidden = false;
-  hideTerm();
-  renderIncident(id);
-  window.scrollTo(0, 0);
-  document.getElementById("ivTitle").focus({ preventScroll: true });
+
+// ---------- what shows beside the list ----------
+// The incident or the area that was opened, else the most important incident (the health report: the first area that needs
+// attention), else what was measured. On a narrow page only what was opened shows, in the place of the list.
+const DEFAULT_AREA = HEALTH_ONLY && HEALTH_AREAS.length ? (HEALTH_AREAS.find((a) => a.grade === "act") || HEALTH_AREAS.find((a) => a.grade === "check") || HEALTH_AREAS[0]).id : null;
+const paneEl = document.getElementById("pane"), avEl = document.getElementById("area");
+const opened = () => window.WP.incident != null || window.WP.area != null;
+const shownIncident = () => window.WP.incident != null ? window.WP.incident : window.WP.area == null ? TOP : null;
+const shownArea = () => window.WP.area != null ? window.WP.area : window.WP.incident == null ? DEFAULT_AREA : null;
+document.body.classList.toggle("nodefault", TOP == null && DEFAULT_AREA == null);
+// the entries of the list and the marks of the timeline that stand for what shows (on a narrow page the list stands alone: none)
+function markChosen() {
+  const alone = NARROW.matches && !opened(), id = alone ? null : shownIncident(), area = alone || id != null ? null : shownArea();
+  const mark = (el, on) => { el.classList.toggle("selected", on); if (el.tagName !== "BUTTON") el = el.querySelector(".inc-main"); if (on) el.setAttribute("aria-current", "true"); else el.removeAttribute("aria-current"); };
+  for (const e of document.querySelectorAll("#nav .inc")) mark(e, Number(e.dataset.id) === id);
+  for (const e of document.querySelectorAll("#timeline .mark")) mark(e, Number(e.dataset.incident) === id);
+  for (const e of document.querySelectorAll("#healthRow .htile")) mark(e, e.dataset.area === area);
+  // the list scrolls in itself: the entry chosen stands in its picture, the page stays where it is
+  const nav = document.getElementById("nav"), chosen = nav.querySelector(".inc.selected, .htile.selected");
+  if (chosen && isShown(chosen) && nav.scrollHeight > nav.clientHeight) {
+    const n = nav.getBoundingClientRect(), c = chosen.getBoundingClientRect();
+    if (c.top < n.top) nav.scrollTop -= n.top - c.top + 8; else if (c.bottom > n.bottom) nav.scrollTop += c.bottom - n.bottom + 8;
+  }
 }
-// the incident view gone, without returning anywhere (another view takes its place)
-function dropIncidentView() {
-  window.WP.incident = null; ivFrom = null;
-  ivEl.hidden = true; ivEl.innerHTML = ""; delete ivEl.dataset.id; guidedEl.classList.remove("in-incident");
-  hideTerm();
+function renderPane() {
+  const id = shownIncident(), area = id == null ? shownArea() : null;
+  const fill = (el, key, value, render) => {
+    el.hidden = value == null;
+    if (value == null) { el.innerHTML = ""; delete el.dataset[key]; }
+    else if (el.dataset[key] !== String(value)) { render(value); el.classList.remove("fresh"); void el.offsetWidth; el.classList.add("fresh"); }
+  };
+  fill(ivEl, "id", id, renderIncident);
+  fill(avEl, "area", area, renderArea);
+  document.getElementById("paneNone").hidden = id != null || area != null || HEALTH_ONLY;
+  document.body.classList.toggle("opened", opened());
+  hideTerm(); markChosen(); refreshCharts();
 }
-function hideIncidentView() {
-  if (window.WP.incident == null) return;
-  const id = window.WP.incident, from = ivFrom || { view: "guided", y: 0, el: null }, shown = window.WP.view === "guided";
-  dropIncidentView();
-  // closed behind the expert view: the guided view shows its place when it is seen again
-  if (!shown) { viewScroll.guided = from.y; return; }
-  if (from.view === "guided") { drawTimeline(false); refreshCharts(); window.scrollTo(0, from.y); }
-  else { setView(from.view); viewScroll.guided = from.y; }
-  landFocus(from.el, id);
+NARROW.addEventListener("change", () => { markChosen(); syncBars(); });
+// where the list stood when something was opened on a narrow page: its scroll position and the element that opened it
+let listAt = null;
+// Shows an incident or an area (both null: the default). Beside the list the page stays where it is unless the head of what was
+// opened lies above the window; while the measured values are on screen they stay in their place (the incident is chosen for
+// them). The focus stays in the list for the next entry, else it goes to the title.
+function showInPane(incident, area) {
+  const from = document.activeElement, narrow = NARROW.matches, box = valuesEl.getBoundingClientRect().top;
+  const inValues = !narrow && window.WP.values && box < window.innerHeight / 2;
+  if (narrow && !opened()) listAt = { y: window.scrollY, el: from };
+  window.WP.incident = incident; window.WP.area = area;
+  renderPane();
+  if (narrow) window.scrollTo(0, 0);
+  else if (inValues) window.scrollBy(0, valuesEl.getBoundingClientRect().top - box);
+  else paneToTop();
+  if (!opened() || (!narrow && canFocus(from) && from.closest("#nav"))) return;
+  document.getElementById(incident != null ? "ivTitle" : "avTitle").focus({ preventScroll: true });
 }
-// into the expert view (from the incident view, a link of its evidence): a step of the history like the switch of the head bar
-function showExpertView() { window.WP.showView("expert"); }
-window.WP.incident = null;
+// the head of the pane under the head bar where it lies above the window; always: also where it lies further down
+function paneToTop(always) {
+  const head = document.querySelector("header"), bar = getComputedStyle(head).position === "sticky" ? head.offsetHeight : 0, top = paneEl.getBoundingClientRect().top - bar - 10;
+  if (top < 0 || (always && !NARROW.matches)) window.scrollBy(0, top);
+}
+// back to the default: on a narrow page the list at its place, the focus on what opened the incident or the area, else on its entry
+function hidePane() {
+  if (!opened()) return;
+  const id = window.WP.incident, area = window.WP.area, from = listAt || { y: 0, el: null };
+  listAt = null;
+  window.WP.incident = window.WP.area = null;
+  renderPane();
+  drawTimeline(false);
+  if (NARROW.matches) window.scrollTo(0, from.y); else paneToTop();
+  landFocus(from.el, document.querySelector(id != null ? `#nav .inc[data-id="${id}"] .inc-main` : `#healthRow .htile[data-area="${area}"]`));
+}
+// Opening is a step of the history, also from one incident to the next (P3-R79): the back button returns to the one read before.
+// The step is written before the page changes: the browser keeps the scroll position of the step it leaves. While the measured
+// values are unfolded their range follows the incident.
 window.WP.openIncident = function (id) {
   id = Number(id);
   if (!incById.has(id)) return;
-  // Every incident view opened is a step: from one incident to the next ("Nächster Vorfall", P3-R79) the back button returns
-  // to the incident read before; the step keeps the view the first one was opened from. The step is written before the view
-  // scrolls to its top: the browser keeps the scroll position of the step it leaves.
-  const shown = this.view === "guided" && this.incident != null;
-  histWrite(true, stepFor("guided", id, shown ? ivFrom && ivFrom.view : this.view));
-  showIncidentView(id);
+  histWrite(true, stepOf(id, null, this.values));
+  showInPane(id, null);
+  if (this.values) selectIncident(id);
 };
-// Closing the incident view ("Zurück", Esc) returns to the view it was opened from, as a new step: the browser's back button
-// then shows the incident view again.
+// Closing ("Zurück", Esc) is a step of its own: the browser's back button then shows the incident again.
 window.WP.closeIncident = function () {
   if (this.incident == null) return;
-  const back = ivFrom && ivFrom.view === "expert" ? "expert" : "guided";
-  histWrite(true, stepFor(back, null));
-  hideIncidentView();
+  histWrite(true, stepOf(null, null, this.values));
+  hidePane();
 };
+// checkId: a check of the area that is brought into view (opened); an unknown area does nothing
+window.WP.openArea = function (id, checkId) {
+  if (!areaById.has(id)) return;
+  histWrite(true, stepOf(null, id, this.values));
+  showInPane(null, id);
+  const check = checkId != null && [...avEl.querySelectorAll(".hcheck")].find((d) => d.dataset.check === String(checkId));
+  if (check) { check.open = true; check.scrollIntoView({ block: "start" }); }
+};
+window.WP.closeArea = function () {
+  if (this.area == null) return;
+  histWrite(true, stepOf(null, null, this.values));
+  hidePane();
+};
+// the measured values under what is chosen: unfolded they are drawn, with the range in force
+function setValues(on) {
+  if (window.WP.values === on) return;
+  window.WP.values = on;
+  expertEl.hidden = !on;
+  document.body.classList.toggle("values", on);
+  valuesToggle.setAttribute("aria-expanded", on ? "true" : "false");
+  syncBars(); refreshCharts();
+}
+window.WP.openValues = function () {
+  if (!this.values) { histWrite(true, stepOf(this.incident, this.area, true)); setValues(true); }
+  valuesEl.scrollIntoView({ block: "start" });
+  valuesToggle.focus({ preventScroll: true });
+};
+window.WP.closeValues = function () {
+  if (!this.values) return;
+  histWrite(true, stepOf(this.incident, this.area, false));
+  setValues(false);
+};
+valuesToggle.addEventListener("click", () => {
+  if (window.WP.values) { window.WP.closeValues(); return; }
+  histWrite(true, stepOf(window.WP.incident, window.WP.area, true)); setValues(true);
+});
 // the page as a step of its history describes it
 function applyHistory(st) {
-  const expert = !!st && st.wpView === "expert", id = st && incById.has(st.wpIncident) ? st.wpIncident : null, area = st && areaById.has(st.wpArea) ? st.wpArea : null;
-  if (id == null && area == null) { hideIncidentView(); hideAreaView(); setView(expert ? "expert" : "guided"); }
-  else if (expert) setView("expert");
-  else if (id != null) { if (window.WP.incident !== id) showIncidentView(id, st); else setView("guided"); }
-  else if (window.WP.area !== area) showAreaView(area);
-  else setView("guided");
+  const id = st && incById.has(st.wpIncident) ? st.wpIncident : null, area = id == null && st && areaById.has(st.wpArea) ? st.wpArea : null;
+  if (id == null && area == null) hidePane();
+  else if (window.WP.incident !== id || window.WP.area !== area) showInPane(id, area);
+  setValues(!!(st && st.wpValues));
 }
-// The address as the page reads it: view, incident (one of this report), range (two whole numbers that overlap the capture; the
-// health report has none); anything else counts as missing.
+// The address as the page reads it: incident (one of this report), area, values unfolded, range (two whole numbers that overlap
+// the capture; the health report has none); anything else counts as missing.
 function readAddress() {
   let p; try { p = new URLSearchParams(location.hash.replace(/^#/, "")); } catch (e) { p = new URLSearchParams(""); }
   const int = (k) => { const v = p.get(k); return v != null && /^-?\d{1,15}$/.test(v) ? Number(v) : null; };
-  const view = VIEWS.includes(p.get("v")) ? p.get("v") : null, id = int("i"), t0 = int("t0"), t1 = int("t1");
-  return { any: [...p.keys()].length > 0, view, id: id != null && incById.has(id) ? id : null, area: areaById.has(p.get("a")) ? p.get("a") : null,
+  const id = int("i"), t0 = int("t0"), t1 = int("t1");
+  return { any: [...p.keys()].length > 0, id: id != null && incById.has(id) ? id : null, area: areaById.has(p.get("a")) ? p.get("a") : null, values: p.get("m") === "1" || p.get("v") === "expert",
     range: !HEALTH_ONLY && t0 != null && t1 != null && t1 > t0 && t1 > FULL.t0 && t0 < FULL.t1 ? { t0, t1 } : null };
 }
-// the step an address stands for; a state of the history that says the same keeps what only it knows (origin, the incident view
-// behind the expert view)
-function stepOfAddress(a, st) {
-  const view = a.view || (a.id != null || a.area != null ? "guided" : rememberedView() || "guided");
-  if (view === "expert") return st && st.wpView === "expert" ? st : { wpView: "expert" };
-  if (a.id == null) return a.area != null ? { wpArea: a.area } : null;
-  return st && st.wpView !== "expert" && st.wpIncident === a.id ? st : { wpIncident: a.id };
-}
-// shows a step: views and incident view, then the incident chosen in the expert view and the range
+// shows a step: what is beside the list and the values, then the range and the incident it belongs to
 function applyStep(st, a) {
   applying = true;
   try {
-    const step = a.any ? stepOfAddress(a, st) : st;
+    const step = a.any ? stepOf(a.id, a.area, a.values) : st;
     applyHistory(step);
-    if (a.any && step && step.wpView === "expert") { const inc = a.id == null ? null : incById.get(a.id); selInc = inc && !(inc.event && inc.event.before) ? a.id : null; }
-    else if (a.any || !st) selInc = null;
-    if (a.range) window.WP.setZoom(a.range.t0, a.range.t1); else window.WP.resetZoom();
+    selInc = step && step.wpValues && incById.has(step.wpIncident) && !isBefore(incById.get(step.wpIncident)) ? step.wpIncident : null;
+    if (a.range && step && step.wpValues) window.WP.setZoom(a.range.t0, a.range.t1); else window.WP.resetZoom();
     return step;
   } finally { applying = false; }
 }
 // the heading of what is on screen: it takes the focus where no element that opened a step can
-function viewHeading() {
-  // the health report has neither the incident column nor the band: the chosen tab, the heading of the row
-  if (HEALTH_ONLY && window.WP.view === "expert") return tabButtons.find((b) => b.getAttribute("aria-selected") === "true") || tabButtons[0];
-  return document.getElementById(window.WP.view === "expert" ? "incHead" : window.WP.incident != null ? "ivTitle" : window.WP.area != null ? "avTitle" : HEALTH_ONLY ? "healthHead" : "bandSentence");
-}
-// An element that can keep the focus: on screen and not disabled (a button that went away with its view, or "Gesamte Messung",
-// which is disabled once the whole capture shows, cannot).
+function viewHeading() { return document.getElementById(opened() ? (window.WP.incident != null ? "ivTitle" : "avTitle") : HEALTH_ONLY ? "healthHead" : "bandSentence"); }
+// An element that can keep the focus: on screen and not disabled (a button that went away with its incident, or "Gesamte
+// Messung", which is disabled once the whole capture shows, cannot).
 const canFocus = (el) => !!el && el !== document.body && el.isConnected && isShown(el) && !el.disabled && !!el.focus;
-// The focus after a step that leaves the element that took it (closing an incident view opened from a bookmark, "In der
-// Expertenansicht zeigen", "Gesamte Messung"): that element where it can keep it, else the place of the view on screen: in the
-// situation summary the card of the incident (id) or the sentence of the band, in the expert view the chosen entry or the
-// heading of the column, in the incident view its title. Never <body>. The page keeps its scroll position for the element itself;
-// a place found instead is brought into view where it lies outside it (the card after a bookmark: the summary shows its top).
-function landFocus(el, id) {
+// The focus after a step that takes the element away that had it: that element where it can keep it, else the place given (the
+// entry of the incident, the head of the values), else the heading on screen. Never <body>. The page keeps its scroll position
+// for the element itself; a place found instead is brought into view where it lies outside it.
+function landFocus(el, place) {
   if (canFocus(el)) { el.focus({ preventScroll: true }); return; }
-  const pick = (sel) => { const e = sel && document.querySelector(sel); return canFocus(e) ? e : null; };
-  const to = window.WP.view === "expert" ? pick("#incList .inc.selected .inc-main") || viewHeading()
-    : window.WP.incident != null || window.WP.area != null ? viewHeading() : pick(id != null && `#cards .card.inc[data-id="${id}"] .card-open`) || viewHeading();
+  const to = canFocus(place) ? place : viewHeading();
   if (to && to.focus) to.focus();
 }
 window.addEventListener("popstate", (ev) => {
@@ -3781,45 +3638,42 @@ window.addEventListener("popstate", (ev) => {
   const el = left && left.el, target = el && el !== document.body && el.isConnected && isShown(el) ? el : viewHeading();
   if (target && target.focus) target.focus({ preventScroll: true });
 });
-// Esc closes what is open on top: the explanation of a term, then the incident view or the area view (the copy dialog closes
-// itself)
+// Esc closes what is open on top: the explanation of a term, then the incident or the area (the copy dialog closes itself; in the
+// search field Esc empties the field)
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape") return;
   if (copyDialog.hasAttribute("open")) { if (!copyDialog.showModal) closeCopyFallback(); return; }
   if (!termPop.hidden) { hideTerm(); return; }
-  if (window.WP.view === "guided" && window.WP.incident != null) window.WP.closeIncident();
-  else if (window.WP.view === "guided" && window.WP.area != null) window.WP.closeArea();
+  if (ev.target.id === "find") { findBox.value = ""; find(); return; }
+  if (window.WP.incident != null) window.WP.closeIncident(); else window.WP.closeArea();
 });
 
-// ---------- health picture: the row "Zustand des Servers" and the area view ----------
+// ---------- health picture: the section "Zustand des Servers" of the list and an area beside it ----------
 // Every text comes from the report data (health) and is inserted as text; the page adds the labels of its sections and buttons.
 // A grade stands as symbol and word of health.grades in the colour of the status marks.
 const GRADE_CLASS = { act: "crit", check: "warn", ok: "good", unknown: "na", na: "na" };
 const gradeHtml = (g) => { const w = (HEALTH.grades || {})[g] || { symbol: "", word: g }; return markHtml(GRADE_CLASS[g] || "na", w.symbol, w.word); };
 const countsHtml = (a) => a.countsText ? `<span class="ht-counts">${esc(a.countsText)}</span>` : "";
-// The row between the hints and the timeline: read, the summary, the assumed target environment and a tile per area (a button
-// that opens its area view); not recorded or unreadable, the text only; left out with -Skip, the hint "nicht gemessen". Without
-// a title and a text (older report data) the row is left out.
+// The section of the list: read, the summary and a line per area (a button that opens the area), those that are fine or do not
+// apply folded; not recorded or unreadable, the text only; left out with -Skip, the hint "nicht gemessen". Without a title and a
+// text (older report data) the section is left out.
 {
   const row = document.getElementById("healthRow");
-  const body = HEALTH_READ ? `<p id="healthEnv" class="note">${esc(HEALTH.environmentText)}</p>
-      <div class="htiles">${HEALTH_AREAS.map((a) => `<button type="button" class="htile" data-area="${esc(a.id)}" data-grade="${esc(a.grade)}"><span class="ht-label">${esc(a.label)}</span>${gradeHtml(a.grade)}${countsHtml(a)}</button>`).join("")}</div>`
+  const tile = (a) => `<button type="button" class="htile" data-area="${esc(a.id)}" data-grade="${esc(a.grade)}"><span class="ht-label">${esc(a.label)}</span>${gradeHtml(a.grade)}${countsHtml(a)}</button>`;
+  const isFine = (a) => a.grade === "ok" || a.grade === "na", fine = HEALTH_AREAS.filter(isFine), rest = HEALTH_AREAS.filter((a) => !isFine(a));
+  const body = HEALTH_READ ? `<div class="htiles">${rest.map(tile).join("")}${fine.length ? `<details id="healthFine"${HEALTH_ONLY || !rest.length ? " open" : ""}><summary>${plural(fine.length, "Bereich", "Bereiche")} ohne Befund</summary>${fine.map(tile).join("")}</details>` : ""}</div>`
     : HEALTH.state === "skipped" ? notMeasured("health") : HEALTH.text ? `<p class="hr-text">${esc(HEALTH.text)}</p>` : "";
-  row.innerHTML = `<div class="cardhead"><h3 id="healthHead"${HEALTH_ONLY ? ' tabindex="-1"' : ""}>${esc(HEALTH.title)}</h3>${HEALTH_READ ? `<p id="healthSummary">${esc((HEALTH.summary || {}).text)}</p>` : ""}</div>${body}`;
+  row.innerHTML = `<div class="nav-head"><h2 id="healthHead"${HEALTH_ONLY ? ' tabindex="-1"' : ""}>${esc(HEALTH.title)}</h2>${HEALTH_READ ? `<p id="healthSummary">${esc((HEALTH.summary || {}).text)}</p><p id="healthEnv">${esc(HEALTH.environmentText)}</p>` : ""}</div>${body}`;
   // left out with -Skip, the row shows the hint of the place "health"; #skipInfo names the category
   row.hidden = HEALTH.state === "skipped" ? !body : !HEALTH.title && !body;
-  row.addEventListener("click", (ev) => { const t = ev.target.closest(".htile"); if (t) window.WP.openArea(t.dataset.area); });
 }
-// The area view replaces the content of the guided view like the incident view: head with the area, its grade and, where the
-// area was not read whole, the sentence of the report data; the sentence and the applications the area names; a block per check
-// in the order of the report data (open where it needs attention, folded where it is fine or does not apply), each with
-// finding, meaning, steps, source and its copy button; at the end what the area does not cover. Leaving it returns to the place
-// the reader came from.
-const avEl = document.getElementById("area");
-let avFrom = null;
+// An area of the health picture beside the list: head with the area, its grade and, where the area was not read whole, the
+// sentence of the report data; the sentence and the applications the area names; a block per check in the order of the report
+// data (open where it needs attention, folded where it is fine or does not apply), each with finding, meaning, steps, source and
+// its copy button; at the end what the area does not cover.
 // The source of a check has its own line: kind, vendor, title (a link where the address is a web address) and date, more than
 // sourceHtml of a step of the guidance says. As HTML, "" without a source; withKind: the kind of the check first (the table of
-// the expert view gives the kind a column of its own).
+// the tab "Zustand" gives the kind a column of its own).
 function checkSource(c, withKind) {
   const s = c.source || {}, date = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s.date || "");
   const title = !s.title ? "" : isWebUrl(s.url) ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>` : esc(s.title);
@@ -3845,68 +3699,21 @@ function renderArea(id) {
       <p class="av-meta">${gradeHtml(a.grade)}${countsHtml(a)}</p>${a.statusText ? `
       <p class="hint av-status" role="note"><i class="sym" aria-hidden="true">▲</i>${esc(a.statusText)}${a.error ? " " + esc(a.error) : ""}</p>` : ""}
     </div>
-    <div class="av-nav"><button type="button" class="btn" id="areaBack"><span aria-hidden="true">←</span> ${BACK_GUIDED}</button>
+    <div class="av-nav"><button type="button" class="btn" id="areaBack"><span aria-hidden="true">←</span> ${BACK_LIST}</button>
       <div class="av-actions"><button type="button" class="btn primary" id="areaCopy">Bereich kopieren</button>${MASKED ? "" : `<label class="inline"><input type="checkbox" id="avAnon"${anonChosen() ? " checked" : ""}> ohne Namen</label>`}</div></div>${a.intro || apps.length ? `
     <section class="av-about card">${a.intro ? `<p class="av-intro">${esc(a.intro)}</p>` : ""}${apps.length ? `
       <ul class="av-apps">${apps.map((x) => `<li class="av-app" data-app="${esc(x.key)}" data-state="${esc(x.state)}">${esc(x.text)}</li>`).join("")}</ul>` : ""}</section>` : ""}
     ${(a.checks || []).map(checkHtml).join("")}${a.notCovered ? `
     <section class="area-notcovered card"><h3>Nicht abgedeckt</h3><p>${esc(a.notCovered)}</p></section>` : ""}`;
 }
-// the area view gone, without returning anywhere (another view takes its place)
-function dropAreaView() {
-  window.WP.area = null; avFrom = null;
-  avEl.hidden = true; avEl.innerHTML = ""; delete avEl.dataset.area; guidedEl.classList.remove("in-area");
-}
-// checkId: a check of the area that is brought into view (opened)
-function showAreaView(id, checkId) {
-  const guided = window.WP.view === "guided";
-  if (window.WP.area == null) {
-    // opened from an incident view (Task 19): leaving the area view returns where the incident view would have returned to
-    const back = window.WP.incident != null ? ivFrom || { view: "guided", y: 0, el: null } : null;
-    avFrom = back ? { y: back.view === "guided" ? back.y : viewScroll.guided, el: back.view === "guided" ? back.el : null } : { y: guided ? window.scrollY : viewScroll.guided, el: guided ? document.activeElement : null };
-  }
-  if (window.WP.incident != null) dropIncidentView();
-  setView("guided");
-  window.WP.area = id;
-  guidedEl.classList.add("in-area"); avEl.hidden = false;
-  hideTerm();
-  renderArea(id);
-  window.scrollTo(0, 0);
-  document.getElementById("avTitle").focus({ preventScroll: true });
-  const check = checkId != null && [...avEl.querySelectorAll(".hcheck")].find((d) => d.dataset.check === String(checkId));
-  if (check) { check.open = true; check.scrollIntoView({ block: "start" }); }
-}
-function hideAreaView() {
-  if (window.WP.area == null) return;
-  const id = window.WP.area, from = avFrom || { y: 0, el: null }, shown = window.WP.view === "guided";
-  dropAreaView();
-  if (!shown) { viewScroll.guided = from.y; return; }
-  drawTimeline(false); refreshCharts(); window.scrollTo(0, from.y);
-  // the focus: on the element that opened the view, else on the tile of the area
-  const tile = [...document.querySelectorAll("#healthRow .htile")].find((t) => t.dataset.area === id);
-  landFocus(canFocus(from.el) ? from.el : tile);
-}
-window.WP.area = null;
-// Opening an area view is a step of the history (like an incident view); an unknown area does nothing.
-window.WP.openArea = function (id, checkId) {
-  if (!areaById.has(id)) return;
-  histWrite(true, stepFor("guided", null, null, id));
-  showAreaView(id, checkId);
-};
-// Closing it ("Zurück zum Lagebild", Esc) returns to the situation summary as a new step: the back button shows it again.
-window.WP.closeArea = function () {
-  if (this.area == null) return;
-  histWrite(true, this.view === "expert" ? stepFor("expert", null) : null);
-  hideAreaView();
-};
 avEl.addEventListener("click", (ev) => {
-  const b = ev.target.closest("button"), a = areaById.get(window.WP.area); if (!b || !a) return;
+  const b = ev.target.closest("button"), a = areaById.get(avEl.dataset.area); if (!b || !a) return;
   if (b.id === "areaBack") window.WP.closeArea();
   else if (b.id === "areaCopy") copyText(copyVersion(a.copy), b);
   else if (b.classList.contains("hc-copy")) copyText(copyVersion(((a.checks || []).find((c) => c.id === b.closest(".hcheck").dataset.check) || {}).copy), b);
 });
 
-// ---------- expert view: the tab "Zustand" ----------
+// ---------- measured values: the tab "Zustand" ----------
 // Read, the time it was read (the shared range does not apply, the picture holds one moment: while a range is set, the tag
 // of the tabs that do not follow it says so), the filters by grade and by area, a row per check (area, check, value, grade,
 // kind, source) in the order of the report data and, folded under it, every value as read (also the values no check uses):
@@ -3950,13 +3757,68 @@ avEl.addEventListener("click", (ev) => {
   }
 }
 
+// ---------- search ----------
+// A user, an application, any word of an incident, or a clock time (incidents up to 15 minutes before or after it): the list shows
+// the incidents it fits. Under the head of the list stand their number and the way to the sessions and applications of that name
+// in the measured values, so a user without an incident is found too. The search changes neither the address nor the history.
+const findBox = document.getElementById("find"), FIND_MARGIN = 15;
+const findText = new Map([...incById.values()].map((inc) => {
+  const who = inc.concerned || {}, g = inc.guide || {}, sessions = (who.sessions || []).map((s) => sessByIdx.get(s)).filter(Boolean);
+  const users = inc.event ? (inc.event.users || []) : [], procs = (inc.delayProcs || []).map((d) => d.name);
+  return [inc.id, [g.title, g.tech, inc.causeText, inc.text, "Vorfall " + inc.id].concat(users, procs, sessions.map((s) => s.user), sessions.map((s) => s.client)).filter(Boolean).join("\n").toLowerCase()];
+}));
+function findTime(q) {
+  const m = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/.exec(q); if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+// the clock time (minutes of the day, local time of the server) lies in the incident or at most FIND_MARGIN minutes beside it
+function atTime(inc, min) {
+  const off = inc.type === "ereignis" && inc.events[0].offsetMin != null ? inc.events[0].offsetMin * 60000 : OFF, a = (inc.start + off) / 60000 - FIND_MARGIN, b = (inc.end + off) / 60000 + FIND_MARGIN;
+  return min + 1440 * Math.ceil((a - min) / 1440) <= b;
+}
+function find() {
+  const nav = document.getElementById("nav"), note = document.getElementById("findNote"), raw = findBox.value.trim(), q = raw.toLowerCase(), min = findTime(q), on = q !== "";
+  const hits = !on ? null : new Set([...incById.values()].filter((inc) => min != null ? atTime(inc, min) : findText.get(inc.id).includes(q)).map((inc) => inc.id));
+  const was = nav.classList.contains("finding");
+  nav.classList.toggle("finding", on);
+  for (const e of nav.querySelectorAll(".inc")) e.hidden = on && !hits.has(Number(e.dataset.id));
+  // a line of several incidents and the folded rest of a list open while they hold a hit; without a search they stand as before
+  for (const e of nav.querySelectorAll(".group, .rest")) {
+    const group = e.classList.contains("group"), some = !!e.querySelector(".inc:not([hidden])");
+    if (on && !was) e._open = group ? e.open : !e.hidden;
+    const open = on ? some : was ? e._open : null;
+    if (group) e.hidden = on && !some;
+    if (open != null) { if (group) e.open = open; else e.hidden = !open; }
+  }
+  const empty = (id) => on && !document.querySelector(`#${id} .inc:not([hidden])`);
+  document.getElementById("navInc").classList.toggle("nohit", empty("navInc")); document.getElementById("beforeG").classList.toggle("nohit", empty("beforeG"));
+  note.hidden = !on;
+  if (!on) { note.innerHTML = ""; return; }
+  const sess = min != null || HEALTH_ONLY ? [] : D.sessions.filter((x) => x.user && x.user.toLowerCase().includes(q)), apps = min != null || HEALTH_ONLY ? [] : D.apps.filter((x) => x.name.toLowerCase().includes(q));
+  const more = (n, max) => n > max ? ` <span class="note">und ${n - max} weitere</span>` : "";
+  note.innerHTML = `${hits.size ? plural(hits.size, "Vorfall", "Vorfälle") : "Kein Vorfall"} ${min != null ? `um ${esc(raw.replace(".", ":"))} (bis ${FIND_MARGIN} min davor oder danach)` : `zu „${esc(raw)}“`}.` +
+    sess.slice(0, 5).map((x) => `<br><button type="button" class="btn" data-s="${x.i}">Messwerte der Sitzung ${esc(sessLabel(x))}</button>`).join("") + more(sess.length, 5) +
+    apps.slice(0, 5).map((x) => `<br><button type="button" class="btn" data-a="${x.i}">Messwerte der Anwendung ${esc(x.name)}</button>`).join("") + more(apps.length, 5);
+}
+if (HEALTH_ONLY && !LOOKBACK.length) document.getElementById("findBox").hidden = true;
+if (HEALTH_ONLY) findBox.placeholder = "Benutzer, Anwendung oder Uhrzeit suchen …";
+findBox.addEventListener("input", find);
+findBox.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Enter" && ev.key !== "ArrowDown") return;
+  const first = [...document.querySelectorAll("#nav .inc:not([hidden]) .inc-main")].find(isShown), way = document.querySelector("#findNote button");
+  ev.preventDefault();
+  if (ev.key === "ArrowDown") { if (first) first.focus(); }
+  else if (findBox.value.trim() && (first || way)) (first || way).click();
+});
+document.getElementById("findNote").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (b) followLink(b); });
+
 // ---------- printing ----------
-// Printing prints the view on screen. Its folded areas are opened for the print and folded again afterwards; charts and the
-// timeline are drawn in the width of the paper (the expert view prints every tab).
+// Printing prints what is on screen. Its folded parts are opened for the print and folded again afterwards; charts and the
+// timeline are drawn in the width of the paper (unfolded, the measured values print every tab).
 {
   let opened = null;
   const printMode = (on) => {
-    if (on && !opened) { opened = [...document.querySelectorAll("#guided details:not([open])")].filter((d) => d.getClientRects().length); for (const d of opened) d.open = true; }
+    if (on && !opened) { opened = [...document.querySelectorAll("#nav details:not([open]), #pane details:not([open]), #measured:not([open])")].filter((d) => d.getClientRects().length); for (const d of opened) d.open = true; }
     else if (!on && opened) { for (const d of opened) d.open = false; opened = null; }
     drawTimeline(false); refreshCharts();
   };
@@ -3965,12 +3827,13 @@ avEl.addEventListener("click", (ev) => {
   const media = window.matchMedia ? window.matchMedia("print") : null;
   if (media && media.addEventListener) media.addEventListener("change", () => printMode(media.matches));
 }
-// The page opens at its address (a bookmark, a reload, a step of the history); without one, in the view shown last. The step
-// is written back with the address as the page understood it (an unknown incident or a range that cannot be read is gone).
+// The page opens at its address (a bookmark, a reload, a step of the history). The step is written back with the address as the
+// page understood it (an unknown incident or a range that cannot be read is gone).
+paneReady = true;
+renderPane();
 {
   const a = readAddress(), st = histState();
   if (a.any || st) settle(applyStep(st, a));
-  else if (rememberedView() === "expert") { setView("expert"); settle({ wpView: "expert" }); }
 }
 </script>
 </body>

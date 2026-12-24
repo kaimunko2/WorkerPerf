@@ -1172,7 +1172,7 @@ Diese Elemente behalten ihre Quelle; ein Satz im Element nennt die Praxisquelle 
 - Abhilfe „Leerlaufgrenze der Speicheroptimierung von Citrix Workspace Environment Management prüfen …“ der Situation `memory` – auch gestützt durch: „Memory Control Script – Capping Leaky Processes“, <https://guyrleech.wordpress.com/2018/04/16/memory-control-script-capping-leaky-processes/>, 2018-04-16 (PXG-19)
 - Prüfschritt „Dasselbe Modul war bei mehreren Anwendungen die Absturzstelle …“ der Situation `crash` – auch gestützt durch: „Find loaded modules.ps1“, <https://raw.githubusercontent.com/guyrleech/Microsoft/master/Find%20loaded%20modules.ps1>, 2019-10-24 (PXG-62)
 - Prüfschritt „Mehrere Benutzer sind betroffen …“ der Situation `crash` – auch gestützt durch: „Reasons for Reboots – Part 1“, <https://guyrleech.wordpress.com/2014/06/24/reasons-for-reboots-part-1/>, 2014-06-24 (PXG-63)
-- Prüfschritt „Zeitraum des Vorfalls in der Expertenansicht …“ der Situation `fallback` – auch gestützt durch: „Guide to my GitHub Scripts“, <https://guyrleech.wordpress.com/2018/10/15/guide-to-my-github-scripts/>, 2018-10-15 (PXG-83)
+- Prüfschritt „Zeitraum des Vorfalls unter „Alle Messwerte“ ansehen …“ der Situation `fallback` – auch gestützt durch: „Guide to my GitHub Scripts“, <https://guyrleech.wordpress.com/2018/10/15/guide-to-my-github-scripts/>, 2018-10-15 (PXG-83)
 
 ### Belegstellen
 
@@ -2221,7 +2221,7 @@ Zielsystem zu bestätigen; stimmt eine nicht, wird der Text im Katalog angepasst
 - **Drucken** (`print.driversInSpooler`, `print.isolationOff`, `print.spoolerStopped`): die Stelle „Druckverwaltung“,
   die Bezeichnung der Isolierung je Treiber und der Anzeigename des Dienstes „Druckwarteschlange“. Die Richtlinie nennt
   der Katalog deutsch, wie Thomas Kötzing sie nennt: „Druckertreiber in isolierten Prozessen ausführen“. Zu bestätigen
-  ist auch, wie die Treiberliste im Bericht (Expertenansicht, Reiter „Drucken“) Isolierung und Typ bezeichnet. Die Namen
+  ist auch, wie die Treiberliste im Bericht („Alle Messwerte“, Reiter „Drucken“) Isolierung und Typ bezeichnet. Die Namen
   der Stellen im Bericht folgen dem Katalog des geführten Berichts.
 - **PrinTaurus** (`print.mappingClientSupported`): der Name des Eintrags des Clients unter den installierten Programmen
   und die Stelle „Landschaftsinformationen“ der PrinTaurus GUI (so nennt sie der Hersteller).

@@ -211,7 +211,7 @@ function Test-WorkerPerfHealthCatalogueDate($Value) {
 function Get-WorkerPerfHealthCatalogueNames($Object) {
     # The property names of a JSON object, in their order.
     if (-not (Test-WorkerPerfHealthCatalogueObject $Object)) { return , @() }
-    return , [string[]]@($Object.PSObject.Properties | ForEach-Object { $_.Name })
+    return , [string[]]@(foreach ($p in $Object.PSObject.Properties) { $p.Name })
 }
 
 function Get-WorkerPerfHealthUnknownName($Object, [string[]]$Allowed) {
@@ -222,6 +222,7 @@ function Get-WorkerPerfHealthUnknownName($Object, [string[]]$Allowed) {
 
 function Get-WorkerPerfHealthPlaceholders([string]$Text) {
     # The names inside braces of a text and whether a brace stands outside a placeholder.
+    if ($Text.IndexOf([char]'{') -lt 0 -and $Text.IndexOf([char]'}') -lt 0) { return @{ Names = [string[]]@(); Stray = $false } }
     $names = @(foreach ($m in [regex]::Matches($Text, '\{([^{}]*)\}')) { $m.Groups[1].Value })
     $stray = ([regex]::Replace($Text, '\{([^{}]*)\}', '')).IndexOfAny([char[]]'{}') -ge 0
     return @{ Names = [string[]]$names; Stray = $stray }

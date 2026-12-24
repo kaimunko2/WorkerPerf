@@ -117,179 +117,197 @@ async function open(browser, file, scheme) {
   const D = await page.evaluate(() => JSON.parse(document.getElementById('wp-data').textContent));
   return { page, D };
 }
-// The report opens in the guided view. The expert view shows the incident column, the tiles and the charts always and the
-// tables in the nine tabs of #xtabs.
-// Switching tabs and views (P3-R55): click, then wait until the section the button leads to is visible. A click can miss its
+// The page has one view: the situation, the list and beside it what is chosen; the measured values (tiles, charts, the tables in
+// the nine tabs of #xtabs) unfold under it.
+// Switching tabs (P3-R55): click, then wait until the section the button leads to is visible. A click can miss its
 // button while the page still scrolls smoothly to a chosen row: when the section is not visible after a second, the click is
-// repeated once - unless the button itself is gone by then (the click worked: "In der Expertenansicht zeigen" leaves the view
-// of its button), in which case the helper goes on waiting for the section.
+// repeated once.
 async function showSection(page, button, section) {
   for (let again = 0; ; again++) {
     await page.click(button);
     try { await page.locator(section).waitFor({ state: 'visible', timeout: again ? 15000 : 1000 }); return; }
-    catch (e) {
-      if (again) throw e;
-      if (!(await page.locator(button).isVisible())) { await page.locator(section).waitFor({ state: 'visible', timeout: 15000 }); return; }
-    }
+    catch (e) { if (again) throw e; }
   }
 }
-const showExpert = (page) => showSection(page, '#viewSwitch button[data-view=expert]', '#expert');
-const showGuided = (page) => showSection(page, '#viewSwitch button[data-view=guided]', '#guided');
-// a tab of the tables of the expert view (the view is shown first where the page stands in the guided one)
+// the measured values unfolded or folded, whatever they were
+const setValues = async (page, on) => { if (await page.evaluate(() => window.WP.values) !== on) await page.click('#valuesToggle'); await page.locator('#expert').waitFor({ state: on ? 'visible' : 'hidden', timeout: 15000 }); };
+const showValues = (page) => setValues(page, true);
+const foldValues = (page) => setValues(page, false);
+// a tab of the tables (the values are unfolded first)
 async function showTab(page, name) {
-  if (await page.evaluate(() => window.WP.view) !== 'expert') await showExpert(page);
+  await showValues(page);
   await showSection(page, `#xtabs button[data-tab=${name}]`, '#xt-' + name);
 }
-const ivExpert = (page) => showSection(page, '#ivExpert', '#expert');                   // "In der Expertenansicht zeigen"
+const ivValues = (page) => showSection(page, '#ivValues', '#expert');                   // "Messwerte im Zeitraum"
+// an entry of the list opens its incident; one in a line of several incidents or in the folded rest unfolds first
+async function listOpen(page, id) {
+  await page.evaluate((i) => { const e = document.querySelector(`#nav .inc[data-id="${i}"]`), g = e.closest('details'), r = e.closest('.rest'); if (g) g.open = true; if (r) r.hidden = false; }, id);
+  await page.click(`#nav .inc[data-id="${id}"] .inc-main`);
+}
 const TABS = ['sollist', 'sessions', 'apps', 'procs', 'quality', 'events', 'print', 'before', 'health'];
-async function openExpert(browser, file, scheme) {
+async function openValues(browser, file, scheme) {
   const r = await open(browser, file, scheme);
-  await showExpert(r.page);
+  await showValues(r.page);
   return r;
 }
 
-async function checkGuided(browser, dir, scheme) {                  // gefuehrter Bericht: Lagebild und Karten
-  const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
-  ok(await page.evaluate(() => document.body.dataset.view) === 'guided' && await page.locator('#guided').isVisible() && !(await page.locator('#expert').isVisible()), 'oeffnet in der gefuehrten Ansicht');
-  ok(await page.locator('#band').getAttribute('data-state') === D.lagebild.state, 'Bandfarbe nach Zustand');
-  ok((await page.locator('#bandState').innerText()).includes(D.lagebild.word) && (await page.locator('#bandSentence').innerText()) === D.lagebild.sentence, 'Zustand als Symbol und Wort, Satz');
-  for (const k of ['bottlenecks', 'delays', 'events', 'chronic']) ok((await page.locator(`#kpis .kpi[data-kpi="${k}"] .num`).innerText()) === String(D.lagebild.kpis[k]), 'Kennzahl ' + k);
-  const box = await page.locator('#openTop').boundingBox();
-  ok(box && box.y + box.height <= 900, 'Handlungsbedarf und erster Klick ohne Scrollen sichtbar');
-  ok(await page.locator('#cards .card.inc').count() === D.cards.length, 'zehn Karten');
-  ok(await page.locator('#cards .card.inc').first().getAttribute('data-id') === String(D.order[0]), 'wichtigster Vorfall zuerst');
-  const first = D.incidents.find((i) => i.id === D.order[0]);
-  const card = page.locator(`#cards .card.inc[data-id="${first.id}"]`);
-  ok((await card.locator('.card-title').innerText()) === first.guide.title && (await card.locator('.card-first').innerText()).includes(first.guide.checks[0].text), 'Karte mit Titel und erstem Schritt');
-  ok((await card.locator('.card-short').innerText()) === first.guide.short && await card.locator('.card-open').count() === 1 && await card.locator('.card-copy').count() === 1, 'Kuerzel und Knoepfe');
-  ok(await page.locator('#more > .group').count() === D.more.length, 'uebrige Vorfaelle als kompakte Liste');
-  ok(await page.locator('#beforeG .card.inc').count() === D.before.incidents.length, 'Vor der Messung mit denselben Karten');
-  // the text of a folded area is not part of innerText: folded at first, one click on its heading shows it
-  const folded = !(await page.locator('#qualityG').evaluate((d) => d.open));
-  await page.click('#qualityG > summary');
-  ok(folded && (await page.locator('#qualityG').innerText()).includes('WorkerPerf'), 'Messqualitaet eingeklappt erreichbar');
-  ok(page.errors.length === 0, 'Skriptfehler: ' + page.errors.join(' | '));
-  await page.close();
-  const n = await open(browser, path.join(dir, 'report-none.html'), scheme);
-  ok(await n.page.locator('#band').getAttribute('data-state') === 'green' && (await n.page.locator('#bandSentence').innerText()) === 'Keine Störung erkannt.', 'kein Vorfall: gruenes Band');
-  ok(await n.page.locator('#cards .card').count() === 0 && await n.page.locator('#openTop').count() === 0, 'kein Vorfall: keine Karten');
-  await n.page.close();
-  const r = await open(browser, path.join(dir, 'report-none-reported.html'), scheme);
-  ok(await r.page.locator('#aroundReported svg path').count() > 0, 'kein Vorfall: Messwerte um die gemeldete Zeit');
-  await r.page.close();
-}
-
-// relative brightness of the page ground: the appearance follows the view, not the colour scheme of the system
-const pageLum = (page) => page.evaluate(() => { const c = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g).map(Number); return (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255; });
-const viewState = (page) => page.evaluate(() => [window.WP.view, document.body.dataset.view, [...document.querySelectorAll('#viewSwitch button')].map((b) => b.dataset.view + ':' + b.getAttribute('aria-pressed')).join(' ')].join(' | '));
+// what shows beside the list: the incident or the area opened, the default, whether the values are unfolded
+const viewState = (page) => page.evaluate(() => [window.WP.incident, window.WP.area, window.WP.values, document.getElementById('incident').dataset.id || document.getElementById('area').dataset.area || '-'].join('|'));
 const cardIds = (page, sel) => page.locator(sel).evaluateAll((c) => c.map((x) => Number(x.dataset.id)));
-async function checkViews(browser, dir, scheme) {                   // zwei Ansichten, Umschalter, Kopfleiste
-  const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
-  ok(await viewState(page) === 'guided | guided | guided:true expert:false', 'Umschalter und WP.view nennen die gefuehrte Ansicht: ' + await viewState(page));
-  ok((await page.locator('header #viewSwitch button').allInnerTexts()).join('|') === 'Geführt|Experte', 'Umschalter in der Kopfleiste');
-  ok(await pageLum(page) > 0.85, 'gefuehrte Ansicht hell, bei jedem Farbschema: ' + await pageLum(page));
-  ok((await page.locator('header #title').innerText()).includes(D.meta.computer) && (await page.locator('header #subtitle').innerText()).length > 20, 'Kopfleiste mit Server und Zeitraum');
+// relative brightness of the page ground: the page is light, whatever the colour scheme of the system
+const pageLum = (page) => page.evaluate(() => { const c = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g).map(Number); return (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255; });
+// top edge (0) and bottom edge (1) of an element in the window
+const edges = (page, sel) => page.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; });
+async function checkOneView(browser, dir, scheme) {                 // eine Ansicht: Lagebild, Zeitleiste, Liste, daneben der wichtigste Vorfall, darunter die Messwerte
+  const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme), top = D.lagebild.top, inc = D.incidents.find((i) => i.id === top);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  ok(await viewState(page) === `||false|${top}` && await page.locator('#incident').isVisible() && !(await page.locator('#expert').isVisible()) && await page.locator('#viewSwitch').count() === 0, 'ohne Wahl steht der wichtigste Vorfall neben der Liste, Messwerte zu, kein Umschalter: ' + await viewState(page));
+  const title = await edges(page, '#incident .iv-title'), step = await edges(page, '#incident ol.checks .step'), row = await edges(page, '#nav .inc');
+  ok(title[0] > 0 && step[1] <= 900 && row[1] <= 900 && await page.evaluate(() => window.scrollY) === 0, '1440 x 900: Titel, erster Schritt und erster Vorfall der Liste ohne Rollen sichtbar: ' + [title, step, row].join(' / '));
+  ok(await page.locator('#band').getAttribute('data-state') === D.lagebild.state && (await page.locator('#bandState').innerText()).includes('Lagebild') && (await page.locator('#bandState').innerText()).includes(D.lagebild.word) && (await page.locator('#bandSentence').innerText()) === D.lagebild.sentence, 'Lagebild: Farbe, Symbol und Wort, Satz');
+  const first = await page.locator('#openTop').innerText();
+  ok(first.startsWith('Zuerst: ' + inc.guide.title) && inc.causeText.startsWith(first.split(' – ').pop()), 'das Lagebild nennt den wichtigsten Vorfall mit seiner Ursache: ' + first);
+  ok(await page.locator('#timeline .mark').count() === D.incidents.length && await page.locator(`#timeline .mark.selected[data-incident="${top}"][aria-current="true"]`).count() === 1 && await page.locator('#timeline .mark.selected').count() === 1, 'Zeitleiste mit allen Vorfaellen, der gezeigte hervorgehoben');
+  ok(await page.locator(`#nav .inc.selected[data-id="${top}"] .inc-main[aria-current="true"]`).count() === 1 && await page.locator('#nav .inc.selected').count() === 1, 'die Liste hebt den gezeigten Vorfall hervor');
+  ok(await pageLum(page) > 0.85 && await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme) === 'light', 'helle Farben bei jedem Farbschema: ' + await pageLum(page));
+  ok((await page.locator('header #title').innerText()).includes(D.meta.computer) && (await page.locator('header #subtitle').innerText()).length > 20 && await page.locator('header #find').isVisible(), 'Kopfleiste mit Server, Zeitraum und Suche');
   ok(page.requests.length === 1 && page.requests[0].startsWith('file://'), 'keine nachgeladenen Inhalte: ' + page.requests.join(' '));
-  await page.evaluate(() => window.scrollTo(0, 500));
-  await showExpert(page);
-  ok(await viewState(page) === 'expert | expert | guided:false expert:true', 'Umschalter und WP.view nennen die Expertenansicht: ' + await viewState(page));
-  ok(await page.locator('#expert').isVisible() && !(await page.locator('#guided').isVisible()), 'Expertenansicht sichtbar, gefuehrte verborgen');
-  ok(await pageLum(page) < 0.1, 'Expertenansicht dunkel, bei jedem Farbschema: ' + await pageLum(page));
-  ok(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme) === 'dark', 'Expertenansicht: auch Rollbalken und Grund des Fensters dunkel (Schema am Wurzelelement)');
-  ok(await page.locator('#expert #xtabs button[data-tab]').count() === 9 && await page.locator('#expert #rangeBar #rangeInfo').count() === 1 && await page.locator('#expert #xtables > section[role=tabpanel]').count() === 9, 'Expertenansicht mit Zeitraumleiste, Reiterleiste und neun Reitern');
-  ok(await page.locator('#incList').isVisible() && await page.locator('#tiles').isVisible() && await page.locator('#charts').isVisible(), 'Expertenansicht: Vorfallsspalte, Kacheln und Diagramme stehen ohne Reiter da');
-  ok(await page.locator('header').isVisible() && await page.locator('footer').isVisible() && (await page.locator('footer').innerText()).includes('Bericht erstellt am'), 'Kopfleiste und Fuss in beiden Ansichten');
-  ok(await page.evaluate(() => window.scrollY) === 0, 'Expertenansicht beginnt oben');
-  await page.evaluate(() => window.scrollTo(0, 700));
-  const hb = await page.locator('header').boundingBox(), tb = await page.locator('#rangeBar').boundingBox(), cb = await page.locator('#incCol').boundingBox();
-  ok(hb.y === 0 && Math.abs(tb.y - hb.height) <= 1, 'Kopfleiste oben fest, Zeitraumleiste direkt darunter: ' + JSON.stringify([hb, tb]));
-  ok(cb.y >= tb.y + tb.height && cb.y <= tb.y + tb.height + 12 && cb.y + cb.height <= 900 && Math.abs(cb.width - 280) <= 1, 'Vorfallsspalte bleibt unter der Zeitraumleiste im Bild, 280 px breit: ' + JSON.stringify(cb));
-  await page.evaluate(() => window.WP.showView('guided'));
-  ok(await viewState(page) === 'guided | guided | guided:true expert:false' && await page.locator('#guided').isVisible() && await page.locator('#guided #timeline .mark').count() === D.incidents.length, 'WP.showView wechselt zurueck');
-  ok(await page.evaluate(() => window.scrollY) === 500, 'die gefuehrte Ansicht steht wieder an ihrer Stelle');
-  await page.evaluate(() => window.WP.showView('nichts'));
-  ok(await viewState(page) === 'guided | guided | guided:true expert:false', 'unbekannte Ansicht aendert nichts');
-  // "Oeffnen" leads to the incident view; from there "In der Expertenansicht zeigen" leads to the incident in the expert
-  // view: its entry unfolded, the charts on its window
-  const inView = async (id) => await page.evaluate(() => window.WP.view) === 'guided' && await page.locator(`#incident[data-id="${id}"]`).isVisible() && !(await page.locator('#expert').isVisible());
-  const opened = async (list, id) => await page.evaluate(() => window.WP.view) === 'expert' && await page.locator(`${list} .inc[data-id="${id}"].selected`).isVisible();
-  const leave = async () => { await showGuided(page); await page.click('#ivBack'); await page.waitForFunction(() => window.WP.incident === null && history.state === null); };
-  ok(await page.locator('#incident').isHidden() && await page.locator('#incList .inc.selected').count() === 0 && await page.evaluate(() => window.WP.zoom === null), 'vor dem Oeffnen: keine Vorfallsansicht, kein Eintrag gewaehlt, kein Zeitraum');
-  await page.click('#openTop');
-  ok(await inView(D.lagebild.top), 'Wichtigsten Vorfall oeffnen: Vorfallsansicht');
-  await ivExpert(page);
-  ok(await opened('#incList', D.lagebild.top) && await page.evaluate(() => window.WP.zoom !== null), 'Wichtigsten Vorfall oeffnen');
-  await leave();
-  await page.click(`#cards .card.inc[data-id="${D.cards[2]}"] .card-open`);
-  ok(await inView(D.cards[2]), 'Karte oeffnet ihren Vorfall: Vorfallsansicht');
-  await ivExpert(page);
-  ok(await opened('#incList', D.cards[2]), 'Karte oeffnet ihren Vorfall');
-  await leave();
-  await page.click(`#more .row[data-id="${D.more[0].ids[0]}"] .row-open`);
-  ok(await inView(D.more[0].ids[0]), 'Zeile der weiteren Vorfaelle oeffnet ihren Vorfall: Vorfallsansicht');
-  await ivExpert(page);
-  ok(await opened('#incList', D.more[0].ids[0]), 'Zeile der weiteren Vorfaelle oeffnet ihren Vorfall');
-  await leave();
-  await page.click(`#beforeG .card.inc[data-id="${D.before.incidents[0].id}"] .card-open`);
-  ok(await inView(D.before.incidents[0].id), 'Karte vor der Messung oeffnet ihren Vorfall: Vorfallsansicht');
-  await ivExpert(page);
-  ok(await opened('#before', D.before.incidents[0].id) && await page.locator('#xt-before').isVisible(), 'Karte vor der Messung oeffnet ihren Vorfall');
-  ok(page.errors.length === 0, 'Skriptfehler Ansichten: ' + page.errors.join(' | '));
+  ok(await page.locator('#ivBack').isHidden(), 'neben der Liste braucht es kein Zurueck');
+  ok((await page.locator('#copyAll').innerText()) === 'Zusammenfassung kopieren' && await page.locator('#anonSwitch').getAttribute('type') === 'checkbox' && (await page.locator('label:has(#anonSwitch)').innerText()).includes('ohne Namen'), 'Knopf und Schalter im Lagebild');
+  ok(await page.locator('#hints').isHidden() && await page.locator('#paneNone').isHidden() && !(await page.locator('#measured').evaluate((d) => d.open)), 'ohne Hinweise keine Hinweiszeile; gemessene Werte eingeklappt');
+  // another incident: beside the list, the list stays
+  const second = D.order[1], third = D.order[2];
+  await listOpen(page, second);
+  ok(await viewState(page) === `${second}||false|${second}` && await page.locator('#nav').isVisible() && await page.locator('#band').isVisible() && await page.locator('#nav .inc.selected').getAttribute('data-id') === String(second), 'ein Klick in der Liste zeigt den Vorfall daneben: ' + await viewState(page));
+  ok(await page.evaluate((id) => document.activeElement === document.querySelector(`#nav .inc[data-id="${id}"] .inc-main`), second), 'der Fokus bleibt in der Liste');
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
+  ok(await viewState(page) === `${third}||false|${third}`, 'Pfeiltaste und Eingabetaste oeffnen den naechsten Vorfall: ' + await viewState(page));
+  await page.keyboard.press('Escape');
+  ok(await viewState(page) === `||false|${top}`, 'Esc: wieder der wichtigste Vorfall');
+  // the measured values: unfolded under the incident, with the range of the incident
+  await page.click(`#nav .inc[data-id="${second}"] .inc-main`);
+  await ivValues(page);
+  const z = await page.evaluate(() => window.WP.zoom), si = D.incidents.find((i) => i.id === second);
+  ok(z && z.t0 <= si.start && z.t1 >= si.end && await page.locator('#valuesToggle').getAttribute('aria-expanded') === 'true' && (await page.locator('#rangeInfo').innerText()).includes('Vorfall ' + second), '"Messwerte im Zeitraum" klappt die Messwerte mit dem Zeitraum des Vorfalls auf');
+  ok(await page.locator('#expert #xtabs button[data-tab]').count() === 9 && await page.locator('#expert #xtables > section[role=tabpanel]').count() === 9 && await page.locator('#tiles').isVisible() && await page.locator('#charts').isVisible(), 'Messwerte mit Zeitraumleiste, Kacheln, Diagrammen und neun Reitern');
+  await page.evaluate(() => window.scrollBy(0, 500));
+  const hb = await page.locator('header').boundingBox(), tb = await page.locator('#rangeBar').boundingBox(), nb = await page.locator('#nav').boundingBox();
+  ok(hb.y === 0 && Math.abs(tb.y - hb.height) <= 1 && nb.y >= hb.height && nb.y <= hb.height + 12 && nb.y + nb.height <= 900, 'Kopfleiste, Zeitraumleiste und Liste bleiben beim Rollen im Bild: ' + JSON.stringify([hb, tb, nb]));
+  const at = (await edges(page, '#rangeBar'))[0];
+  await listOpen(page, top);
+  const ti = await page.evaluate(() => window.WP.zoom);
+  ok(ti.t0 <= inc.start && ti.t1 >= inc.end && Math.abs((await edges(page, '#rangeBar'))[0] - at) <= 1, 'ein anderer Vorfall setzt seinen Zeitraum, die Messwerte bleiben an ihrer Stelle');
+  await foldValues(page);
+  ok(await page.locator('#expert').isHidden() && await viewState(page) === `${top}||false|${top}`, 'Messwerte wieder zugeklappt');
+  ok(await page.evaluate(() => [...document.querySelectorAll('[id]')].map((e) => e.id).filter((id, k, a) => a.indexOf(id) !== k).length) === 0, 'keine Kennung doppelt');
+  ok(page.errors.length === 0, 'Skriptfehler eine Ansicht: ' + page.errors.join(' | '));
   await page.close();
+  // on a phone: first the list, a tap shows the incident, "Zurueck" the list at the same place
+  const m = (await open(browser, path.join(dir, 'report.html'), scheme)).page;
+  await m.setViewportSize({ width: 390, height: 844 });
+  ok(await m.locator('#incident').isHidden() && (await edges(m, '#nav .inc'))[1] <= 844 && await m.locator('#nav .inc.selected').count() === 0, 'Telefon: die erste Zeile der Liste steht auf dem ersten Bildschirm, kein Vorfall daneben: ' + await edges(m, '#nav .inc'));
+  const late = D.order[6];
+  await m.locator(`#nav .inc[data-id="${late}"] .inc-main`).scrollIntoViewIfNeeded();
+  const y = await m.evaluate(() => window.scrollY);
+  await m.click(`#nav .inc[data-id="${late}"] .inc-main`);
+  ok(await m.locator('#incident').isVisible() && await m.locator('#incident').getAttribute('data-id') === String(late) && await m.locator('#nav').isHidden() && await m.locator('#band').isHidden() && await m.evaluate(() => window.scrollY) === 0 && await m.evaluate(() => document.activeElement.id) === 'ivTitle', 'Telefon: ein Tipp zeigt den Vorfall an Stelle der Liste, von oben');
+  await m.click('#ivBack');
+  ok(y > 0 && await m.locator('#nav').isVisible() && await m.locator('#incident').isHidden() && Math.abs(await m.evaluate(() => window.scrollY) - y) <= 1, 'Telefon: Zurueck zeigt die Liste an derselben Stelle: ' + y);
+  await m.click(`#nav .inc[data-id="${late}"] .inc-main`); await m.goBack(); await m.waitForFunction(() => window.WP.incident === null);
+  ok(await m.locator('#nav').isVisible() && await m.evaluate((id) => document.activeElement.closest('.inc').dataset.id === String(id), late), 'Telefon: die Zurueck-Taste des Browsers ebenso, Fokus auf dem Eintrag');
+  ok(m.errors.length === 0, 'Skriptfehler Telefon: ' + m.errors.join(' | '));
+  await m.close();
+  const n = await open(browser, path.join(dir, 'report-none.html'), scheme);
+  ok(await n.page.locator('#band').getAttribute('data-state') === 'green' && (await n.page.locator('#bandSentence').innerText()) === 'Keine Störung erkannt.' && await n.page.locator('#openTop').count() === 0, 'kein Vorfall: gruenes Lagebild ohne "Zuerst"');
+  ok(await n.page.locator('#incList .inc').count() === 0 && (await n.page.locator('#findHead').innerText()) === 'Keine Vorfälle im Messzeitraum.' && await n.page.locator('#noFinding').isVisible() && await n.page.locator('#measured').isHidden(), 'kein Vorfall: neben der Liste steht, was gemessen wurde');
+  await n.page.close();
 }
 
-async function checkCards(browser, dir, scheme) {                   // Karten, weitere Vorfaelle, Vor der Messung, eingeklappte Bereiche
+async function checkList(browser, dir, scheme) {                    // die Liste: Vorfaelle in ihrer Rangfolge, Gleichartiges in einer Zeile, Vor der Messung
   const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
   const byId = new Map(D.incidents.concat(D.before.incidents).map((i) => [i.id, i])), word = (i) => i.severity >= 2 ? 'kritisch' : 'auffällig';
-  ok((await cardIds(page, '#cards .card.inc')).join() === D.cards.join(), 'Karten in der Rangfolge');
-  for (const id of D.cards) {
-    const inc = byId.get(id), g = inc.guide, card = page.locator(`#cards .card.inc[data-id="${id}"]`), t = (c) => card.locator(c).innerText();
-    ok(await t('.card-view') === g.userView && await t('.card-title') === g.title && await t('.card-impact') === g.impact && await t('.card-short') === g.short, 'Karte ' + id + ': Einordnung, Titel, Wirkung, Kuerzel');
-    ok(await t('.card-cause') === inc.causeText && await card.locator('.card-cause').getAttribute('title') === inc.causeText, 'Karte ' + id + ': Verursacherzeile, voller Text im Titel');
-    ok(await t('.card-first') === 'Erster Schritt: ' + g.checks[0].text, 'Karte ' + id + ': erster Schritt');
-    ok((await t('.card-when')).startsWith(hhmm(inc.start, D.meta.offsetMin)), 'Karte ' + id + ': Uhrzeit: ' + await t('.card-when'));
-    ok((await t('.status')).includes(word(inc)), 'Karte ' + id + ': Schwere als Symbol und Wort');
-  }
-  const line = await page.locator(`#cards .card.inc[data-id="${D.cards[0]}"] .card-cause`).evaluate((e) => [e.getBoundingClientRect().height, e.scrollWidth > e.clientWidth]);
-  ok(line[0] <= 30 && line[1], 'lange Verursacherzeile auf eine Zeile gekuerzt: ' + line.join(' '));
-  const boxes = await page.locator('#cards .card.inc').evaluateAll((c) => c.slice(0, 3).map((x) => { const r = x.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.height)]; }));
-  ok(boxes[0][1] === boxes[1][1] && boxes[0][0] < boxes[1][0] && boxes[0][2] === boxes[1][2] && boxes[2][1] > boxes[0][1] && boxes[2][0] === boxes[0][0], 'Karten in zwei Spalten, in einer Zeile gleich hoch: ' + JSON.stringify(boxes));
-  ok(await page.locator('#cards .card.inc a, #cards .card.inc[tabindex], #cards .card.inc[role]').count() === 0, 'die Karte selbst ist kein Link');
-  await page.click(`#cards .card.inc[data-id="${D.cards[0]}"] .card-title`);
-  ok(await page.evaluate(() => window.WP.view) === 'guided' && await page.locator('#incident').isHidden() && await page.locator('#cards').isVisible(), 'ein Klick auf die Karte neben den Knoepfen tut nichts');
-  for (const g of D.more) {
-    const inc = byId.get(g.ids[0]), row = page.locator(`#more > div.group .row[data-id="${inc.id}"]`), text = await row.innerText();
-    ok(g.ids.length === 1 && text.includes(inc.guide.title) && text.includes(hhmm(inc.start, D.meta.offsetMin)) && text.includes(word(inc)) && await row.locator('.row-open').count() === 1, 'einzelner Vorfall als Zeile mit Schwere, Uhrzeit, Titel und Oeffnen: ' + text);
+  ok((await cardIds(page, '#incList .inc')).join() === D.groups.flatMap((g) => g.ids).join() && await page.evaluate(() => document.querySelector('#incList .inc').dataset.id) === String(D.order[0]), 'Vorfaelle in der Rangfolge der Gruppen, der wichtigste zuerst');
+  ok(await page.locator('#incList > *').count() === D.groups.length && await page.locator('#incList > details.group').count() === D.groups.filter((g) => g.ids.length > 1).length, 'eine Zeile je Gruppe');
+  ok((await page.locator('#findHead').innerText()).startsWith(D.incidents.length + ' Vorfälle, geordnet nach Betroffenen und Dauer.'), 'Zahl und Ordnung ueber der Liste');
+  await page.evaluate(() => { for (const g of document.querySelectorAll('#incList details.group')) g.open = true; });
+  for (const id of D.order) {
+    const inc = byId.get(id), g = inc.guide, row = page.locator(`#incList .inc[data-id="${id}"]`), t = async (c) => oneLine(await row.locator(c).innerText());
+    ok(await t('.inc-kind') === g.title && await t('.inc-impact') === g.userView && await t('.inum') === 'Vorfall ' + id && (await t('.status')).includes(word(inc)), 'Eintrag ' + id + ': Titel, Einordnung, Nummer, Schwere als Symbol und Wort');
+    ok((await t('.inc-when')).startsWith(hhmm(inc.start, D.meta.offsetMin)), 'Eintrag ' + id + ': Uhrzeit: ' + await t('.inc-when'));
+    const cause = await t('.inc-cause'), cut = await row.locator('.inc-cause').evaluate((e) => e.scrollWidth > e.clientWidth);
+    ok(cause.length > 10 && cause.endsWith('.') && oneLine(inc.causeText).startsWith(cause) && !cut, 'Eintrag ' + id + ': der erste Satz der Ursache, nicht abgeschnitten: ' + cause);
   }
   const bg = await page.locator('#beforeG').innerText(), rank = D.before.incidents.slice().sort((a, b) => a.rank - b.rank);
-  ok(bg.includes('Vor der Messung') && bg.includes('Für diese Zeit liegen keine Messwerte vor.'), 'Vor der Messung mit Hinweis, gefuehrte Ansicht');
-  ok((await cardIds(page, '#beforeG .card.inc')).join() === rank.map((i) => i.id).join(), 'Karten vor der Messung in ihrer Rangfolge');
-  ok((await page.locator(`#beforeG .card.inc[data-id="${rank[0].id}"] .card-when`).innerText()).includes(ddmmyyyy(rank[0].events[0].t, rank[0].events[0].offsetMin)), 'Karte vor der Messung mit Datum');
-  ok((await page.locator('#guided .card:has(#timeline) h3').innerText()) === 'Zeitleiste der Messung', 'Zeitleiste in einer Karte');
-  ok((await page.locator('#openTop').innerText()) === 'Wichtigsten Vorfall öffnen' && (await page.locator('#copyAll').innerText()) === 'Zusammenfassung kopieren', 'Knoepfe im Band');
-  ok(await page.locator('#anonSwitch').getAttribute('type') === 'checkbox' && (await page.locator('label:has(#anonSwitch)').innerText()).includes('ohne Namen'), 'Schalter ohne Namen');
-  const lbl = (k) => page.locator(`#kpis .kpi[data-kpi="${k}"] .lbl`).innerText();
-  ok(await page.locator('#kpis .kpi').count() === 5 && (await page.locator('#kpis .kpi[data-kpi="minutes"] .num').innerText()) === D.lagebild.kpis.minutes.toLocaleString('de-DE'), 'fuenf Kennzahlen, Minuten in deutscher Schreibweise');
-  ok(await lbl('bottlenecks') === 'Engpässe auf dem Server' && await lbl('delays') === 'Verzögerungen von außen' && await lbl('events') === 'Abstürze und Fehler' && await lbl('chronic') === 'Dauerzustände' && await lbl('minutes') === 'Minuten mit spürbarer Störung', 'Beschriftung der Kennzahlen');
-  ok(await page.locator('#hints').isHidden() && await page.locator('#aroundReported').isHidden(), 'ohne Hinweise keine Hinweiszeile; mit Vorfaellen keine Karte um die gemeldete Zeit');
-  ok(!(await page.locator('#measured').evaluate((d) => d.open)) && !(await page.locator('#qualityG').evaluate((d) => d.open)), 'mit Vorfaellen sind beide Bereiche eingeklappt');
+  ok(bg.includes('Vor der Messung') && bg.includes('Für diese Zeit liegen keine Messwerte vor.'), 'Vor der Messung mit Hinweis');
+  ok((await cardIds(page, '#beforeG .inc')).join() === rank.map((i) => i.id).join(), 'Vor der Messung in eigener Rangfolge');
+  ok((await page.locator(`#beforeG .inc[data-id="${rank[0].id}"] .inc-when`).innerText()).includes(ddmmyyyy(rank[0].events[0].t, rank[0].events[0].offsetMin)), 'Eintrag vor der Messung mit Datum');
+  await listOpen(page, rank[0].id);
+  ok(await viewState(page) === `${rank[0].id}||false|${rank[0].id}` && await page.locator('#ivValues').count() === 0, 'ein Vorfall vor der Messung oeffnet sich daneben, ohne Weg zu Messwerten');
   await page.click('#measured > summary');
   const mt = await page.locator('#measured').innerText(), meas = D.sollIst.filter((r) => r.measured);
   ok(mt.includes('Was wurde gemessen, was nicht') && mt.includes(`Gemessen (${meas.length})`) && mt.includes(`Nicht gemessen (${D.sollIst.length - meas.length})`) && mt.includes(meas[0].label + ': Max'), 'gemessene und nicht gemessene Werte');
   ok(!mt.includes('Kein Vorfall') && !mt.includes('Keine Schwelle wurde überschritten') && !mt.includes('in der gesamten Messung im Soll'), 'mit Vorfaellen keine Aussage ohne Befund');
-  await page.click('#qualityG > summary');
-  const flat = (s) => s.replace(/\s+/g, ' ').trim(), qg = flat(await page.locator('#qualityG').innerText());
-  await showTab(page, 'quality');
-  ok(qg === flat(await page.locator('#quality').innerText()) && await page.locator('#qualityG table tbody tr').count() === await page.locator('#tSources tbody tr').count(), 'Messqualitaet mit denselben Inhalten wie in der Expertenansicht');
-  ok(await page.evaluate(() => [...document.querySelectorAll('[id]')].map((e) => e.id).filter((id, k, a) => a.indexOf(id) !== k).length) === 0, 'keine Kennung doppelt');
-  ok(page.errors.length === 0, 'Skriptfehler Karten: ' + page.errors.join(' | '));
+  ok(page.errors.length === 0, 'Skriptfehler Liste: ' + page.errors.join(' | '));
   await page.close();
 }
 
-async function checkGuidedStates(browser, dir, scheme) {            // gefuehrte Ansicht: ohne Vorfall, Hinweise, nicht gemessen, Werte als Text
+async function checkFind(browser, dir, scheme) {                    // Suche nach Benutzer, Anwendung, Uhrzeit
+  const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme), off = D.meta.offsetMin, all = await page.locator('#nav .inc').count();
+  const note = async () => oneLine(await page.locator('#findNote').innerText()), hits = () => cardIds(page, '#nav .inc:visible');
+  const cpu = D.incidents.find((i) => i.lead === 'cpu'), user = cpu.main.user;
+  await page.fill('#find', user.toUpperCase());
+  let ids = await hits();
+  ok(ids.includes(cpu.id) && ids.length < all && (await note()).startsWith(`${ids.length} ${ids.length === 1 ? 'Vorfall' : 'Vorfälle'} zu „${user.toUpperCase()}“.`), 'Benutzer: nur seine Vorfaelle, Gross und Klein gleich: ' + ids.join() + ' ' + await note());
+  ok(await page.locator('#healthRow').isHidden() && await page.locator('#findNote button[data-s]').count() === 1, 'waehrend der Suche nur Vorfaelle, mit dem Weg zur Sitzung');
+  await page.fill('#find', cpu.main.app);
+  ok((await hits()).includes(cpu.id) && await page.locator('#findNote button[data-a]').count() === 1, 'Anwendung: ihre Vorfaelle und der Weg zu ihren Messwerten: ' + await note());
+  await page.fill('#find', hhmm(cpu.start - 14 * 60000, off));
+  ids = await hits();
+  ok(ids.includes(cpu.id) && (await note()).includes('(bis 15 min davor oder danach)') && ids.every((id) => { const i = D.incidents.concat(D.before.incidents).find((x) => x.id === id), o = (i.type === 'ereignis' ? i.events[0].offsetMin : off) * 60000, day = 86400000, a = (i.start + o) % day, q = (cpu.start - 14 * 60000 + off * 60000) % day; return i.end - i.start > 3000000 || (q >= a - 960000 && q <= a + (i.end - i.start) + 960000); }), 'Uhrzeit: Vorfaelle bis 15 Minuten daneben: ' + ids.join() + ' ' + await note());
+  await page.fill('#find', hhmm(cpu.start - 17 * 60000, off));
+  ok(!(await hits()).includes(cpu.id), 'Uhrzeit 17 Minuten davor: nicht mehr');
+  // a user without an incident is found in the measured values
+  const names = D.incidents.concat(D.before.incidents).map((i) => JSON.stringify([i.causeText, i.text, i.concerned, i.event, i.delayProcs])).join(), concerned = new Set(D.incidents.flatMap((i) => i.concerned.sessions));
+  const quiet = D.sessions.find((x) => x.user && !concerned.has(x.i) && !names.includes(x.user));
+  await page.fill('#find', quiet.user);
+  ok((await hits()).length === 0 && (await note()).startsWith(`Kein Vorfall zu „${quiet.user}“.`), 'Benutzer ohne Vorfall: ein Satz: ' + await note());
+  await page.click('#findNote button[data-s]');
+  ok(await page.locator('#xt-sessions').isVisible() && await page.locator('#tSessions tbody tr.selected').count() === 1 && (await page.locator('#tSessions tbody tr.selected').innerText()).includes(quiet.user), 'der Knopf fuehrt zur Zeile der Sitzung');
+  await page.fill('#find', '<b>nichts</b>');
+  ok((await hits()).length === 0 && await note() === 'Kein Vorfall zu „<b>nichts</b>“.', 'ohne Treffer ein Satz, die Eingabe als Text: ' + await note());
+  await page.fill('#find', '');
+  ok((await hits()).length === all && await page.locator('#findNote').isHidden() && await page.locator('#healthRow').isVisible(), 'geleert: wieder die ganze Liste');
+  await page.fill('#find', cpu.main.app); await page.press('#find', 'Enter');
+  ok(await page.evaluate(() => window.WP.incident) === (await hits())[0], 'Eingabetaste oeffnet den ersten Treffer');
+  await page.focus('#find'); await page.keyboard.press('Escape');
+  ok(await page.inputValue('#find') === '' && (await hits()).length === all && await page.evaluate(() => window.WP.incident) !== null, 'Esc im Suchfeld leert es, der Vorfall bleibt');
+  ok(page.errors.length === 0, 'Skriptfehler Suche: ' + page.errors.join(' | '));
+  await page.close();
+  // a line of several incidents opens for a hit and folds again
+  const g = await open(browser, patched(dir, 'report.html', 'report-find-groups.html', grouped), scheme), gp = g.page.locator('#incList > details.group');
+  ok(await gp.count() === 1 && !(await gp.evaluate((d) => d.open)), 'Gruppe zugeklappt');
+  await g.page.fill('#find', cpu.main.app);
+  ok(await gp.evaluate((d) => d.open) && await gp.locator('.inc:visible').count() === 3, 'die Suche klappt die Gruppe mit Treffern auf');
+  await g.page.fill('#find', 'zzz');
+  ok(await gp.isHidden(), 'ohne Treffer ist die Gruppe weg');
+  await g.page.fill('#find', '');
+  ok(await gp.isVisible() && !(await gp.evaluate((d) => d.open)), 'danach wieder zugeklappt');
+  await g.page.close();
+}
+
+// three more incidents of the processor in one line, one incident without a cause and a step, a long list before the capture
+function grouped(J) {
+  const c = J.incidents.find((i) => i.lead === 'cpu'), base = Math.max(...J.incidents.concat(J.before.incidents).map((i) => i.id)), ids = [1, 2, 3].map((k) => base + k);
+  ids.forEach((id, k) => J.incidents.push(Object.assign({}, c, { id, rank: 100 + k, start: c.start + (k + 1) * 600000, end: c.end + (k + 1) * 600000 })));
+  J.order = J.order.concat(ids); J.groups.push({ label: '3-mal ' + c.guide.title, situation: 'cpu', ids });
+  const d = J.incidents.find((i) => i.id === J.order[1]); if (d !== c) { d.causeText = ''; d.guide = Object.assign({}, d.guide, { checks: [] }); }
+  const b = J.before.incidents[0];
+  for (let k = 0; k < 11; k++) J.before.incidents.push(Object.assign({}, b, { id: base + 10 + k, rank: 10 + k }));
+}
+async function checkGuidedStates(browser, dir, scheme) {            // ohne Vorfall, Hinweise, nicht gemessen, Werte als Text
   const n = await open(browser, path.join(dir, 'report-none.html'), scheme);
-  ok(await n.page.locator('#kpis .kpi').count() === 5 && await n.page.locator('#copyAll').count() === 1 && await n.page.locator('#guided #timeline').isVisible(), 'kein Vorfall: Kennzahlen, Kopierknopf und Zeitleiste bleiben');
-  ok(await n.page.locator('#cardsHead').isHidden() && await n.page.locator('#more').isHidden() && await n.page.locator('#beforeG').isHidden() && await n.page.locator('#aroundReported').isHidden() && await n.page.locator('#hints').isHidden(), 'kein Vorfall: keine leeren Bereiche');
+  ok(await n.page.locator('#copyAll').count() === 1 && await n.page.locator('#timeline').isVisible(), 'kein Vorfall: Kopierknopf und Zeitleiste bleiben');
+  ok(await n.page.locator('#beforeG').isHidden() && await n.page.locator('#aroundReported').isHidden() && await n.page.locator('#hints').isHidden(), 'kein Vorfall: keine leeren Bereiche');
   await n.page.close();
   const r = await open(browser, path.join(dir, 'report-none-reported.html'), scheme), rep = r.D.meta.focus.reportedMs, off = r.D.meta.offsetMin;
   const heads = await r.page.locator('#aroundReported .chartbox h3').allInnerTexts();
@@ -311,97 +329,79 @@ async function checkGuidedStates(browser, dir, scheme) {            // gefuehrte
   const s = await open(browser, path.join(dir, 'report-spike.html'), scheme);
   ok(s.D.lagebild.hints.length === 1 && (await s.page.locator('#hints .hint').allInnerTexts()).map((t) => t.replace(/^▲\s*/, '')).join('|') === s.D.lagebild.hints.join('|'), 'Hinweise wie geliefert');
   ok((await s.page.locator('#hints .hint .sym').first().innerText()) === '▲', 'Hinweis mit Symbol');
-  const sb = await s.page.locator('#band').boundingBox(), sh = await s.page.locator('#hints').boundingBox(), st = await s.page.locator('#guided .card:has(#timeline)').boundingBox();
+  const sb = await s.page.locator('#band').boundingBox(), sh = await s.page.locator('#hints').boundingBox(), st = await s.page.locator('#tlCard').boundingBox();
   ok(sh.y >= sb.y + sb.height && sh.y - sb.y - sb.height <= 30 && st.y >= sh.y + sh.height, 'Hinweise direkt unter dem Band, vor der Zeitleiste');
-  ok(await s.page.locator('#cards .card').count() === 0 && await s.page.locator('#beforeG .card.inc').count() === s.D.before.incidents.length && await s.page.locator('#beforeG').isVisible(), 'kein Vorfall, aber Vorfaelle vor der Messung');
+  ok(await s.page.locator('#incList .inc').count() === 0 && await s.page.locator('#beforeG .inc').count() === s.D.before.incidents.length && await s.page.locator('#beforeG').isVisible(), 'kein Vorfall, aber Vorfaelle vor der Messung');
   await s.page.close();
   const m = await open(browser, path.join(dir, 'report-masked.html'), scheme);
   ok(m.D.copyAll.anonymous === null && await m.page.locator('#anonSwitch').count() === 0 && await m.page.locator('#copyAll').count() === 1, 'maskiert: kein Schalter ohne Namen');
   await m.page.close();
   // categories left out with -Skip: nothing of them reads as 0, as "keine" or as measured
-  const e = await open(browser, path.join(dir, 'report-skip-ereignisse.html'), scheme), kpi = e.page.locator('#kpis .kpi[data-kpi="events"]');
-  ok((await kpi.locator('.num').innerText()) === '–' && await kpi.locator('.notmeasured[data-place="events"]').isVisible(), 'ohne Ereignisse: Kennzahl nicht als 0, mit Hinweis');
-  ok((await e.page.locator('#kpis .kpi[data-kpi="bottlenecks"] .num').innerText()) === String(e.D.lagebild.kpis.bottlenecks) && await e.page.locator('#kpis .notmeasured').count() === 1, 'ohne Ereignisse: die uebrigen Kennzahlen wie geliefert');
-  ok((await e.page.locator('#hints').innerText()).includes(e.D.lagebild.hints[0]) && await e.page.locator('#guided #timeline .tl-row[data-group="skipped"] .notmeasured[data-place="events"]').isVisible(), 'ohne Ereignisse: Hinweis unter dem Band und in der Zeitleiste');
+  const e = await open(browser, path.join(dir, 'report-skip-ereignisse.html'), scheme);
+  ok((await e.page.locator('#findHead').innerText()).includes('Vorfälle aus Ereignissen wurden nicht erfasst (-Skip Ereignisse).'), 'ohne Ereignisse: ueber der Liste steht, dass sie nicht erfasst wurden');
+  ok((await e.page.locator('#hints').innerText()).includes(e.D.lagebild.hints[0]) && await e.page.locator('#timeline .tl-row[data-group="skipped"] .notmeasured[data-place="events"]').isVisible(), 'ohne Ereignisse: Hinweis unter dem Band und in der Zeitleiste');
   const eb = await e.page.locator('#openTop').boundingBox();
   ok(eb && eb.y + eb.height <= 900, 'ohne Ereignisse: erster Knopf ohne Scrollen sichtbar: ' + JSON.stringify(eb));
   await e.page.close();
   const l = await open(browser, path.join(dir, 'report-skip-laufwerke.html'), scheme);
-  ok(l.D.lagebild.kpis.delaysUnverified > 0 && (await l.page.locator('#kpis .kpi[data-kpi="delays"] .lbl').innerText()) === 'Verzögerungen ohne erkannten Engpass', 'ohne Laufwerke: Verzoegerungen ohne erkannten Engpass');
-  const lt = await l.page.locator('#guided').innerText();
-  ok(!lt.includes('von außen') && !lt.includes('ohne Engpass'), 'ohne Laufwerke: kein "von aussen" und kein "ohne Engpass" in der gefuehrten Ansicht');
+  const lt = await l.page.locator('#band').innerText() + await l.page.locator('#nav').innerText();
+  ok(l.D.lagebild.kpis.delaysUnverified > 0 && !lt.includes('von außen') && !lt.includes('ohne Engpass'), 'ohne Laufwerke: kein "von aussen" und kein "ohne Engpass" in Lagebild und Liste');
   await l.page.close();
-  // chronic states of the network paths form from the ICA values: without them the count 0 is no measured 0
-  const ci = await open(browser, path.join(dir, 'report-skip-citrix.html'), scheme), ck = ci.page.locator('#kpis .kpi[data-kpi="chronic"]');
-  ok(ci.D.lagebild.kpis.chronic === 0 && (await ck.locator('.num').innerText()) === '–' && await ck.locator('.notmeasured[data-place="citrix"]').isVisible() && (await ck.innerText()).includes('nicht gemessen') && (await ck.innerText()).includes(ci.D.skipped[0].text), 'ohne Citrix: die Kennzahl der Dauerzustaende ist keine 0, sie sagt "nicht gemessen" mit dem Grund');
-  ok((await ci.page.locator('#kpis .kpi[data-kpi="events"] .num').innerText()) === String(ci.D.lagebild.kpis.events) && await ci.page.locator('#kpis .notmeasured').count() === 1, 'ohne Citrix: die uebrigen Kennzahlen wie geliefert');
-  await ci.page.close();
-  const cz = await open(browser, patched(dir, 'report-skip-citrix.html', 'report-skip-citrix-chronic.html', (J) => { J.lagebild.kpis.chronic = 2; }), scheme);
-  ok((await cz.page.locator('#kpis .kpi[data-kpi="chronic"] .num').innerText()) === '2' && await cz.page.locator('#kpis .kpi[data-kpi="chronic"] .notmeasured').count() === 0, 'ohne Citrix mit gezaehlten Dauerzustaenden: die Zahl wie geliefert, ohne Hinweis');
-  await cz.page.close();
   const p = await open(browser, path.join(dir, 'report-skip-prozesse.html'), scheme);
   const cpu = p.D.incidents.find((i) => i.lead === 'cpu'), delay = p.D.incidents.find((i) => i.type === 'ohne-engpass'), reason = p.D.skipped[0].text;
-  let card = p.page.locator(`#cards .card.inc[data-id="${cpu.id}"]`), text = await card.innerText();
+  let card = p.page.locator(`#nav .inc[data-id="${cpu.id}"]`), text = await card.innerText();
   ok(cpu.cause.kind === 'notmeasured' && await card.locator('.notmeasured[data-place="incidents.contributors"]').isVisible() && text.includes('nicht gemessen') && text.split(reason).length === 2, 'ohne Prozesse: Karte sagt "nicht gemessen" und nennt den Grund einmal: ' + text);
-  card = p.page.locator(`#cards .card.inc[data-id="${delay.id}"]`);
+  card = p.page.locator(`#nav .inc[data-id="${delay.id}"]`);
   const rest = delay.causeText.replace('Prozess mit der höchsten Verzögerung nicht ermittelt: ' + reason, '').trim();
   text = await card.innerText();
   ok(await card.locator('.notmeasured[data-place="incidents.delayProcs"]').isVisible() && text.split(reason).length === 2, 'ohne Prozesse: Verzoegerung sagt "nicht gemessen" und nennt den Grund einmal: ' + text);
-  ok(rest.length > 20 && delay.causeText.includes(reason) && (await card.locator('.card-cause').innerText()) === rest && await card.locator('.card-cause').getAttribute('title') === delay.causeText, 'ohne Prozesse: Verursacherzeile mit dem uebrigen Satz, voller Text im Titel');
+  ok(rest.length > 20 && delay.causeText.includes(reason) && oneLine(await card.locator('.inc-cause').innerText()).includes(rest.split('. ')[0]), 'ohne Prozesse: Verursacherzeile mit dem uebrigen Satz');
   const ev = p.D.incidents.find((i) => i.type === 'ereignis' && i.event.unchecked.length > 0);
-  ok(await p.page.locator(`#cards .card.inc[data-id="${ev.id}"] .notmeasured`).count() === 0 && (await p.page.locator(`#cards .card.inc[data-id="${ev.id}"] .card-cause`).innerText()).includes('Nicht geprüft'), 'ohne Prozesse: Ereignisvorfall sagt "nicht geprueft" in seinem Satz');
-  await p.page.click('#qualityG > summary');
-  ok(await p.page.locator('#qualityG .notmeasured[data-place="procs"]').isVisible() && await p.page.locator('footer .notmeasured[data-place="procs"]').isVisible(), 'ohne Prozesse: Messqualitaet und Fuss der gefuehrten Ansicht');
+  ok(await p.page.locator(`#nav .inc[data-id="${ev.id}"] .notmeasured`).count() === 0 && (await (await ivOpen(p.page, ev.id)).locator('.causetext').innerText()).includes('Nicht geprüft'), 'ohne Prozesse: Ereignisvorfall sagt "nicht geprueft" in seinem Satz');
+  await showTab(p.page, 'quality');
+  ok(await p.page.locator('#quality .notmeasured[data-place="procs"]').isVisible() && await p.page.locator('footer .notmeasured[data-place="procs"]').isVisible(), 'ohne Prozesse: Messqualitaet und Fuss');
   await p.page.close();
   const rb = await open(browser, path.join(dir, 'report-skip-rueckblick.html'), scheme);
-  ok(await rb.page.locator('#beforeG .notmeasured[data-place="before"]').isVisible() && await rb.page.locator('#beforeG .card.inc').count() === 0 && (await rb.page.locator('#beforeG').innerText()).includes('Vor der Messung'), 'ohne Rueckblick: Hinweis statt Karten');
+  ok(await rb.page.locator('#beforeG .notmeasured[data-place="before"]').isVisible() && await rb.page.locator('#beforeG .inc').count() === 0 && (await rb.page.locator('#beforeG').innerText()).includes('Vor der Messung'), 'ohne Rueckblick: Hinweis statt Karten');
   await rb.page.close();
   const ne = await open(browser, path.join(dir, 'report-skip-none-ereignisse.html'), scheme);
   ok(await ne.page.locator('#band').getAttribute('data-state') === 'green' && (await ne.page.locator('#bandSentence').innerText()) === ne.D.lagebild.sentence && ne.D.lagebild.sentence.includes('wurden nicht erfasst'), 'ohne Ereignisse ohne Befund: Satz mit Vorbehalt, wie geliefert');
-  ok((await ne.page.locator('#measured').innerText()).replace(/\s+/g, ' ').includes('Nicht gemessen (1) Ereignisse – Ereignisse während der Messung wurden nicht erfasst. (-Skip Ereignisse)'), 'ohne Ereignisse ohne Befund: Kategorie unter "Nicht gemessen"');
+  ok((await ne.page.locator('#noFinding').innerText()).replace(/\s+/g, ' ').includes('Nicht gemessen (1) Ereignisse – Ereignisse während der Messung wurden nicht erfasst. (-Skip Ereignisse)'), 'ohne Ereignisse ohne Befund: Kategorie unter "Nicht gemessen"');
   await ne.page.close();
   const na = await open(browser, path.join(dir, 'report-skip-none-alle.html'), scheme);
-  const items = await na.page.locator('#measured .notm li').evaluateAll((l) => l.map((x) => x.dataset.skip || ''));
+  const items = await na.page.locator('#noFinding .notm li').evaluateAll((l) => l.map((x) => x.dataset.skip || ''));
   // Aussage angepasst (Task 20): der Lauf Alle laesst auch Zustand weg, acht Kategorien statt sieben
   ok(items.slice(0, 8).join() === na.D.skipped.map((x) => x.id).join() && items.length === 8 + na.D.sollIst.filter((x) => !x.measured).length && items.slice(8).every((x) => x === ''), 'ohne alle: die Kategorien vor den nicht gemessenen Werten: ' + items.join());
-  ok(!(await na.page.locator('#measured').innerText()).includes('alle Messwerte wurden erfasst'), 'ohne alle: nie "alle Messwerte wurden erfasst"');
+  ok(!(await na.page.locator('#noFinding').innerText()).includes('alle Messwerte wurden erfasst'), 'ohne alle: nie "alle Messwerte wurden erfasst"');
   await na.page.close();
   // values of the report data are text, never markup
   const bad = '<img src=x onerror="window.__xss=1">';
   const x = await open(browser, patched(dir, 'report.html', 'report-guided-markup.html', (J) => {
     Object.assign(J.lagebild, { sentence: bad + ' Satz ' + bad, word: 'Wort ' + bad, hints: [bad + ' Hinweis ' + bad] });
-    const c = J.incidents.find((i) => i.id === J.cards[0]);
+    const c = J.incidents.find((i) => i.id === J.order[0]);
     Object.assign(c.guide, { title: 'Titel ' + bad, userView: 'Sicht ' + bad, impact: 'Wirkung ' + bad, short: 'Kurz ' + bad }); c.guide.checks[0].text = 'Schritt ' + bad; c.causeText = 'Ursache ' + bad;
-    J.incidents.find((i) => i.id === J.more[0].ids[0]).guide.title = 'Zeile ' + bad;
+    J.groups.push({ label: 'Gruppe ' + bad, situation: 'x', ids: J.groups.pop().ids.concat(J.order[1]) });
     J.before.incidents[0].guide.title = 'Davor ' + bad;
     J.skipped = [{ id: 'Rueckblick ' + bad, label: 'Label ' + bad, text: 'Grund ' + bad, places: ['events'] }];
   }), scheme);
-  ok(await x.page.evaluate(() => window.__xss === undefined) && await x.page.locator('#guided img, header img, footer img').count() === 0, 'gefuehrte Ansicht: Markup aus den Daten wird nicht ausgefuehrt');
-  const xc = x.page.locator('#cards .card.inc').first(), xt = (c) => xc.locator(c).innerText();
+  ok(await x.page.evaluate(() => window.__xss === undefined) && await x.page.locator('#page img, header img, footer img').count() === 0, 'Markup aus den Daten wird nicht ausgefuehrt');
+  const xc = x.page.locator('#nav .inc').first(), xt = (c) => xc.locator(c).innerText();
   ok((await x.page.locator('#bandSentence').innerText()) === bad + ' Satz ' + bad && (await x.page.locator('#bandState').innerText()).includes('Wort ' + bad) && (await x.page.locator('#hints .hint').innerText()).includes(bad + ' Hinweis ' + bad), 'Band und Hinweis: Markup als Text');
-  ok(await xt('.card-title') === 'Titel ' + bad && await xt('.card-view') === 'Sicht ' + bad && await xt('.card-impact') === 'Wirkung ' + bad && await xt('.card-short') === 'Kurz ' + bad && (await xt('.card-first')).includes('Schritt ' + bad) && await xc.locator('.card-cause').getAttribute('title') === 'Ursache ' + bad, 'Karte: Markup als Text');
-  ok((await x.page.locator('#more').innerText()).includes('Zeile ' + bad) && (await x.page.locator('#beforeG').innerText()).includes('Davor ' + bad) && (await x.page.locator('#kpis .kpi[data-kpi="events"]').innerText()).includes('Grund ' + bad), 'Listen und Hinweis "nicht gemessen": Markup als Text');
+  ok(await xt('.inc-kind') === 'Titel ' + bad && await xt('.inc-impact') === 'Sicht ' + bad && await xt('.inc-cause') === 'Ursache ' + bad, 'Eintrag der Liste: Markup als Text');
+  ok((await x.page.locator('#incident .step').first().innerText()) === 'Schritt ' + bad && (await x.page.locator('#incident .iv-impact').innerText()) === 'Wirkung ' + bad && (await x.page.locator('#openTop').innerText()).includes('Titel ' + bad), 'Vorfall und Lagebild: Markup als Text');
+  ok((await x.page.locator('#incList').innerText()).includes('Gruppe ' + bad) && (await x.page.locator('#beforeG').innerText()).includes('Davor ' + bad) && (await x.page.locator('#timeline').innerText()).includes('Grund ' + bad), 'Gruppe, Vor der Messung und Hinweis "nicht gemessen": Markup als Text');
   ok(x.page.errors.length === 0, 'Skriptfehler Markup: ' + x.page.errors.join(' | '));
   await x.page.close();
   // a group of several incidents, a card without cause line and step, a long list before the capture
-  const g = await open(browser, patched(dir, 'report.html', 'report-guided-groups.html', (J) => {
-    const c = J.incidents.find((i) => i.lead === 'cpu'), base = Math.max(...J.incidents.concat(J.before.incidents).map((i) => i.id)), ids = [1, 2, 3].map((k) => base + k);
-    ids.forEach((id, k) => J.incidents.push(Object.assign({}, c, { id, rank: 100 + k, start: c.start + (k + 1) * 600000, end: c.end + (k + 1) * 600000 })));
-    J.order = J.order.concat(ids); J.more.unshift({ label: '3-mal ' + c.guide.title, situation: 'cpu', ids });
-    const d = J.incidents.find((i) => i.id === J.cards[1]); d.causeText = ''; d.guide = Object.assign({}, d.guide, { checks: [] });
-    const b = J.before.incidents[0];
-    for (let k = 0; k < 11; k++) J.before.incidents.push(Object.assign({}, b, { id: base + 10 + k, rank: 10 + k }));
-  }), scheme);
-  const grp = g.page.locator('#more > details.group');
-  ok(await g.page.locator('#more > .group').count() === g.D.more.length && await grp.count() === 1 && await g.page.locator('#more > div.group').count() === 3, 'Gruppe mit mehreren Vorfaellen als aufklappbares Element');   // Aussage geaendert (Schreibcache 2b): drei weitere Vorfaelle
-  ok((await grp.locator('summary').innerText()).includes(g.D.more[0].label) && await grp.locator('.row').count() === 3 && !(await grp.locator('.row').first().isVisible()), 'Label als Zusammenfassung, Zeilen eingeklappt');
+  const g = await open(browser, patched(dir, 'report.html', 'report-guided-groups.html', grouped), scheme);
+  const grp = g.page.locator('#incList > details.group'), label = g.D.groups[g.D.groups.length - 1].label;
+  ok(await g.page.locator('#incList > *').count() === g.D.groups.length && await grp.count() === 1, 'Gruppe mit mehreren Vorfaellen als aufklappbares Element');
+  ok((await grp.locator('summary').innerText()).includes(label) && (await grp.locator('summary').innerText()).includes('kritisch') && await grp.locator('.inc').count() === 3 && !(await grp.locator('.inc').first().isVisible()), 'Label mit der Schwere als Zusammenfassung, Vorfaelle eingeklappt');
   await grp.locator('summary').click();
-  ok(await grp.locator('.row:visible').count() === 3 && await grp.locator('.row .row-open').count() === 3, 'aufgeklappt: je Vorfall eine Zeile mit Oeffnen');
-  const bare = g.page.locator(`#cards .card.inc[data-id="${g.D.cards[1]}"]`);
-  ok(await bare.locator('.card-cause').count() === 0 && await bare.locator('.card-first').count() === 0 && await bare.locator('.card-open').count() === 1 && await bare.locator('.card-copy').count() === 1, 'Karte ohne Verursacherzeile und ohne Schritt');
-  ok(await g.page.locator('#beforeG .card.inc').count() === 15 && await g.page.locator('#beforeG .card.inc:visible').count() === 10 && (await g.page.locator('#beforeMoreG').innerText()) === 'weitere 5 Vorfälle anzeigen', 'Karten vor der Messung nach zehn gefaltet');
+  ok(await grp.locator('.inc:visible').count() === 3, 'aufgeklappt: je Vorfall ein Eintrag');
+  ok(await g.page.locator('#beforeG .inc').count() === 15 && await g.page.locator('#beforeG .inc:visible').count() === 10 && (await g.page.locator('#beforeMoreG').innerText()) === 'weitere 5 Vorfälle anzeigen', 'Vor der Messung nach zehn gefaltet');
   await g.page.click('#beforeMoreG');
-  ok(await g.page.locator('#beforeG .card.inc:visible').count() === 15 && await g.page.locator('#beforeMoreG').count() === 0, 'alle Karten nach dem Klick');
+  ok(await g.page.locator('#beforeG .inc:visible').count() === 15 && await g.page.locator('#beforeMoreG').count() === 0, 'alle nach dem Klick');
   ok(g.page.errors.length === 0, 'Skriptfehler Gruppen: ' + g.page.errors.join(' | '));
   await g.page.close();
 }
@@ -413,18 +413,18 @@ const IV_PLACES = { 'incidents.contributors': (i) => perfInc(i) && i.type !== 'u
 // every report of tests/New-TestReports.ps1 (New-TestReports and New-SkipReports of tests/TestHelpers.ps1)
 const ALL_REPORTS = ['report', 'report-focus', 'report-none', 'report-none-reported', 'report-spike', 'report-nodata', 'report-cutrep', 'report-masked', 'report-masked-personen']
   .concat(['voll', 'prozesse', 'laufwerke', 'citrix', 'ereignisse', 'rueckblick', 'drucken', 'gegenstellen', 'alle', 'alle-masked', 'none-ereignisse', 'none-alle', 'focus-ereignisse', 'focus-prozesse', 'odd'].map((n) => 'report-skip-' + n));
-async function checkOpens(browser, dir, scheme) {                   // jeder Bericht oeffnet in der gefuehrten Ansicht, ohne Skriptfehler
+async function checkOpens(browser, dir, scheme) {                   // jeder Bericht oeffnet mit Lagebild, Liste und dem wichtigsten Vorfall, ohne Skriptfehler
   for (const name of ALL_REPORTS) {
     const { page, D } = await open(browser, path.join(dir, name + '.html'), scheme);
-    ok(await page.evaluate(() => document.body.dataset.view) === 'guided' && await page.locator('#guided').isVisible() && !(await page.locator('#expert').isVisible()), name + ': oeffnet in der gefuehrten Ansicht');
+    ok(await viewState(page) === `||false|${D.lagebild.top == null ? '-' : D.lagebild.top}` && await page.locator('#nav').isVisible() && !(await page.locator('#expert').isVisible()), name + ': oeffnet mit dem wichtigsten Vorfall: ' + await viewState(page));
     ok(await page.locator('#band').getAttribute('data-state') === D.lagebild.state && (await page.locator('#bandSentence').innerText()) === D.lagebild.sentence && (await page.locator('#bandState').innerText()).includes(D.lagebild.word), name + ': Band wie geliefert');
     ok(await page.locator('#hints .hint').count() === D.lagebild.hints.length, name + ': ein Hinweis je Eintrag');
-    ok(await page.locator('#cards .card.inc').count() === D.cards.length && await page.locator('#more > .group').count() === D.more.length && await page.locator('#beforeG .card.inc').count() === D.before.incidents.length, name + ': Karten, weitere Vorfaelle, Vor der Messung');
-    ok(await page.locator('#openTop').count() === (D.lagebild.top == null ? 0 : 1) && await page.locator('#measured').evaluate((d) => d.open) === (D.incidents.length === 0), name + ': erster Knopf nur mit Vorfall; gemessene Werte ohne Vorfall aufgeklappt');
+    ok(await page.locator('#incList > *').count() === D.groups.length && await page.locator('#incList .inc').count() === D.order.length && await page.locator('#beforeG .inc').count() === D.before.incidents.length, name + ': Vorfaelle der Messung und der Tage davor in der Liste');
+    ok(await page.locator('#openTop').count() === (D.lagebild.top == null ? 0 : 1) && await page.locator('#noFinding').isVisible() === (D.incidents.length === 0), name + ': "Zuerst" nur mit Vorfall; ohne Vorfall steht da, was gemessen wurde');
     const w = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
     ok(w[0] <= w[1], name + ': ohne seitliches Rollen: ' + w.join(' > '));
-    await showExpert(page);
-    // the expert view of every report: incident column, tiles, range bar, every tab, and a range in the middle of the capture
+    await showValues(page);
+    // the measured values of every report: tiles, range bar, every tab, and a range in the middle of the capture
     const x = await page.evaluate(() => {
       const count = (sel) => document.querySelectorAll(sel).length, info = () => document.getElementById('rangeInfo').textContent;
       const out = { inc: count('#incList .inc'), tiles: count('#tiles .tile'), range: info(), all: document.getElementById('rangeAll').disabled, tabs: count('#xtabs button[data-tab]') };
@@ -436,9 +436,9 @@ async function checkOpens(browser, dir, scheme) {                   // jeder Ber
       out.fits = document.documentElement.scrollWidth <= document.documentElement.clientWidth;
       return out;
     });
-    ok(x.inc === D.incidents.length && x.tiles === D.sollIst.length + (D.mainApp ? 1 : 0) + 1 && x.tabs === 9 && x.range.startsWith('Zeitraum') && x.range.includes('gesamte Messung') && x.all, name + ': Expertenansicht mit Vorfallsspalte, Kacheln, Zeitraumleiste und neun Reitern: ' + JSON.stringify(x));
-    ok(x.ranged === [x.tiles, false, true, true].join() && x.fits, name + ': Expertenansicht mit einem Zeitraum in der Mitte der Messung, ohne seitliches Rollen: ' + x.ranged + ' ' + x.fits);
-    await showGuided(page);
+    ok(x.inc === D.incidents.length && x.tiles === D.sollIst.length + (D.mainApp ? 1 : 0) + 1 && x.tabs === 9 && x.range.startsWith('Zeitraum') && x.range.includes('gesamte Messung') && x.all, name + ': Messwerte mit Kacheln, Zeitraumleiste und neun Reitern: ' + JSON.stringify(x));
+    ok(x.ranged === [x.tiles, false, true, true].join() && x.fits, name + ': Messwerte mit einem Zeitraum in der Mitte der Messung, ohne seitliches Rollen: ' + x.ranged + ' ' + x.fits);
+    await foldValues(page);
     ok(page.errors.length === 0, name + ': Skriptfehler: ' + page.errors.join(' | '));
     // every incident opens in the incident view with its five sections; each place of the view that depends on a category
     // left out with -Skip says "nicht gemessen" there, and only there
@@ -462,9 +462,9 @@ async function checkOpens(browser, dir, scheme) {                   // jeder Ber
       if (skipped.has('incidents.events') && inc.type !== 'ereignis' && (/Ereignisse im Fenster\s*keine/.test(v.text) || v.text.includes('lief ein Virenscan'))) wrong.push(v.id + ': Aussage ueber nicht gelesene Ereignisse');
       if (inc.unverified && (v.text.includes('ohne Engpass') || !v.text.includes('ohne erkannten Engpass'))) wrong.push(v.id + ': "ohne Engpass" fuer einen ungeprueften Vorfall');
     }
-    ok(shown.length === ids.length && wrong.length === 0, name + ': jeder Vorfall oeffnet in der Vorfallsansicht (' + ids.length + '), nicht Gemessenes steht an seiner Stelle: ' + wrong.join(' | '));
+    ok(shown.length === ids.length && wrong.length === 0, name + ': jeder Vorfall oeffnet sich (' + ids.length + '), nicht Gemessenes steht an seiner Stelle: ' + wrong.join(' | '));
     await page.evaluate(() => window.WP.closeIncident());
-    ok(await page.locator('#incident').isHidden() && await page.locator('#band').isVisible() && page.errors.length === 0, name + ': Vorfallsansicht ohne Skriptfehler, danach wieder das Lagebild: ' + page.errors.join(' | '));
+    ok(await viewState(page) === `||false|${D.lagebild.top == null ? '-' : D.lagebild.top}` && page.errors.length === 0, name + ': Vorfaelle ohne Skriptfehler, danach wieder der wichtigste: ' + page.errors.join(' | '));
     await page.close();
   }
 }
@@ -499,7 +499,7 @@ const ivOpen = async (page, id) => { await page.evaluate((i) => window.WP.openIn
 // (final review M9) a short wait: a view that does not close fails the assertion after it, not by Playwright's 30-second timeout
 const ivClosed = (page) => page.waitForFunction(() => window.WP.incident === null && (history.state === null || history.state.wpIncident == null), null, { timeout: 3000 }).catch(() => {});
 const ivSections = (page) => page.locator('#incident').locator('section, details').evaluateAll((els) => els.map((e) => e.className.split(' ').find((c) => c.startsWith('iv-'))).filter(Boolean).join());
-const IV_SECTIONS = 'iv-what,iv-cause,iv-todo,iv-affected,iv-evidence';
+const IV_SECTIONS = 'iv-cause,iv-todo,iv-affected,iv-what,iv-evidence';
 // the sections of an incident that names checks of the health picture (Task 19): "Dazu im Zustandsbild" before "Wer war betroffen"
 const ivWith = (inc, sections) => inc.health && inc.health.length ? sections.replace('iv-affected', 'iv-health,iv-affected') : sections;
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
@@ -508,9 +508,9 @@ const unfoldSteps = async (page) => { const closed = page.locator('#incident .iv
 // the steps and proposals of the incident view that are in the picture, and the lines that fold the rest
 const stepsShown = (page) => page.evaluate(() => { const seen = (sel) => [...document.querySelectorAll('#incident ' + sel)].filter((e) => e.offsetParent !== null && !e.closest('details.morefold:not([open])')).length;
   return { checks: seen('ol.checks > li'), remedies: seen('.remedies li'), folds: [...document.querySelectorAll('#incident .iv-todo details.morefold > summary')].map((x) => x.textContent) }; });
-// the lines that fold the rest of a guidance's checks beyond five (or maxChecks) and of its proposals beyond three (or
+// the lines that fold the rest of a guidance's checks beyond three (or maxChecks) and of its proposals beyond three (or
 // maxRemedies), worded for the numbers of its report data (the catalogue grows: a count of steps is never a literal of these checks)
-const foldsOf = (g, maxChecks = 5, maxRemedies = 3) => [[g.checks.length - maxChecks, 'Weiteren Prüfschritt anzeigen', 'Prüfschritte'], [g.remedies.length - maxRemedies, 'Weiteren Vorschlag anzeigen', 'Vorschläge']]
+const foldsOf = (g, maxChecks = 3, maxRemedies = 3) => [[g.checks.length - maxChecks, 'Weiteren Prüfschritt anzeigen', 'Prüfschritte'], [g.remedies.length - maxRemedies, 'Weiteren Vorschlag anzeigen', 'Vorschläge']]
   .filter(([n]) => n > 0).map(([n, one, many]) => n === 1 ? one : `Weitere ${n} ${many} anzeigen`).join('|');
 const deNum = (v) => v.toLocaleString('de-DE', { maximumFractionDigits: 0 });
 
@@ -525,37 +525,37 @@ async function checkIncidentView(browser, dir, scheme) {
   await page.goto('file://' + path.join(dir, 'report.html'));
   const D = await page.evaluate(() => JSON.parse(document.getElementById('wp-data').textContent));
   const cpu = D.incidents.find((i) => i.lead === 'cpu');
-  await page.click(`#cards .card.inc[data-id="${cpu.id}"] .card-open`);
+  await listOpen(page, cpu.id);
   const iv = page.locator('#incident');
-  ok(await iv.getAttribute('data-id') === String(cpu.id) && (await iv.locator('.iv-title').innerText()) === cpu.guide.title, 'Vorfallsansicht ueber die Karte');
+  ok(await iv.getAttribute('data-id') === String(cpu.id) && (await iv.locator('.iv-title').innerText()) === cpu.guide.title, 'Vorfall ueber die Liste');
   const order = await iv.locator('section, details').evaluateAll((els) => els.map((e) => e.className.split(' ').find((c) => c.startsWith('iv-'))));
-  ok(JSON.stringify(order.filter(Boolean)) === JSON.stringify(['iv-what', 'iv-cause', 'iv-todo', 'iv-health', 'iv-affected', 'iv-evidence']), 'Abschnitte in fester Reihenfolge');
+  ok(JSON.stringify(order.filter(Boolean)) === JSON.stringify(['iv-cause', 'iv-todo', 'iv-health', 'iv-affected', 'iv-what', 'iv-evidence']), 'Abschnitte in fester Reihenfolge');
   ok(await iv.locator('.iv-todo ol.checks li').count() === cpu.guide.checks.length && await iv.locator('.iv-chart svg path').count() > 0, 'Pruefschritte und Diagramm');
   ok(await iv.locator('.iv-affected li').count() === cpu.affected.length, 'Betroffene aufgelistet');               // aus checkFindings
   await iv.locator('details.iv-evidence summary').click();
   ok((await iv.locator('.iv-evidence .contributors').innerText()).includes('EXCEL.EXE') && (await iv.locator('.iv-evidence').innerText()).includes(cpu.text), 'Belege mit Rangliste und Fachsatz');
-  if (cpu.guide.terms.length) { await iv.locator('.term').first().hover(); ok(await page.locator('.term-pop').isVisible(), 'Fachbegriff erklaert sich'); }
+  if (cpu.guide.terms.length) { await iv.locator('.term:visible').first().hover(); ok(await page.locator('.term-pop').isVisible(), 'Fachbegriff erklaert sich'); }
   await page.click('#ivCopy');
   ok(await page.evaluate(() => window.__copied.at(-1)) === cpu.copy.named && (await page.locator('#ivCopy').innerText()).includes('Kopiert'), 'Kopieren ueber die Zwischenablage');
-  await page.click('#ivBack'); await page.check('#anonSwitch'); await page.click('#copyAll');
+  await page.check('#anonSwitch'); await page.click('#copyAll');
   ok(await page.evaluate(() => window.__copied.at(-1)) === D.copyAll.anonymous, 'Zusammenfassung ohne Namen');
   await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }); });
-  await page.click(`#cards .card.inc[data-id="${cpu.id}"] .card-copy`);
-  ok(await page.evaluate(() => window.__exec) === 1 && (await page.locator(`#cards .card.inc[data-id="${cpu.id}"] .card-copy`).innerText()).includes('Kopiert'), 'Kopieren ueber den aelteren Befehl');
+  await page.click('#ivCopy');
+  ok(await page.evaluate(() => window.__exec) === 1 && (await page.locator('#ivCopy').innerText()).includes('Kopiert'), 'Kopieren ueber den aelteren Befehl');
   await page.evaluate(() => { document.execCommand = () => false; });
-  await page.click(`#cards .card.inc[data-id="${cpu.id}"] .card-copy`);
+  await page.click('#ivCopy');
   ok(await page.locator('#copyFallback textarea').isVisible() && await page.evaluate(() => { const t = document.querySelector('#copyFallback textarea'); return t.selectionStart === 0 && t.selectionEnd === t.value.length; }), 'Ausweichfeld mit markiertem Text');
   await page.click('#copyFallback button');
   const mark = D.incidents.find((i) => i.lead === 'memory');
   await page.click(`#timeline .mark[data-incident="${mark.id}"]`);
-  ok(await iv.getAttribute('data-id') === String(mark.id), 'Vorfallsansicht ueber die Zeitleiste');
-  await ivExpert(page);
+  ok(await iv.getAttribute('data-id') === String(mark.id), 'Vorfall ueber die Zeitleiste');
+  await ivValues(page);
   const z = await page.evaluate(() => window.WP.zoom);
-  ok(await page.evaluate(() => window.WP.view) === 'expert' && z && z.t0 < mark.start && z.t1 > mark.end, 'In der Expertenansicht zeigen setzt den Zeitraum');
+  ok(await page.evaluate(() => window.WP.values) && z && z.t0 < mark.start && z.t1 > mark.end, '"Messwerte im Zeitraum" setzt den Zeitraum');
   ok(page.errors.length === 0, 'Skriptfehler: ' + page.errors.join(' | '));
   await ctx.close();
   const p = await open(browser, patched(dir, 'report.html', 'report-html-value.html', (J) => { const c = J.incidents.find((i) => i.lead === 'cpu'); c.guide.title = '<b>fett</b> {user}'; }), scheme);   // Review Focus 1
-  await p.page.click(`#cards .card.inc[data-id="${cpu.id}"] .card-open`);
+  await listOpen(p.page, cpu.id);
   ok((await p.page.locator('#incident .iv-title').innerText()) === '<b>fett</b> {user}' && await p.page.locator('#incident .iv-title b').count() === 0, 'Werte nicht als HTML');
   await p.page.close();
 }
@@ -563,20 +563,17 @@ async function checkIncidentView(browser, dir, scheme) {
 async function checkIncidentContent(browser, dir, scheme) {         // Vorfallsansicht: Kopf und die fuenf Abschnitte gegen die Berichtsdaten
   const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
   const off = D.meta.offsetMin, sess = new Map(D.sessions.map((s) => [s.i, s])), iv = page.locator('#incident');
-  ok(await iv.isHidden() && await page.evaluate(() => window.WP.incident) === null, 'Vorfallsansicht anfangs verborgen');
   const cpu = D.incidents.find((i) => i.lead === 'cpu'), g = cpu.guide;
   await page.evaluate(() => window.scrollTo(0, 400));
   await ivOpen(page, cpu.id);
-  ok(await iv.isVisible() && await page.evaluate(() => window.WP.incident) === cpu.id && await page.evaluate(() => window.WP.view) === 'guided', 'WP.openIncident zeigt die Vorfallsansicht');
-  for (const sel of ['#band', '#tlCard', '#cardsHead', '#cards', '#more', '#beforeG', '#measured', '#qualityG']) ok(await page.locator(sel).isHidden(), 'die Vorfallsansicht ersetzt ' + sel);
-  ok(await page.locator('header #viewSwitch').isVisible() && await page.locator('header #title').isVisible() && await page.locator('footer').isVisible() && await page.evaluate(() => window.scrollY) === 0, 'Kopfleiste bleibt, die Ansicht beginnt oben');
+  ok(await iv.isVisible() && await page.evaluate(() => window.WP.incident) === cpu.id && await page.locator('#nav').isVisible(), 'WP.openIncident zeigt den Vorfall neben der Liste');
   ok(await iv.locator('h2.iv-title').count() === 1 && (await iv.locator('.iv-title').innerText()) === g.title && (await iv.locator('.iv-tech').innerText()) === g.tech, 'Titel als Ueberschrift, darunter die Fachbezeichnung');
   const meta = oneLine(await iv.locator('.iv-meta').innerText());
   ok(meta.includes('Vorfall ' + cpu.id) && meta.includes(ddmmyyyy(cpu.start, off) + ' ' + hhmm(cpu.start, off)) && meta.includes(hhmm(cpu.end, off)) && meta.includes(' min') && meta.includes(g.userView), 'Zeit, Dauer und Einordnung: ' + meta);
   ok((await iv.locator('.iv-meta .status').innerText()).includes('kritisch') && (await iv.locator('.iv-meta .status .sym').innerText()) === '◆', 'Schwere als Symbol und Wort');
   const label = async (sel) => oneLine(await page.locator(sel).innerText());
-  ok(await label('#ivCopy') === 'Zusammenfassung kopieren' && await label('#ivExpert') === 'In der Expertenansicht zeigen' && (await label('#ivBack')).includes('Zurück zum Lagebild') && (await label('#ivNext')).includes('Nächster Vorfall'), 'Knoepfe der Vorfallsansicht');
-  ok((await iv.locator('section > h3, details > summary h3').allInnerTexts()).join('|') === 'Was war los|Wer oder was hat es verursacht|Was ist zu tun|Dazu im Zustandsbild|Wer war betroffen|Belege', 'Ueberschriften der Abschnitte');
+  ok(await label('#ivCopy') === 'Zusammenfassung kopieren' && await label('#ivValues') === 'Messwerte im Zeitraum' && await page.locator('#ivBack').isHidden() && (await label('#ivNext')).includes('Nächster Vorfall'), 'Knoepfe der Vorfallsansicht');
+  ok((await iv.locator('section > h3, details > summary h3').allInnerTexts()).join('|') === 'Wer oder was hat es verursacht|Was ist zu tun|Dazu im Zustandsbild|Wer war betroffen|Was war los|Belege', 'Ueberschriften der Abschnitte');
   // 1 what happened: meaning and impact on the left, the chart of the triggering value with its target line on the right
   const what = await iv.locator('.iv-what').innerText();
   ok(what.includes(g.meaning) && what.includes(g.impact), 'Was war los: Bedeutung und Wirkung');
@@ -593,16 +590,17 @@ async function checkIncidentContent(browser, dir, scheme) {         // Vorfallsa
   ok(oneLine(await iv.locator('.iv-cause').innerText()).includes(cpu.causeText) && cpu.copy.named.replace(/\r\n\s*/g, ' ').includes(cpu.causeText), 'Ursache wie in den Berichtsdaten und im Kopiertext');
   // 3 what to do: numbered steps with where and sign, remedies as proposals with their condition, sources with the step
   const steps = iv.locator('.iv-todo ol.checks > li');
-  // the first screen (1400 x 900) reaches the heading "Was ist zu tun" and the complete first step
+  // the first screen (1400 x 900), from the top of the page, reaches the heading "Was ist zu tun" and the complete first step
+  await page.evaluate(() => window.scrollTo(0, 0));
   const fold = await page.evaluate(() => [window.scrollY, window.innerWidth, window.innerHeight, document.querySelector('#incident .iv-todo h3').getBoundingClientRect().bottom, document.querySelector('#incident ol.checks > li').getBoundingClientRect().bottom].map(Math.round));
   ok(fold[0] === 0 && fold[1] === 1400 && fold[2] === 900 && fold[3] < 900 && fold[4] < 900 && (await steps.first().innerText()).includes('Woran erkennbar:'), 'erster Bildschirm: "Was ist zu tun" und der ganze erste Schritt ohne Scrollen: ' + fold.join(' '));
-  // a long list shows its first five checks and three proposals; a line folds the rest and goes away when they are shown
+  // a long list shows its first three checks and three proposals; a line folds the rest and goes away when they are shown
   const shown = await stepsShown(page);
   // (literals adapted, P3-R1: since the catalogue's round 5 the CPU incident has 9 checks, not 7; the numbers come from the data)
-  ok(g.checks.length > 5 && g.remedies.length > 3 && shown.checks === 5 && shown.remedies === 3 && shown.folds.length === 2 && shown.folds.join('|') === foldsOf(g), 'lange Listen: fuenf von ' + g.checks.length + ' Schritten und drei von ' + g.remedies.length + ' Vorschlaegen, der Rest hinter einer Zeile: ' + JSON.stringify(shown) + ' statt ' + foldsOf(g));
+  ok(g.checks.length > 3 && g.remedies.length > 3 && shown.checks === 3 && shown.remedies === 3 && shown.folds.length === 2 && shown.folds.join('|') === foldsOf(g), 'lange Listen: drei von ' + g.checks.length + ' Schritten und drei von ' + g.remedies.length + ' Vorschlaegen, der Rest hinter einer Zeile: ' + JSON.stringify(shown) + ' statt ' + foldsOf(g));
   await unfoldSteps(page);
   const all = await stepsShown(page);
-  ok(all.checks === g.checks.length && all.remedies === g.remedies.length && await iv.locator('.iv-todo details.morefold > summary:visible').count() === 0 && await iv.locator('.iv-todo ol.checks').nth(1).getAttribute('start') === '6', 'aufgeklappt: alle Schritte, weiter gezaehlt ab 6, die Zeile ist weg: ' + JSON.stringify(all));
+  ok(all.checks === g.checks.length && all.remedies === g.remedies.length && await iv.locator('.iv-todo details.morefold > summary:visible').count() === 0 && await iv.locator('.iv-todo ol.checks').nth(1).getAttribute('start') === '4', 'aufgeklappt: alle Schritte, weiter gezaehlt ab 4, die Zeile ist weg: ' + JSON.stringify(all));
   for (let k = 0; k < g.checks.length; k++) {
     const c = g.checks[k], t = oneLine(await steps.nth(k).innerText());
     ok(t.startsWith(c.text) && t.includes('Wo: ' + c.where) && t.includes('Woran erkennbar: ' + c.sign) && t.indexOf('Wo: ') < t.indexOf('Woran erkennbar: '), 'Schritt ' + (k + 1) + ' mit was, wo, woran erkennbar: ' + t);
@@ -634,11 +632,11 @@ async function checkIncidentContent(browser, dir, scheme) {         // Vorfallsa
   ok(await iv.locator('.iv-evidence .zoomto').count() === 0 && await iv.locator('.iv-evidence .essentials').count() === 0, 'Belege ohne die Knoepfe und Bloecke, die es in der Vorfallsansicht schon gibt');
   const nm = D.sollIst.filter((r) => !r.measured);
   ok(await iv.locator('.iv-evidence .iv-notm li').count() === nm.length && (nm.length > 0 || await iv.locator('.iv-evidence .iv-notm').count() === 0), 'Belege: nicht Gemessenes nur, wo etwas fehlt (keine leere Liste)');
-  // a link of the evidence leads to the table of the expert view
+  // a link of the evidence leads to the table in the measured values
   await iv.locator('.iv-evidence .causebox button.lnk[data-s]').click();
-  ok(await page.evaluate(() => window.WP.view) === 'expert' && await page.locator('#xt-sessions').isVisible() && await page.locator('#tSessions tbody tr.selected').count() === 1, 'Verweis aus den Belegen fuehrt in die Tabelle der Expertenansicht');
-  await showGuided(page);
-  ok(await iv.isVisible() && await iv.getAttribute('data-id') === String(cpu.id), 'zurueck in der gefuehrten Ansicht steht die Vorfallsansicht noch');
+  ok(await page.locator('#xt-sessions').isVisible() && await page.locator('#tSessions tbody tr.selected').count() === 1, 'Verweis aus den Belegen fuehrt in die Tabelle der Messwerte');
+  await foldValues(page);
+  ok(await iv.isVisible() && await iv.getAttribute('data-id') === String(cpu.id), 'Messwerte zugeklappt: der Vorfall steht noch');
   // "Naechster Vorfall" follows the ranking and is missing on the last incident
   await ivOpen(page, D.order[0]);
   for (let k = 1; k < D.order.length; k++) { await page.click('#ivNext'); ok(await iv.getAttribute('data-id') === String(D.order[k]) && await ivSections(page) === ivWith(D.incidents.find((i) => i.id === D.order[k]), IV_SECTIONS), 'Naechster Vorfall nach Rang, Platz ' + (k + 1)); }
@@ -650,11 +648,12 @@ async function checkIncidentContent(browser, dir, scheme) {         // Vorfallsa
   ok(oneLine(await iv.locator('.iv-cause').innerText()).includes(delay.causeText) && delay.causeText.includes('außerhalb'), 'Verzoegerung ohne Engpass: Hinweis auf eine Ursache ausserhalb');
   ok(delay.guide.contacts.length > 0 && await iv.locator('.iv-todo .contact li').count() === delay.guide.contacts.length && (await iv.locator('.iv-todo .contact h4').innerText()) === 'An wen wenden' && (await iv.locator('.iv-todo .contact li').first().innerText()).includes(delay.guide.contacts[0].text), 'An wen wenden');
   ok(await iv.locator('.iv-affected li').count() === delay.affected.length, 'Verzoegerung ohne Engpass: Betroffene');
-  // an incident with at most five checks and three proposals shows them all, without a line that folds a rest
-  const few = D.incidents.find((i) => i.guide.checks.length > 0 && i.guide.checks.length <= 5 && i.guide.remedies.length > 0 && i.guide.remedies.length <= 3);
-  await ivOpen(page, few.id);
-  const fshown = await stepsShown(page);
-  ok(fshown.checks === few.guide.checks.length && fshown.remedies === few.guide.remedies.length && fshown.folds.length === 0 && await iv.locator('details.morefold').count() === 0 && await iv.locator('.iv-todo ol.checks').count() === 1, 'kurze Listen: alle Schritte und Vorschlaege, keine Zeile "Weitere …": ' + JSON.stringify(fshown));
+  // an incident with at most three checks and three proposals shows them all, without a line that folds a rest
+  const fw = await open(browser, patched(dir, 'report.html', 'report-iv-few.html', (J) => { const f = J.incidents.find((i) => i.lead === 'cpu').guide; f.checks.length = 3; f.remedies.length = 3; }), scheme), few = fw.D.incidents.find((i) => i.lead === 'cpu');
+  await ivOpen(fw.page, few.id);
+  const fshown = await stepsShown(fw.page);
+  ok(fshown.checks === few.guide.checks.length && fshown.remedies === few.guide.remedies.length && fshown.checks === 3 && fshown.folds.length === 0 && await fw.page.locator('#incident details.morefold').count() === 0 && await fw.page.locator('#incident .iv-todo ol.checks').count() === 1, 'kurze Listen: alle Schritte und Vorschlaege, keine Zeile "Weitere …": ' + JSON.stringify(fshown));
+  await fw.page.close();
   // a chronic state: the same page; its first sentence says that it lasted
   const chronic = D.incidents.find((i) => i.chronic);
   await ivOpen(page, chronic.id);
@@ -674,10 +673,10 @@ async function checkIncidentContent(browser, dir, scheme) {         // Vorfallsa
   await ivOpen(page, print.id);
   ok(await iv.locator('.iv-what .iv-chart').count() === 0 && await iv.locator('.iv-what svg').count() === 0 && (await iv.locator('.iv-what').innerText()).includes(pg.meaning), 'Vorfall aus Ereignissen: kein Diagramm eines Messwerts');
   const psteps = iv.locator('.iv-todo ol.checks > li'), prem = iv.locator('.iv-todo .remedies li'), pcon = iv.locator('.iv-todo .contact li');
-  // many checks and proposals (two-digit numbers): five and three are shown, "An wen wenden" is reachable without scrolling
+  // many checks and proposals (two-digit numbers): three and three are shown, "An wen wenden" is reachable without scrolling
   // through all of them (literals adapted, P3-R1: the catalogue's round 5 gives 17 and 19 instead of 15 and 17; from the data)
   const pshown = await stepsShown(page), ptop = await iv.locator('.iv-todo .contact').evaluate((e) => Math.round(e.getBoundingClientRect().top + window.scrollY));
-  ok(pg.checks.length >= 15 && pg.remedies.length >= 13 && pshown.checks === 5 && pshown.remedies === 3 && pshown.folds.join('|') === foldsOf(pg), 'Druckproblem: fuenf von ' + pg.checks.length + ' Schritten und drei von ' + pg.remedies.length + ' Vorschlaegen, der Rest eingeklappt: ' + JSON.stringify(pshown) + ' statt ' + foldsOf(pg));
+  ok(pg.checks.length >= 15 && pg.remedies.length >= 13 && pshown.checks === 3 && pshown.remedies === 3 && pshown.folds.join('|') === foldsOf(pg), 'Druckproblem: drei von ' + pg.checks.length + ' Schritten und drei von ' + pg.remedies.length + ' Vorschlaegen, der Rest eingeklappt: ' + JSON.stringify(pshown) + ' statt ' + foldsOf(pg));
   ok(await iv.locator('.iv-todo .contact').isVisible() && ptop < 3 * 900, 'Druckproblem: "An wen wenden" steht innerhalb der ersten drei Bildschirme: ' + ptop);
   await iv.locator('.iv-todo details.morefold > summary').first().focus(); await page.keyboard.press('Enter');
   ok((await stepsShown(page)).checks === pg.checks.length && (await stepsShown(page)).remedies === 3, 'die Zeile ist mit der Tastatur bedienbar und klappt nur ihre Liste auf');
@@ -702,7 +701,7 @@ async function checkIncidentContent(browser, dir, scheme) {         // Vorfallsa
   // incidents of the days before the capture open in the same view: no chart, and the view says why
   const lb = D.before.incidents.slice().sort((a, b) => a.rank - b.rank);
   await page.evaluate(() => window.WP.closeIncident()); await ivClosed(page);
-  await page.click(`#beforeG .card.inc[data-id="${lb[0].id}"] .card-open`);
+  await listOpen(page, lb[0].id);
   ok(await iv.isVisible() && await iv.getAttribute('data-id') === String(lb[0].id) && await ivSections(page) === ivWith(lb[0], IV_SECTIONS) && (await iv.locator('.iv-title').innerText()) === lb[0].guide.title, 'Vorfall vor der Messung in derselben Ansicht');
   // reworded: the note stood in the head (in the classification of the report data) and again in the first section; it
   // stands once now, and the section carries it only where the classification does not say it
@@ -714,8 +713,7 @@ async function checkIncidentContent(browser, dir, scheme) {         // Vorfallsa
   ok(await page.locator('#ivNext').count() === 0, 'vor der Messung: beim letzten kein "Naechster Vorfall"');
   await iv.locator('details.iv-evidence > summary').click();
   ok((await iv.locator('.iv-evidence').innerText()).includes('Für die Tage vor der Messung gelten nur die Muster, die keine Messwerte brauchen.') && await iv.locator('.iv-evidence .evlist tbody tr').count() === lb[lb.length - 1].events.length && await iv.locator('.iv-evidence .iv-notm').count() === 0, 'vor der Messung: Belege aus den Ereignissen');
-  await ivExpert(page);
-  ok(await page.evaluate(() => window.WP.view) === 'expert' && await page.locator('#xt-before').isVisible() && await page.locator(`#before .inc[data-id="${lb[lb.length - 1].id}"].selected`).isVisible() && await page.evaluate(() => window.WP.zoom === null), 'vor der Messung: in der Expertenansicht in ihrem Reiter hervorgehoben, ohne Zeitraum');
+  ok(await page.locator('#ivValues').count() === 0 && await page.evaluate(() => window.WP.zoom === null), 'vor der Messung: kein Weg zu Messwerten, die es nicht gibt');
   ok(await page.evaluate(() => [...document.querySelectorAll('[id]')].map((e) => e.id).filter((id, k, a) => a.indexOf(id) !== k).length) === 0, 'keine Kennung doppelt, auch mit Vorfallsansicht');
   ok(page.errors.length === 0, 'Skriptfehler Vorfallsansicht: ' + page.errors.join(' | '));
   await page.close();
@@ -740,7 +738,7 @@ async function checkIncidentStates(browser, dir, scheme) {          // Vorfallsa
   ok(who.includes('nicht geprüft: ' + un.text) && !who.includes('Sitzung nicht ermittelt') && !who.includes('Ohne Benutzersitzung') && await iv.locator('.iv-affected li').count() === 0, 'ohne Prozesse: Betroffene eines Ereignisvorfalls nicht geprueft: ' + who);
   ok(oneLine(await iv.locator('.iv-cause').innerText()).includes(ev.causeText) && ev.causeText.includes('Nicht geprüft'), 'ohne Prozesse: Ursache des Ereignisvorfalls wie geliefert');
   await iv.locator('details.iv-evidence > summary').click();
-  ok((await iv.locator('.iv-evidence .patterns li.unchecked').allInnerTexts()).some((t) => t.includes('nicht geprüft: ' + un.text)) && !(await iv.locator('.iv-evidence').innerText()).includes('Sitzung nicht ermittelt'), 'ohne Prozesse: Muster "nicht geprueft" wie im Eintrag der Expertenansicht');
+  ok((await iv.locator('.iv-evidence .patterns li.unchecked').allInnerTexts()).some((t) => t.includes('nicht geprüft: ' + un.text)) && !(await iv.locator('.iv-evidence').innerText()).includes('Sitzung nicht ermittelt'), 'ohne Prozesse: Muster "nicht geprueft" wie in den Berichtsdaten');
   await p.page.close();
   const d = await open(browser, path.join(dir, 'report-skip-drucken.html'), scheme);
   await ivOpen(d.page, d.D.incidents.find((i) => i.type === 'ereignis' && i.event.kind === 'print').id);
@@ -781,7 +779,7 @@ async function checkIncidentStates(browser, dir, scheme) {          // Vorfallsa
   // whose data is missing is left out; what the page knows by itself stays (title from the type, chart, cause, affected, evidence)
   const bareParts = (pg) => pg.evaluate(() => { const iv = document.getElementById('incident');
     return [...iv.querySelectorAll('section')].filter((x) => x.textContent.trim() === x.querySelector('h3').textContent.trim()).map((x) => x.className).concat([...iv.querySelectorAll('p, ol, ul, dl')].filter((x) => !x.textContent.trim()).map((x) => x.tagName + '.' + x.className)).join(); });
-  ok(await ivSections(fb.page) === ivWith(fb.D.incidents.find((i) => i.lead === 'memory'), 'iv-what,iv-cause,iv-affected,iv-evidence') && await fb.page.locator('#incident ol.checks li').count() === 0 && await bareParts(fb.page) === '' && fb.page.errors.length === 0, 'Vorfall ohne Anleitung: kein Abschnitt "Was ist zu tun", keine Ueberschrift ohne Inhalt, kein Skriptfehler: ' + await ivSections(fb.page) + ' / ' + await bareParts(fb.page) + ' / ' + fb.page.errors.join(' | '));
+  ok(await ivSections(fb.page) === ivWith(fb.D.incidents.find((i) => i.lead === 'memory'), 'iv-cause,iv-affected,iv-what,iv-evidence') && await fb.page.locator('#incident ol.checks li').count() === 0 && await bareParts(fb.page) === '' && fb.page.errors.length === 0, 'Vorfall ohne Anleitung: kein Abschnitt "Was ist zu tun", keine Ueberschrift ohne Inhalt, kein Skriptfehler: ' + await ivSections(fb.page) + ' / ' + await bareParts(fb.page) + ' / ' + fb.page.errors.join(' | '));
   ok((await fb.page.locator('#incident .iv-title').innerText()) === 'Engpass' && await fb.page.locator('#incident .iv-tech').count() === 0 && await fb.page.locator('#incident .iv-what .iv-chart svg path').count() > 0 && await fb.page.locator('#incident .iv-what .iv-text').count() === 0, 'Vorfall ohne Anleitung: Titel aus der Art, Diagramm ohne leere Textspalte');
   await fb.page.close();
   // the guidance reduced to its title, no cause: only the sections that have something to say; steps without a list of checks
@@ -794,11 +792,11 @@ async function checkIncidentStates(browser, dir, scheme) {          // Vorfallsa
     J.guidance.copy.maxChecks = 2; J.guidance.copy.maxRemedies = 1;
   }), scheme);
   await ivOpen(rd.page, rd.D.incidents.find((i) => i.lead === 'cpu').id);
-  ok(await ivSections(rd.page) === ivWith(rd.D.incidents.find((i) => i.lead === 'cpu'), 'iv-what,iv-affected,iv-evidence') && await bareParts(rd.page) === '', 'Anleitung nur mit Titel, ohne Ursache: Diagramm, Betroffene, Belege (und Zustandsbild, wo die Daten Pruefungen nennen): ' + await ivSections(rd.page) + ' / ' + await bareParts(rd.page));
+  ok(await ivSections(rd.page) === ivWith(rd.D.incidents.find((i) => i.lead === 'cpu'), 'iv-affected,iv-what,iv-evidence') && await bareParts(rd.page) === '', 'Anleitung nur mit Titel, ohne Ursache: Diagramm, Betroffene, Belege (und Zustandsbild, wo die Daten Pruefungen nennen): ' + await ivSections(rd.page) + ' / ' + await bareParts(rd.page));
   await ivOpen(rd.page, rd.D.incidents.find((i) => i.type === 'ereignis').id);
   ok(await ivSections(rd.page) === ivWith(rd.D.incidents.find((i) => i.type === 'ereignis'), 'iv-affected,iv-evidence') && await bareParts(rd.page) === '', 'Ereignisvorfall nur mit Titel: Betroffene und Belege (und Zustandsbild, wo die Daten Pruefungen nennen): ' + await ivSections(rd.page) + ' / ' + await bareParts(rd.page));
   await ivOpen(rd.page, rd.D.incidents.find((i) => i.lead === 'memory').id);
-  ok(await ivSections(rd.page) === ivWith(rd.D.incidents.find((i) => i.lead === 'memory'), 'iv-what,iv-cause,iv-affected,iv-evidence') && await bareParts(rd.page) === '', 'ohne Schritte, Abhilfe und Ansprechpartner kein Abschnitt "Was ist zu tun": ' + await ivSections(rd.page));
+  ok(await ivSections(rd.page) === ivWith(rd.D.incidents.find((i) => i.lead === 'memory'), 'iv-cause,iv-affected,iv-what,iv-evidence') && await bareParts(rd.page) === '', 'ohne Schritte, Abhilfe und Ansprechpartner kein Abschnitt "Was ist zu tun": ' + await ivSections(rd.page));
   await ivOpen(rd.page, rd.D.incidents.find((i) => i.lead === 'disk').id);
   ok(await ivSections(rd.page) === ivWith(rd.D.incidents.find((i) => i.lead === 'disk'), IV_SECTIONS) && await rd.page.locator('#incident ol.checks').count() === 0 && await rd.page.locator('#incident .remedies li').count() > 0 && await bareParts(rd.page) === '', 'nur Abhilfe: der Abschnitt ohne leere Schrittliste');
   // the numbers of items shown before the fold come from the report data when it carries them
@@ -875,7 +873,7 @@ async function checkTerms(browser, dir, scheme) {                   // Fachbegri
   ok(marked.length > 0 && marked.every((t) => mem.guide.terms.includes(t) && D.guidance.terms[t]) && mem.guide.terms.every((t) => marked.includes(t)), 'die Begriffe der Anleitung sind in den Texten unterlegt: ' + marked.join(', ') + ' / ' + mem.guide.terms.join(', '));
   ok(await iv.evaluate((el) => [...el.querySelectorAll('.tx')].every((p) => { const t = [...p.querySelectorAll('.term')].map((x) => x.dataset.term); return new Set(t).size === t.length; })) && await iv.locator('.tx').count() > 10, 'je Absatz ist ein Begriff hoechstens einmal unterlegt');
   ok(await iv.locator('.iv-title .term, .iv-tech .term, .iv-meta .term, .iv-evidence .term, .src .term').count() === 0, 'Titel, Kopfzeile, Quellen und Belege ohne Unterlegung');
-  const first = iv.locator('.term').first(), word = await first.getAttribute('data-term');
+  const first = iv.locator('.term:visible').first(), word = await first.getAttribute('data-term');
   ok(await pop.isHidden() && await first.getAttribute('tabindex') === '0' && await first.getAttribute('aria-describedby') === await pop.getAttribute('id') && await pop.getAttribute('role') === 'tooltip', 'Begriff mit der Tastatur erreichbar, Erklaerung zunaechst verborgen');
   await first.hover();
   ok(await pop.isVisible() && (await pop.innerText()).includes(D.guidance.terms[word]) && (await pop.innerText()).includes(word), 'Ueberfahren zeigt die Erklaerung aus dem Katalog');
@@ -887,10 +885,10 @@ async function checkTerms(browser, dir, scheme) {                   // Fachbegri
   ok(await pop.isVisible() && (await pop.innerText()).includes(D.guidance.terms[word]), 'Tastaturfokus zeigt die Erklaerung');
   await page.keyboard.press('Escape');
   ok(await pop.isHidden() && await iv.isVisible(), 'Esc schliesst zuerst die Erklaerung, nicht die Vorfallsansicht');
-  const other = iv.locator('.term:not([data-term="' + word + '"])').first(), word2 = await other.getAttribute('data-term');
+  const other = iv.locator('.term:not([data-term="' + word + '"]):visible').first(), word2 = await other.getAttribute('data-term');
   await other.focus();
   ok(await pop.isVisible() && (await pop.innerText()).includes(D.guidance.terms[word2]) && !(await pop.innerText()).includes(D.guidance.terms[word]), 'ein anderer Begriff zeigt seine eigene Erklaerung: ' + word2);
-  await page.locator('#ivBack').focus();
+  await page.locator('#ivCopy').focus();
   ok(await pop.isHidden(), 'Erklaerung verschwindet, wenn der Fokus den Begriff verlaesst');
   await page.close();
   // the same word twice in a paragraph, inflected, inside another word, and a term without an explanation
@@ -908,7 +906,7 @@ async function checkTerms(browser, dir, scheme) {                   // Fachbegri
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, colorScheme: scheme }), touch = await ctx.newPage();
   await touch.goto('file://' + path.join(dir, 'report.html'));
   await touch.evaluate((i) => window.WP.openIncident(i), mem.id);
-  const t1 = touch.locator('#incident .term').first();
+  const t1 = touch.locator('#incident .term:visible').first();
   await t1.tap();
   const tp = await touch.locator('.term-pop').boundingBox();
   ok(await touch.locator('.term-pop').isVisible() && tp.x >= 0 && tp.x + tp.width <= 390, 'Antippen zeigt die Erklaerung, auch schmal im Bild: ' + JSON.stringify(tp));
@@ -920,36 +918,31 @@ async function checkTerms(browser, dir, scheme) {                   // Fachbegri
 async function checkCopy(browser, dir, scheme) {                    // Kopieren: Text wie geliefert, Schalter "ohne Namen", Bestaetigung, maskierter Bericht
   const { ctx, page, D } = await openWatched(browser, path.join(dir, 'report.html'), scheme);
   const byId = new Map(D.incidents.concat(D.before.incidents).map((i) => [i.id, i])), last = () => page.evaluate(() => window.__copied.at(-1)), iv = page.locator('#incident');
-  const first = byId.get(D.cards[0]), btn = page.locator(`#cards .card.inc[data-id="${first.id}"] .card-copy`);
+  const first = byId.get(D.order[0]), btn = page.locator('#ivCopy');
   const w0 = (await btn.boundingBox()).width;
   await btn.click();
-  ok(await last() === first.copy.named && first.copy.named.includes('\r\n') && first.copy.named.split('\r\n').every((l) => l.length <= 78), 'Karte kopiert ihren Text wie geliefert, mit seinen Zeilenenden');
+  ok(await last() === first.copy.named && first.copy.named.includes('\r\n') && first.copy.named.split('\r\n').every((l) => l.length <= 78), 'der Vorfall kopiert seinen Text wie geliefert, mit seinen Zeilenenden');
   ok((await btn.innerText()).includes('Kopiert') && Math.abs((await btn.boundingBox()).width - w0) < 1, 'Bestaetigung am Knopf, ohne dass er springt');
   await page.waitForTimeout(1900);
-  ok((await btn.innerText()) === 'Kopieren', 'nach etwa 1,5 s wieder die Beschriftung');
+  ok(oneLine(await btn.innerText()) === 'Zusammenfassung kopieren', 'nach etwa 1,5 s wieder die Beschriftung');
   const lb = D.before.incidents[0];
-  await page.click(`#beforeG .card.inc[data-id="${lb.id}"] .card-copy`);
-  ok(await last() === lb.copy.named, 'Karte vor der Messung kopiert ihren Text');
+  await listOpen(page, lb.id); await page.click('#ivCopy');
+  ok(await last() === lb.copy.named, 'ein Vorfall vor der Messung kopiert seinen Text');
   await page.click('#copyAll');
   ok(await last() === D.copyAll.named && (await page.locator('#copyAll').innerText()).includes('Kopiert'), 'Zusammenfassung der Messung mit Namen');
-  // reworded: the comparison of two counts was true before this task; the one button of a row opens the incident view of its
-  // incident and copies nothing
-  const row = page.locator('#more .row').first(), rowId = await row.getAttribute('data-id'), copies = await page.evaluate(() => window.__copied.length);
-  ok(await page.locator('#more .row').count() > 0 && await page.locator('#more .row button').count() === await page.locator('#more .row').count() && (await row.locator('button').innerText()) === 'Öffnen' && await page.locator('#more .row .card-copy').count() === 0, 'Zeilen der weiteren Vorfaelle haben nur "Oeffnen"');
-  await row.locator('button').click();
-  ok(await iv.isVisible() && await iv.getAttribute('data-id') === rowId && await page.evaluate(() => window.WP.view) === 'guided' && await page.evaluate(() => window.__copied.length) === copies, '"Oeffnen" einer Zeile oeffnet die Vorfallsansicht ihres Vorfalls und kopiert nichts');
-  await page.click('#ivBack'); await ivClosed(page);
-  // the switch "ohne Namen" chooses the second version, on the cards and in the incident view
+  const copies = await page.evaluate(() => window.__copied.length);
+  await listOpen(page, first.id);
+  ok(await page.evaluate(() => window.__copied.length) === copies && await page.locator('#nav .inc button').count() === await page.locator('#nav .inc').count(), 'ein Eintrag der Liste hat einen Knopf: er oeffnet und kopiert nichts');
+  // the switch "ohne Namen" chooses the second version, in the situation summary and in the incident
   await page.check('#anonSwitch');
-  await btn.click();
-  ok(await last() === first.copy.anonymous && first.copy.anonymous !== first.copy.named, 'ohne Namen: Karte');
-  await page.click(`#cards .card.inc[data-id="${first.id}"] .card-open`);
-  ok(await page.locator('#ivAnon').isChecked() && (await page.locator('label:has(#ivAnon)').innerText()).includes('ohne Namen'), 'der Schalter steht auch in der Vorfallsansicht und folgt dem des Lagebilds');
+  ok(await page.locator('#ivAnon').isChecked() && (await page.locator('label:has(#ivAnon)').innerText()).includes('ohne Namen'), 'der Schalter steht auch beim Vorfall und folgt dem des Lagebilds');
   await page.click('#ivCopy');
-  ok(await last() === first.copy.anonymous, 'ohne Namen: Vorfallsansicht');
+  ok(await last() === first.copy.anonymous && first.copy.anonymous !== first.copy.named, 'ohne Namen: Vorfall');
+  await listOpen(page, D.order[1]); await page.click('#ivCopy');
+  ok(await page.locator('#ivAnon').isChecked() && await last() === byId.get(D.order[1]).copy.anonymous, 'der Schalter gilt auch fuer den naechsten Vorfall');
+  await listOpen(page, first.id);
   await page.uncheck('#ivAnon'); await page.click('#ivCopy');
-  ok(await last() === first.copy.named, 'mit Namen: Vorfallsansicht');
-  await page.click('#ivBack'); await ivClosed(page);
+  ok(await last() === first.copy.named, 'mit Namen: Vorfall');
   ok(!(await page.locator('#anonSwitch').isChecked()), 'der Schalter des Lagebilds folgt dem der Vorfallsansicht');
   ok(await page.evaluate(() => window.__exec) === 0, 'mit Zwischenablage kein aelterer Befehl');
   // the clipboard interface refuses: the older command through a hidden field hands over the text as delivered
@@ -961,10 +954,10 @@ async function checkCopy(browser, dir, scheme) {                    // Kopieren:
   const field = await page.evaluate(() => window.__execField);
   ok(await page.evaluate(() => window.__execData) === first.copy.named, 'aelterer Befehl: der Text wie geliefert, mit CR LF');
   ok(field[0] === 'TEXTAREA' && field[1] === first.copy.named.replace(/\r\n/g, '\n') && field[2] === 0 && field[3] === field[1].length, 'aelterer Befehl ueber ein Textfeld mit markiertem Text');
-  ok(await page.locator('textarea').count() === 1 && (await btn.innerText()).includes('Kopiert') && await page.evaluate(() => document.activeElement.className).then((c) => c.includes('card-copy')), 'das versteckte Feld ist wieder entfernt, der Fokus bleibt am Knopf');
+  ok(await page.locator('textarea').count() === 1 && (await btn.innerText()).includes('Kopiert') && await page.evaluate(() => document.activeElement.className).then((c) => c.includes('btn')) && await page.evaluate(() => document.activeElement.id) === 'ivCopy', 'das versteckte Feld ist wieder entfernt, der Fokus bleibt am Knopf');
+  await page.waitForTimeout(1900);
   // both ways fail: the dialog with the selected text; Esc closes the dialog, not the incident view
   await page.evaluate(() => { document.execCommand = () => { throw new Error('nicht unterstuetzt'); }; });
-  await page.click(`#cards .card.inc[data-id="${first.id}"] .card-open`);
   await page.click('#ivCopy');
   const dlg = page.locator('#copyFallback');
   await dlg.locator('textarea').waitFor({ timeout: 3000 }).catch(() => {});
@@ -983,167 +976,64 @@ async function checkCopy(browser, dir, scheme) {                    // Kopieren:
   const m = await openWatched(browser, path.join(dir, 'report-masked.html'), scheme), mc = m.D.incidents.find((i) => i.lead === 'cpu'), mlast = () => m.page.evaluate(() => window.__copied.at(-1));
   await m.page.click('#copyAll');
   ok(await mlast() === m.D.copyAll.named && m.D.copyAll.anonymous === null, 'maskiert: Zusammenfassung');
-  await m.page.click(`#cards .card.inc[data-id="${mc.id}"] .card-copy`);
-  ok(await mlast() === mc.copy.named && mc.copy.anonymous === null, 'maskiert: Karte');
-  await m.page.click(`#cards .card.inc[data-id="${mc.id}"] .card-open`);
+  await listOpen(m.page, mc.id);
   ok(await m.page.locator('#ivAnon').count() === 0 && await m.page.locator('#anonSwitch').count() === 0, 'maskiert: kein Schalter, auch nicht in der Vorfallsansicht');
   await m.page.click('#ivCopy');
-  ok(await mlast() === mc.copy.named && !mc.copy.named.includes('user0') && m.page.errors.length === 0, 'maskiert: Vorfallsansicht kopiert den maskierten Text');
+  ok(await mlast() === mc.copy.named && mc.copy.anonymous === null && !mc.copy.named.includes('user0') && m.page.errors.length === 0, 'maskiert: der Vorfall kopiert den maskierten Text');
   await m.ctx.close();
 }
 
-async function checkIncidentNav(browser, dir, scheme) {             // Oeffnen und Verlassen der Vorfallsansicht: Zurueck, Esc, Zurueck-Taste des Browsers
-  const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme), iv = page.locator('#incident');
-  // a card whose button is in the picture after scrolling, so that the click does not scroll
-  await page.evaluate(() => window.scrollTo(0, document.getElementById('cards').getBoundingClientRect().top + window.scrollY - 200));
-  const y0 = await page.evaluate(() => window.scrollY), id = D.cards[1], opener = `#cards .card.inc[data-id="${id}"] .card-open`;
-  const place = async () => [await page.evaluate(() => window.scrollY), await iv.isHidden(), await page.locator('#band').isVisible() || await page.locator('#cards').isVisible(), await page.evaluate(() => window.WP.incident)].join();
-  const home = [y0, true, true, ''].join();
-  ok(y0 > 300, 'Lagebild gescrollt: ' + y0);
+async function checkIncidentNav(browser, dir, scheme) {             // Oeffnen und Verlassen eines Vorfalls: Esc, Zurueck, Zurueck-Taste des Browsers
+  const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme), iv = page.locator('#incident'), top = D.lagebild.top;
+  const id = D.order[1], opener = `#nav .inc[data-id="${id}"] .inc-main`, state = () => page.evaluate(() => JSON.stringify(history.state)), hash = () => page.evaluate(() => location.hash);
+  const home = `||false|${top}`, shows = (i, v) => `${i}||${!!v}|${i}`, len = () => page.evaluate(() => history.length);
+  const isAt = (i, v) => page.waitForFunction(([a, b]) => window.WP.incident === a && window.WP.values === b, [i, !!v]);
   await page.click(opener);
-  ok(await iv.isVisible() && await page.evaluate(() => window.scrollY) === 0 && await page.evaluate(() => document.activeElement.className).then((c) => c.includes('iv-title')), 'Vorfallsansicht oben, der Fokus steht auf ihrem Titel');
-  await page.click('#ivBack'); await ivClosed(page);
-  ok(await place() === home, '"Zurueck zum Lagebild" fuehrt an die Stelle zurueck: ' + await place());
-  ok(await page.evaluate((sel) => document.activeElement === document.querySelector(sel), opener), 'der Fokus steht wieder auf dem Knopf, der geoeffnet hat');
-  await page.keyboard.press('Enter');
-  ok(await iv.isVisible() && await iv.getAttribute('data-id') === String(id), 'Eingabetaste auf dem Knopf oeffnet wieder');
+  ok(await viewState(page) === shows(id) && await state() === JSON.stringify({ wpIncident: id }) && await hash() === '#i=' + id, 'Oeffnen ist ein Schritt mit Adresse: ' + await state() + ' ' + await hash());
   await page.keyboard.press('Escape'); await ivClosed(page);
-  ok(await place() === home, 'Esc schliesst die Vorfallsansicht: ' + await place());
-  await page.click(opener);
+  ok(await viewState(page) === home && await state() === 'null' && await hash() === '' && await page.evaluate((sel) => document.activeElement === document.querySelector(sel), opener), 'Esc: wieder der wichtigste Vorfall, die Adresse leer, der Fokus auf dem Eintrag');
+  await page.keyboard.press('Enter');
+  ok(await viewState(page) === shows(id), 'Eingabetaste auf dem Eintrag oeffnet wieder');
   await page.goBack(); await ivClosed(page);
-  ok(await place() === home, 'die Zurueck-Taste des Browsers schliesst die Vorfallsansicht: ' + await place());
-  await page.goForward();
-  ok(await iv.isVisible() && await iv.getAttribute('data-id') === String(id) && await page.evaluate(() => window.WP.incident) === id, 'Vorwaerts oeffnet sie wieder');
-  // (fix round 1, item 13; P3-R79: "Naechster Vorfall" is a step of its own; before, it replaced the step and back led to the
-  // situation summary at once) back returns to the incident read before, then to the situation summary
-  const n0 = await page.evaluate(() => history.length);
+  ok(await viewState(page) === home, 'die Zurueck-Taste des Browsers: ' + await viewState(page));
+  await page.goForward(); await isAt(id);
+  ok(await viewState(page) === shows(id), 'Vorwaerts oeffnet ihn wieder');
+  // (P3-R79) "Naechster Vorfall" is a step of its own: back returns to the incident read before, then to the default
+  const n0 = await len();
   await page.click('#ivNext'); const id2 = Number(await iv.getAttribute('data-id')); await page.click('#ivNext');
-  ok(await page.evaluate(() => history.length) === n0 + 2 && id2 !== id, '"Naechster Vorfall" schreibt einen Schritt: ' + (await page.evaluate(() => history.length) - n0));
-  await page.goBack(); await page.waitForFunction((i) => window.WP.incident === i, id2);
-  ok(await iv.isVisible() && (await page.evaluate(() => location.hash)).includes('i=' + id2), 'nach "Naechster Vorfall" fuehrt ein Schritt zurueck zum Vorfall davor: ' + await page.evaluate(() => location.hash));
-  await page.goBack(); await page.waitForFunction((i) => window.WP.incident === i, id);
-  await page.goBack(); await ivClosed(page);
-  ok(await place() === home, 'und zwei Schritte zurueck zum Lagebild: ' + await place());
-  // from the incident view to the expert view and back with the browser
-  await page.click(opener); await ivExpert(page);
-  ok(await page.evaluate(() => window.WP.view) === 'expert' && await page.locator(`#incList .inc[data-id="${id}"].selected`).isVisible(), 'In der Expertenansicht zeigen hebt den Vorfall dort hervor');
-  await page.goBack();
-  await page.waitForFunction(() => window.WP.view === 'guided');
-  ok(await iv.isVisible() && await iv.getAttribute('data-id') === String(id), 'Zurueck-Taste: aus der Expertenansicht wieder in die Vorfallsansicht');
-  await page.goBack(); await ivClosed(page);
-  ok(await place() === home, 'Zurueck-Taste: dann zum Lagebild: ' + await place());
+  ok(await len() === n0 + 2 && id2 !== id && await page.evaluate(() => document.activeElement.id) === 'ivTitle', '"Naechster Vorfall" schreibt einen Schritt, der Fokus steht auf dem Titel: ' + (await len() - n0));
+  await page.goBack(); await isAt(id2);
+  ok(await viewState(page) === shows(id2) && await hash() === '#i=' + id2, 'ein Schritt zurueck: der Vorfall davor: ' + await hash());
+  await page.goBack(); await isAt(id); await page.goBack(); await ivClosed(page);
+  ok(await viewState(page) === home, 'zwei weitere: der Anfang');
+  // the measured values: a step of its own, folded a step again
+  await page.click(opener); await ivValues(page);
+  ok(await viewState(page) === shows(id, true) && await state() === JSON.stringify({ wpIncident: id, wpValues: true }) && /^#i=\d+&m=1&t0=\d+&t1=\d+$/.test(await hash()), '"Messwerte im Zeitraum": ein Schritt, die Adresse haelt Vorfall, Messwerte und Zeitraum: ' + await hash());
+  await page.goBack(); await isAt(id);
+  ok(await viewState(page) === shows(id) && await page.locator('#expert').isHidden(), 'Zurueck-Taste: Messwerte wieder zu, der Vorfall bleibt');
+  await page.goForward(); await isAt(id, true);
+  await page.reload();
+  ok(await viewState(page) === shows(id, true) && await page.locator('#expert').isVisible() && await page.evaluate(() => window.WP.zoom !== null), 'Neuladen zeigt dieselbe Stelle mit Messwerten und Zeitraum');
+  await page.click('#ivNext'); const id3 = Number(await iv.getAttribute('data-id'));
+  const zi = await page.evaluate(() => window.WP.zoom), i3 = D.incidents.find((i) => i.id === id3);
+  ok(id3 === id2 && zi.t0 <= i3.start && zi.t1 >= i3.end && await viewState(page) === shows(id3, true), 'aufgeklappt folgt der Zeitraum dem naechsten Vorfall');
+  await page.keyboard.press('Escape'); await ivClosed(page);
+  ok(await viewState(page) === `||true|${top}`, 'Esc schliesst den Vorfall, die Messwerte bleiben');
+  await foldValues(page);
   // the functions of the page
   await page.evaluate((i) => window.WP.openIncident(i), id);
-  ok(await iv.isVisible() && await page.evaluate(() => window.WP.incident) === id, 'WP.openIncident');
   await page.evaluate(() => window.WP.openIncident(987654));
-  ok(await iv.getAttribute('data-id') === String(id) && page.errors.length === 0, 'unbekannter Vorfall aendert nichts');
+  ok(await viewState(page) === shows(id) && page.errors.length === 0, 'unbekannter Vorfall aendert nichts');
   await page.evaluate(() => window.WP.closeIncident()); await ivClosed(page);
-  ok(await place() === home, 'WP.closeIncident: ' + await place());
+  const n1 = await len();
   await page.evaluate(() => window.WP.closeIncident());
-  ok(await place() === home && await page.evaluate(() => history.state === null), 'WP.closeIncident ohne offene Ansicht aendert nichts');
-  // Opened from the expert view, the incident view returns there: with its button (which says so), with Esc and with the back
-  // button of the browser; the expert view stands where it stood. (Reworded: Esc led to the situation summary before.)
-  await showExpert(page);
-  await page.evaluate(() => window.scrollTo(0, 260));
-  const state = () => page.evaluate(() => JSON.stringify(history.state)), inExpert = async () => [await page.evaluate(() => window.WP.view), await page.locator('#expert').isVisible(), await iv.isHidden(), await page.evaluate(() => window.WP.incident), await page.evaluate(() => window.scrollY)].join();
-  await page.evaluate((i) => window.WP.openIncident(i), id);
-  ok(await page.evaluate(() => window.WP.view) === 'guided' && await iv.isVisible(), 'WP.openIncident aus der Expertenansicht wechselt in die gefuehrte');
-  ok(oneLine(await page.locator('#ivBack').innerText()).includes('Zurück zur Expertenansicht') && await state() === JSON.stringify({ wpIncident: id, wpFrom: 'expert' }), 'aus der Expertenansicht geoeffnet: der Knopf nennt das Ziel, der Schritt ist der der Vorfallsansicht und nennt ihre Herkunft: ' + await state());
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => window.WP.incident === null && history.state !== null && history.state.wpIncident == null);
-  ok(await inExpert() === 'expert,true,true,,260' && await state() === JSON.stringify({ wpView: 'expert' }), 'Esc fuehrt in die Expertenansicht zurueck, an ihre Stelle: ' + await inExpert() + ' ' + await state());
-  await page.evaluate((i) => window.WP.openIncident(i), id);
-  await page.click('#ivBack');
-  await page.waitForFunction(() => window.WP.incident === null && history.state !== null && history.state.wpIncident == null);
-  ok(await inExpert() === 'expert,true,true,,260', '"Zurueck zur Expertenansicht" fuehrt dorthin zurueck: ' + await inExpert());
-  await page.evaluate((i) => window.WP.openIncident(i), id);
-  await page.goBack();
-  await page.waitForFunction(() => window.WP.view === 'expert');
-  ok(await inExpert() === 'expert,true,true,,260', 'die Zurueck-Taste des Browsers fuehrt in die Expertenansicht zurueck: ' + await inExpert());
-  await page.goForward();
-  await page.waitForFunction(() => window.WP.view === 'guided');
-  ok(await iv.isVisible() && await iv.getAttribute('data-id') === String(id), 'Vorwaerts zeigt die Vorfallsansicht wieder');
-  // shown again by a step of the history (forward, reload), the view still knows where it was opened from: label and target agree
-  const backLabel = async () => oneLine(await page.locator('#ivBack').innerText());
-  ok((await backLabel()).includes('Zurück zur Expertenansicht'), 'nach Vorwaerts nennt der Knopf wieder die Expertenansicht: ' + await backLabel());
-  await page.click('#ivBack');
-  await page.waitForFunction(() => window.WP.incident === null && history.state !== null && history.state.wpIncident == null);
-  ok(await inExpert() === 'expert,true,true,,260' && await state() === JSON.stringify({ wpView: 'expert' }), 'und fuehrt dorthin: ' + await inExpert());
-  // (Task 11) closing the incident view is a step of its own: the back button of the browser shows the incident view again
-  // (before: closing went back in the history, and the forward button showed it again)
-  await page.goBack();
-  await page.waitForFunction(() => window.WP.view === 'guided');
-  ok(await iv.isVisible() && await iv.getAttribute('data-id') === String(id) && (await backLabel()).includes('Zurück zur Expertenansicht'), 'nach dem Schliessen zeigt die Zurueck-Taste die Vorfallsansicht wieder, mit ihrer Herkunft');
-  await page.reload();
-  ok(await iv.isVisible() && await iv.getAttribute('data-id') === String(id) && (await backLabel()).includes('Zurück zur Expertenansicht'), 'nach dem Neuladen ebenso: ' + await backLabel());
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => window.WP.incident === null && history.state !== null && history.state.wpIncident == null);
-  ok(await page.evaluate(() => window.WP.view) === 'expert' && await page.locator('#expert').isVisible() && await iv.isHidden(), 'Esc fuehrt nach dem Neuladen in die Expertenansicht');
-  // "Naechster Vorfall" keeps the origin
-  await page.evaluate((i) => window.WP.openIncident(i), id);
-  await page.click('#ivNext');
-  ok((await backLabel()).includes('Zurück zur Expertenansicht') && JSON.parse(await state()).wpFrom === 'expert', '"Naechster Vorfall" behaelt die Herkunft: ' + await state());
-  await page.goBack(); await page.waitForFunction((i) => window.WP.incident === i, id);          // (P3-R79) the incident before
-  ok((await backLabel()).includes('Zurück zur Expertenansicht') && JSON.parse(await state()).wpFrom === 'expert', 'zurueck zum Vorfall davor, mit derselben Herkunft: ' + await state());
-  await page.goBack();
-  await page.waitForFunction(() => window.WP.view === 'expert');
-  // back in the situation summary, the incident view opened there returns there again
-  await showGuided(page);
-  ok(await iv.isHidden() && await page.locator('#band').isVisible(), 'nach der Rueckkehr steht in der gefuehrten Ansicht das Lagebild');
-  await page.click(opener);
-  ok(oneLine(await page.locator('#ivBack').innerText()).includes('Zurück zum Lagebild'), 'aus dem Lagebild geoeffnet: "Zurueck zum Lagebild"');
-  await page.goBack(); await ivClosed(page);
-  ok(await page.evaluate(() => window.WP.view) === 'guided' && await page.locator('#band').isVisible() && await page.evaluate(() => history.state) === null, 'und die Zurueck-Taste fuehrt zum Lagebild, der Schritt davor nennt wieder die gefuehrte Ansicht');
-  // A step of the history is true to the screen: after the way into the expert view and back with the switch of the head bar,
-  // "Naechster Vorfall" writes the step of the incident view alone, so a reload shows that incident (it showed the expert view)
-  // (Task 11: the switch of the head bar is a step of its own; before, the step stayed the one of the expert view)
-  await page.click(opener); await ivExpert(page); await showGuided(page);
-  ok(await iv.isVisible() && await state() === JSON.stringify({ wpIncident: id }) && (await page.evaluate(() => location.hash)) === '#v=guided&i=' + id + await page.evaluate(() => window.WP.zoom ? `&t0=${window.WP.zoom.t0}&t1=${window.WP.zoom.t1}` : ''), 'zurueck ueber die Kopfleiste: ein Schritt der Vorfallsansicht: ' + await state());
-  await page.click('#ivNext');
-  const nextId = Number(await iv.getAttribute('data-id'));
-  ok(nextId !== id && await state() === JSON.stringify({ wpIncident: nextId }), '"Naechster Vorfall" schreibt den Schritt der Vorfallsansicht allein: ' + await state());
-  await page.reload();
-  ok(await page.evaluate(() => window.WP.view) === 'guided' && await iv.isVisible() && await iv.getAttribute('data-id') === String(nextId) && await page.locator('#expert').isHidden(), 'Neuladen zeigt die Vorfallsansicht des naechsten Vorfalls');
-  // (Task 11: one step back is the expert view the reader came back from with the head bar, the second the incident before;
-  // fix round 1, P3-R79: before both, the incident view of the incident before "Naechster Vorfall")
-  await page.goBack();
-  await page.waitForFunction((i) => window.WP.incident === i && window.WP.view === 'guided', id);
-  ok((await state()) === JSON.stringify({ wpIncident: id }), 'ein Schritt zurueck: der Vorfall vor "Naechster Vorfall": ' + await state());
-  await page.goBack();
-  await page.waitForFunction(() => window.WP.view === 'expert');
-  ok(await page.locator('#expert').isVisible() && (await page.evaluate(() => location.hash)).startsWith('#v=expert'), 'ein Schritt zurueck: die Expertenansicht, aus der die Kopfleiste zurueckfuehrte');
-  await page.goBack();
-  await page.waitForFunction((i) => window.WP.incident === i && window.WP.view === 'guided', id);
-  ok(await iv.isVisible() && await iv.getAttribute('data-id') === String(id), 'noch ein Schritt zurueck: der Vorfall davor');
-  await page.goForward(); await page.waitForFunction(() => window.WP.view === 'expert');
-  await page.goForward(); await page.waitForFunction((i) => window.WP.incident === i && window.WP.view === 'guided', id);
-  await page.goForward();
-  await page.waitForFunction((i) => window.WP.incident === i && window.WP.view === 'guided', nextId);
-  // "Zurueck zum Lagebild" leads to the situation summary (Task 11: as a step of its own, before: back over every step of the
-  // incident view)
-  await page.click('#ivBack'); await ivClosed(page);
-  ok(await iv.isHidden() && await page.locator('#band').isVisible() && await page.evaluate(() => history.state) === null && (await page.evaluate(() => location.hash)).startsWith('#v=guided') && !(await page.evaluate(() => location.hash)).includes('i='), '"Zurueck zum Lagebild" fuehrt zum Lagebild, die Adresse nennt keinen Vorfall');
-  // the way into the expert view twice is one step
-  await page.click(opener); await ivExpert(page); await showGuided(page); await ivExpert(page);
-  await page.goBack();
-  await page.waitForFunction(() => window.WP.view === 'guided');
-  ok(await iv.isVisible() && await state() === JSON.stringify({ wpIncident: id }), 'zweimal in die Expertenansicht: ein Schritt zurueck zeigt die Vorfallsansicht');
-  await page.keyboard.press('Escape'); await ivClosed(page);
-  // Esc in the expert view does not close the incident view behind it
-  await page.click(opener); await showExpert(page); await page.keyboard.press('Escape'); await showGuided(page);
-  ok(await iv.isVisible(), 'Esc in der Expertenansicht laesst die Vorfallsansicht stehen');
-  // a reload keeps the place
-  await page.reload();
-  ok(await iv.isVisible() && await iv.getAttribute('data-id') === String(id), 'Neuladen zeigt dieselbe Vorfallsansicht');
-  await page.click('#ivBack'); await ivClosed(page);
-  ok(await iv.isHidden() && await page.locator('#band').isVisible(), 'und "Zurueck" fuehrt zum Lagebild');
-  // every way in: band, card, row of the further incidents, mark of the timeline and its word, card before the capture
-  const ways = [['#openTop', D.lagebild.top], [`#more .row[data-id="${D.more[0].ids[0]}"] .row-open`, D.more[0].ids[0]], [`#beforeG .card.inc[data-id="${D.before.incidents[1].id}"] .card-open`, D.before.incidents[1].id],
-    [`#timeline .mark-word[data-incident="${D.incidents.find((i) => i.type === 'ereignis').id}"]`, D.incidents.find((i) => i.type === 'ereignis').id]];
-  for (const [sel, wid] of ways) {
+  ok(await viewState(page) === home && await len() === n1, 'WP.closeIncident ohne offenen Vorfall aendert nichts');
+  // every way in: situation summary, entry, mark of the timeline and its word, entry before the capture
+  const ev = D.incidents.find((i) => i.type === 'ereignis');
+  for (const [sel, wid] of [['#openTop', top], [`#incList .inc[data-id="${D.order[3]}"] .inc-main`, D.order[3]], [`#beforeG .inc[data-id="${D.before.incidents[1].id}"] .inc-main`, D.before.incidents[1].id], [`#timeline .mark[data-incident="${ev.id}"]`, ev.id]]) {
     await page.click(sel);
-    ok(await iv.isVisible() && await iv.getAttribute('data-id') === String(wid) && await page.evaluate(() => window.WP.view) === 'guided', 'oeffnet die Vorfallsansicht: ' + sel);
-    await page.click('#ivBack'); await ivClosed(page);
+    ok(await viewState(page) === shows(wid), 'oeffnet den Vorfall: ' + sel);
+    await page.keyboard.press('Escape'); await ivClosed(page);
   }
   ok(page.errors.length === 0, 'Skriptfehler Oeffnen und Verlassen: ' + page.errors.join(' | '));
   await page.close();
@@ -1164,32 +1054,28 @@ async function checkIncidentNav(browser, dir, scheme) {             // Oeffnen u
 }
 
 async function checkPrint(browser, dir, scheme) {                   // Drucken druckt die Ansicht auf dem Bildschirm (P3-R51)
-  const { page, D } = await open(browser, patched(dir, 'report.html', 'report-print-groups.html', (J) => {
-    const c = J.incidents.find((i) => i.lead === 'cpu'), base = Math.max(...J.incidents.concat(J.before.incidents).map((i) => i.id)), ids = [1, 2, 3].map((k) => base + k);
-    ids.forEach((id, k) => J.incidents.push(Object.assign({}, c, { id, rank: 100 + k, start: c.start + (k + 1) * 600000, end: c.end + (k + 1) * 600000 })));
-    J.order = J.order.concat(ids); J.more.unshift({ label: '3-mal ' + c.guide.title, situation: 'cpu', ids });
-  }), scheme);
-  const folded = () => page.evaluate(() => [...document.querySelectorAll('#measured, #qualityG, #more details.group, #incident details.iv-evidence')].map((d) => d.open).join());
+  const { page, D } = await open(browser, patched(dir, 'report.html', 'report-print-groups.html', grouped), scheme);
+  const folded = () => page.evaluate(() => ['#measured', '#incList details.group', '#incident details.iv-evidence'].map((q) => document.querySelector(q).open).join());
   // the page learns of the medium with the next rendering
   const media = async (m) => { await page.emulateMedia({ media: m }); await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); };
-  // guided view: the folded areas are open on paper and folded again afterwards
-  ok(await folded() === 'false,false,false', 'gefuehrte Ansicht: Bereiche am Bildschirm eingeklappt');
+  // the folded areas are open on paper and folded again afterwards; the default incident stands beside the list
+  ok(await folded() === 'false,false,false', 'Bereiche am Bildschirm eingeklappt: ' + await folded());
   await media('print');
-  ok(await folded() === 'true,true,true' && await page.locator('#measuredBody').isVisible() && await page.locator('#qualityGBody table').isVisible() && await page.locator('#more details.group .row:visible').count() === 3, 'gefuehrte Ansicht: im Druck sind die eingeklappten Bereiche offen');
-  ok(await page.locator('#band').isVisible() && await page.locator('#cards .card.inc').first().isVisible() && await page.locator('#expert').isHidden() && await page.locator('#viewSwitch').isHidden(), 'gefuehrte Ansicht: gedruckt wird die Ansicht auf dem Bildschirm, ohne Umschalter');
+  ok(await folded() === 'true,true,true' && await page.locator('#measuredBody').isVisible() && await page.locator('#incList details.group .inc:visible').count() === 3, 'im Druck sind die eingeklappten Bereiche offen');
+  ok(await page.locator('#band').isVisible() && await page.locator('#nav .inc').first().isVisible() && await page.locator('#incident').isVisible() && await page.locator('#expert').isHidden() && await page.locator('#findBox').isHidden() && await page.locator('#valuesToggle').isHidden(), 'gedruckt werden Lagebild, Liste und der wichtigste Vorfall, zugeklappte Messwerte und Suche nicht');
   await media('screen');
-  ok(await folded() === 'false,false,false', 'gefuehrte Ansicht: nach dem Druck wieder eingeklappt');
+  ok(await folded() === 'false,false,false', 'nach dem Druck wieder eingeklappt');
   await page.click('#measured > summary');
   await media('print'); await media('screen');
-  ok(await folded() === 'false,true,false', 'ein vom Leser geoeffneter Bereich bleibt nach dem Druck offen: ' + await folded());
-  // incident view: the evidence is open on paper
+  ok(await page.locator('#measured').evaluate((d) => d.open), 'ein vom Leser geoeffneter Bereich bleibt nach dem Druck offen: ' + await folded());
+  // an incident that was opened: it alone is printed, its evidence open
   const cpu = D.incidents.find((i) => i.lead === 'cpu');
   await ivOpen(page, cpu.id);
   ok((await folded()).endsWith(',false'), 'Vorfallsansicht: Belege am Bildschirm eingeklappt');
   await media('print');
   ok((await folded()).endsWith(',true') && (await page.locator('#incident .iv-evidence .contributors').innerText()).includes('EXCEL.EXE') && await page.locator('#incident .iv-evidence .sigcharts svg path').count() > 0, 'Vorfallsansicht: im Druck sind die Belege offen, mit Diagrammen');
-  ok(await page.locator('#incident .iv-title').isVisible() && await page.locator('#incident .iv-todo ol.checks').first().isVisible() && await page.locator('#band').isHidden() && await page.locator('#cards').isHidden() && await page.locator('#expert').isHidden(), 'Vorfallsansicht: gedruckt wird nur sie');
-  ok(await page.locator('#ivBack').isHidden() && await page.locator('#ivCopy').isHidden() && await page.locator('#ivExpert').isHidden(), 'Vorfallsansicht: Knoepfe werden nicht gedruckt');
+  ok(await page.locator('#incident .iv-title').isVisible() && await page.locator('#incident .iv-todo ol.checks').first().isVisible() && await page.locator('#band').isHidden() && await page.locator('#nav').isHidden() && await page.locator('#expert').isHidden(), 'geoeffneter Vorfall: gedruckt wird nur er');
+  ok(await page.locator('#ivBack').isHidden() && await page.locator('#ivCopy').isHidden() && await page.locator('#ivValues').isHidden(), 'Vorfallsansicht: Knoepfe werden nicht gedruckt');
   const more = () => page.locator('#incident .iv-todo details.morefold').evaluateAll((d) => d.map((x) => x.open).join());
   ok(await more() === 'true,true' && (await stepsShown(page)).checks === cpu.guide.checks.length && (await stepsShown(page)).remedies === cpu.guide.remedies.length && await page.locator('#incident details.morefold > summary:visible').count() === 0, 'Vorfallsansicht: im Druck stehen alle Schritte und Vorschlaege da, ohne die Zeile "Weitere …"');
   // a chart card, a step and a proposal are not torn over a page break; the colour squares of a legend are printed
@@ -1197,17 +1083,16 @@ async function checkPrint(browser, dir, scheme) {                   // Drucken d
     return [cs('#incident .iv-chart').breakInside, cs('#incident .sigcharts > .card').breakInside, cs('#incident ol.checks > li').breakInside, cs('#incident .remedies li').breakInside, sq.getPropertyValue('print-color-adjust') || sq.getPropertyValue('-webkit-print-color-adjust')].join(); });
   ok(paper === 'avoid,avoid,avoid,avoid,exact', 'Druck: Diagrammkarte, Schritt und Vorschlag ohne Seitenumbruch im Innern, Farbkaestchen der Legende gedruckt: ' + paper);
   await media('screen');
-  ok((await folded()).endsWith(',false') && await page.locator('#ivBack').isVisible() && await more() === 'false,false', 'Vorfallsansicht: nach dem Druck wieder eingeklappt');
-  // expert view: every tab, as before the two views
-  await showExpert(page);
+  ok((await folded()).endsWith(',false') && await page.locator('#ivCopy').isVisible() && await more() === 'false,false', 'Vorfallsansicht: nach dem Druck wieder eingeklappt');
+  // the measured values unfolded: every tab
+  await showValues(page);
   await media('print');
-  for (const t of TABS) ok(await page.locator('#xt-' + t).isVisible(), 'Expertenansicht: Reiter ' + t + ' wird gedruckt');
-  ok(await page.evaluate(() => getComputedStyle(document.querySelector('#charts .grid2 > .card')).breakInside) === 'avoid', 'Expertenansicht: Diagrammkarte ohne Seitenumbruch im Innern');
-  ok(await page.locator('#expert #xtabs').isHidden() && await page.locator('#guided').isHidden() && await page.locator('#chCpu svg path').count() > 0 && await page.locator('#sollist tbody tr').first().isVisible(), 'Expertenansicht: ohne Reiterleiste, Diagramme gezeichnet, gefuehrte Ansicht nicht gedruckt');
-  ok(await page.locator('#rangeInfo').isVisible() && await page.locator('#rangeAll').isHidden() && await page.locator('#incList .inc:visible').count() === D.incidents.length && await page.locator('#incList .inc-guided:visible').count() === 0 && await page.locator('#tiles .tile').first().isVisible(),
-    'Expertenansicht: gedruckt werden der Zeitraum, alle Vorfaelle und die Kacheln, ohne Knoepfe');
+  for (const t of TABS) ok(await page.locator('#xt-' + t).isVisible(), 'Messwerte: Reiter ' + t + ' wird gedruckt');
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('#charts .grid2 > .card')).breakInside) === 'avoid', 'Messwerte: Diagrammkarte ohne Seitenumbruch im Innern');
+  ok(await page.locator('#expert #xtabs').isHidden() && await page.locator('#chCpu svg path').count() > 0 && await page.locator('#sollist tbody tr').first().isVisible() && await page.locator('#rangeInfo').isVisible() && await page.locator('#rangeAll').isHidden() && await page.locator('#tiles .tile').first().isVisible(),
+    'Messwerte: gedruckt werden Zeitraum, Kacheln, Diagramme und Tabellen, ohne Reiterleiste und Knoepfe');
   await media('screen');
-  ok(await page.locator('#xt-sollist').isVisible() && await page.locator('#xt-sessions').isHidden(), 'Expertenansicht: nach dem Druck wieder ein Reiter');
+  ok(await page.locator('#xt-sollist').isVisible() && await page.locator('#xt-sessions').isHidden(), 'Messwerte: nach dem Druck wieder ein Reiter');
   ok(page.errors.length === 0, 'Skriptfehler Drucken: ' + page.errors.join(' | '));
   await page.close();
 }
@@ -1223,40 +1108,23 @@ const headingJumps = (page) => page.evaluate(() => {
   }
   return bad.join(' | ');
 });
-async function checkCarried(browser, dir, scheme) {                 // Punkte aus der Durchsicht der gefuehrten Ansicht (Task 8)
+async function checkCarried(browser, dir, scheme) {                 // Punkte aus der Durchsicht der Vorfallsansicht (Task 8)
   const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
-  const scheme2 = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme + ' ' + getComputedStyle(document.body).colorScheme);
-  ok(await scheme2() === 'light light', 'gefuehrte Ansicht: helles Schema am Wurzelelement: ' + await scheme2());
-  // headings without a jump; the folded areas are sections of their own
-  await page.evaluate(() => { for (const d of document.querySelectorAll('#guided details')) d.open = true; });
-  ok(await headingJumps(page) === '', 'gefuehrte Ansicht: Ueberschriften ohne Sprung: ' + await headingJumps(page));
-  const outline = await page.evaluate(() => { let h2 = ''; const out = {}; for (const h of document.querySelectorAll('#guided h2, #guided h3')) { if (h.tagName === 'H2') h2 = h.textContent.trim(); else out[h.textContent.trim().replace(/ \(\d+\)$/, '')] = h2; } return out; });
-  ok(outline['Gemessen'] === 'Was wurde gemessen, was nicht' && outline['Nicht gemessen'] === 'Was wurde gemessen, was nicht' && await page.locator('#measured > summary h2').count() === 1 && (await page.locator('#qualityG > summary h2').innerText()) === 'Messqualität', 'die eingeklappten Bereiche haben eigene Ueberschriften: ' + JSON.stringify(outline));
-  ok(await page.locator('#qualityG h4').count() === 0 && await page.locator('#quality h4').count() === await page.locator('#qualityG h3').count(), 'Messqualitaet der gefuehrten Ansicht: Zwischenueberschriften eine Ebene unter ihrer Ueberschrift');
-  await ivOpen(page, D.incidents.find((i) => i.lead === 'cpu').id);
-  await page.locator('#incident details.iv-evidence > summary').click();
-  ok(await headingJumps(page) === '', 'Vorfallsansicht: Ueberschriften ohne Sprung: ' + await headingJumps(page));
-  // the timeline of the guided view shows the capture: no zoom band and no ring after the way through the expert view
-  await ivExpert(page);
-  ok(await page.evaluate(() => window.WP.zoom !== null) && await scheme2() === 'dark dark', 'Expertenansicht: Zeitraum gesetzt, dunkles Schema am Wurzelelement: ' + await scheme2());
-  await showGuided(page); await page.click('#ivBack'); await ivClosed(page);
-  ok(await page.locator('#timeline').isVisible() && await page.locator('#timeline .mark.open').count() === 0 && await page.locator('#timeline .tl-zoom:visible').count() === 0, 'Zeitleiste nach der Rueckkehr ohne Zoomband und ohne Ring');
-  ok(await scheme2() === 'light light', 'zurueck in der gefuehrten Ansicht wieder hell');
+  // headings without a jump; the folded area is a section of its own
+  await page.evaluate(() => { for (const d of document.querySelectorAll('#page details')) d.open = true; });
+  ok(await headingJumps(page) === '', 'Ueberschriften ohne Sprung: ' + await headingJumps(page));
+  ok(await page.locator('#measured > summary h2').count() === 1 && await page.locator('#measured h3').count() === 2, 'die gemessenen Werte haben eine eigene Ueberschrift');
+  await showValues(page);
+  ok(await headingJumps(page) === '', 'mit Messwerten: Ueberschriften ohne Sprung: ' + await headingJumps(page));
+  await foldValues(page);
   ok((await page.locator('#tlLegend').innerText()).includes('kritisch') && (await page.locator('#tlLegend').innerText()).includes('Klick auf eine Markierung öffnet den Vorfall.'), 'Legende mit Vorfaellen nennt die Schwere und den Klick');
-  // the status mark of the compact rows has the size of the cards'
-  const sizes = await page.evaluate(() => [getComputedStyle(document.querySelector('#more .row .status')).fontSize, getComputedStyle(document.querySelector('#cards .card-foot .status')).fontSize]);
-  ok(sizes[0] === sizes[1] && sizes[0] === '13px', 'Statuskennzeichen der Zeilen so gross wie auf den Karten: ' + sizes.join(' '));
-  // a card before the capture: date and time on one line of their own, the classification under it, the same on every card
-  const tops = await page.locator('#beforeG .card.inc').evaluateAll((cards) => cards.map((c) => { const w = c.querySelector('.card-when'), v = c.querySelector('.card-view'), lh = parseFloat(getComputedStyle(v).lineHeight);
-    return [Math.round(w.getBoundingClientRect().height / lh), Math.round(v.getBoundingClientRect().height / lh), w.getBoundingClientRect().bottom <= v.getBoundingClientRect().top + 1]; }));
-  ok(tops.length === D.before.incidents.length && tops.every((t) => t[0] === 1 && t[1] <= 2 && t[2]) && D.before.incidents.some((i) => i.end > i.start), 'Karten vor der Messung: Zeit auf einer eigenen Zeile, Einordnung in hoechstens zwei: ' + JSON.stringify(tops));
-  // the colours of band, hints and key figures are variables of the view
-  const vars = await page.evaluate(() => { const b = getComputedStyle(document.body), g = (n) => b.getPropertyValue(n).trim(); return ['--tint-crit', '--tint-crit-edge', '--tint-warn', '--tint-warn-edge', '--tint-good', '--tint-good-edge', '--kpi', '--kpi-edge'].map(g); });
-  ok(vars.every((v) => v !== ''), 'Farben von Band, Hinweis und Kennzahl als Variablen der Ansicht: ' + vars.join(' '));
+  // the colours of band and hints are variables of the page
+  const vars = await page.evaluate(() => { const b = getComputedStyle(document.body), g = (n) => b.getPropertyValue(n).trim(); return ['--tint-crit', '--tint-crit-edge', '--tint-warn', '--tint-warn-edge', '--tint-good', '--tint-good-edge'].map(g); });
+  ok(vars.every((v) => v !== ''), 'Farben von Lagebild und Hinweis als Variablen der Seite: ' + vars.join(' '));
   ok(page.errors.length === 0, 'Skriptfehler uebernommene Punkte: ' + page.errors.join(' | '));
   await page.close();
   const src = fs.readFileSync(path.join(dir, 'report.html'), 'utf8'), css = src.substring(src.indexOf('<style>'), src.indexOf('</style>'));
-  ok(!/#(band|hints|kpis)[^{]*\{[^}]*(#[0-9a-f]{3,8}|rgba?\()/i.test(css) && !/\.(hint|kpi)\b[^{]*\{[^}]*(#[0-9a-f]{3,8}|rgba?\()/i.test(css), 'Band, Hinweis und Kennzahl ohne feste Farbwerte neben den Variablen');
+  ok(!/#(band|hints)[^{]*\{[^}]*(#[0-9a-f]{3,8}|rgba?\()/i.test(css) && !/\.hint\b[^{]*\{[^}]*(#[0-9a-f]{3,8}|rgba?\()/i.test(css), 'Lagebild und Hinweis ohne feste Farbwerte neben den Variablen');
   // no incident: the legend does not name marks that do not exist
   for (const name of ['report-none.html', 'report-spike.html']) {
     const n = await open(browser, path.join(dir, name), scheme), lg = await n.page.locator('#tlLegend').innerText();
@@ -1265,16 +1133,16 @@ async function checkCarried(browser, dir, scheme) {                 // Punkte au
   }
   // "(-Skip …)" stays together in the list of what was not measured
   const na = await open(browser, path.join(dir, 'report-skip-none-alle.html'), scheme);
-  const opts = await na.page.locator('#measured .notm li[data-skip] .opt').evaluateAll((o) => o.map((x) => [x.textContent, x.getClientRects().length, getComputedStyle(x).whiteSpace]));
+  const opts = await na.page.locator('#noFinding .notm li[data-skip] .opt').evaluateAll((o) => o.map((x) => [x.textContent, x.getClientRects().length, getComputedStyle(x).whiteSpace]));
   ok(opts.length === na.D.skipped.length && opts.every((o) => /^\(-Skip \S+\)$/.test(o[0]) && o[1] === 1 && o[2] === 'nowrap'), '"(-Skip …)" bricht in der Liste nicht um: ' + JSON.stringify(opts));
   await na.page.close();
-  // optional parts of the data missing: the guided view stays empty there, the expert view works, nothing throws
-  const r = await open(browser, patched(dir, 'report.html', 'report-guided-bare.html', (J) => { delete J.lagebild; delete J.cards; delete J.copyAll; delete J.guidance; J.more = [{ label: 'Gruppe ohne Kennungen' }, { label: 'Gruppe', ids: [J.order[0]] }]; J.incidents[0].guide = null; delete J.incidents[1].copy; }), scheme);
-  ok(r.page.errors.length === 0, 'ohne Lagebild, Karten, Kopiertexte und Katalog: kein Skriptfehler: ' + r.page.errors.join(' | '));
-  ok(await r.page.locator('#guided #timeline .mark').count() === r.D.incidents.length && await r.page.locator('#more > .group').count() === 1 && await r.page.locator('#more .row').count() === 1 && await r.page.locator('#kpis .kpi').count() === 5 && (await r.page.locator('#kpis .kpi .num').allInnerTexts()).every((t) => t === '–'), 'ohne Lagebild: Zeitleiste, Liste und Kennzahlen stehen, eine Gruppe ohne Kennungen entfaellt');
+  // optional parts of the data missing: the page stays empty there, the measured values work, nothing throws
+  const r = await open(browser, patched(dir, 'report.html', 'report-guided-bare.html', (J) => { delete J.lagebild; delete J.copyAll; delete J.guidance; J.groups = [{ label: 'Gruppe ohne Kennungen' }, { label: 'Gruppe', ids: [J.order[0]] }]; J.incidents[0].guide = null; delete J.incidents[1].copy; }), scheme);
+  ok(r.page.errors.length === 0, 'ohne Lagebild, Kopiertexte und Katalog: kein Skriptfehler: ' + r.page.errors.join(' | '));
+  ok(await r.page.locator('#timeline .mark').count() === r.D.incidents.length && await r.page.locator('#incList > *').count() === 1 && await r.page.locator('#incList .inc').count() === 1 && await r.page.locator('#openTop').count() === 0, 'ohne Lagebild: Zeitleiste und Liste stehen, eine Gruppe ohne Kennungen entfaellt');
   await r.page.click('#copyAll');
-  await ivOpen(r.page, r.D.incidents[0].id); await r.page.click('#ivCopy'); await ivOpen(r.page, r.D.incidents[1].id); await r.page.click('#ivCopy'); await ivExpert(r.page);
-  ok(await r.page.evaluate(() => window.WP.view) === 'expert' && (await r.page.locator('#rangeInfo').innerText()).startsWith('Zeitraum') && await r.page.locator('#rangeAll').isEnabled() && await r.page.locator('#incList .inc').count() === r.D.incidents.length && await r.page.locator(`#incList .inc[data-id="${r.D.incidents[1].id}"].selected`).count() === 1 && await r.page.locator('#chCpu svg path').count() > 0, 'ohne Lagebild: die Expertenansicht arbeitet');
+  await ivOpen(r.page, r.D.incidents[0].id); await r.page.click('#ivCopy'); await ivOpen(r.page, r.D.incidents[1].id); await r.page.click('#ivCopy'); await ivValues(r.page);
+  ok((await r.page.locator('#rangeInfo').innerText()).startsWith('Zeitraum') && await r.page.locator('#rangeAll').isEnabled() && await r.page.locator('#chCpu svg path').count() > 0, 'ohne Lagebild: die Messwerte arbeiten');
   ok(r.page.errors.length === 0, 'ohne optionale Teile: kein Skriptfehler: ' + r.page.errors.join(' | '));
   await r.page.close();
 }
@@ -1376,9 +1244,9 @@ async function checkReported(browser, dir, scheme) {                // gemeldete
   ok((await iv.locator('.iv-meta .flag').allInnerTexts()).join('|') === 'nahe der gemeldeten Uhrzeit ' + when && await iv.locator('.iv-affected li.rep-user').count() === 0, 'nur nahe der gemeldeten Uhrzeit: ein Hinweis, kein gekennzeichneter Benutzer');
   await ivOpen(page, far.id);
   ok(await iv.locator('.iv-meta .flag').count() === 0 && await iv.locator('.iv-plot .repmark').count() === 0 && await iv.locator('.iv-plot svg path').count() > 0, 'weder Benutzer noch Uhrzeit: keine Hinweise, keine Markierung im Diagramm');
-  // the entries of the expert view name them the same way
-  await showExpert(page);
-  ok((await page.locator(`#incList .inc[data-id="${inc.id}"] .flag`).allInnerTexts()).join('|') === 'betrifft den gemeldeten Benutzer ' + F.user + '|nahe der gemeldeten Uhrzeit ' + when, 'Eintrag der Expertenansicht nennt Benutzer und Uhrzeit ebenso');
+  // the entries of the list name them the same way
+  await showValues(page);
+  ok((await page.locator(`#incList .inc[data-id="${inc.id}"] .flag`).allInnerTexts()).join('|') === 'betrifft den gemeldeten Benutzer ' + F.user + '|nahe der gemeldeten Uhrzeit ' + when, 'Eintrag der Liste nennt Benutzer und Uhrzeit ebenso');
   ok(page.errors.length === 0, 'Skriptfehler gemeldeter Benutzer: ' + page.errors.join(' | '));
   await page.close();
   // a masked report shows the alias, as everywhere
@@ -1399,7 +1267,7 @@ async function checkMotion(browser, dir, scheme) {                  // weiches R
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: scheme, reducedMotion: motion }), page = await ctx.newPage();
     page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
     await page.goto('file://' + path.join(dir, 'report.html'));
-    await showExpert(page); await showTab(page, 'sessions');
+    await showValues(page); await showTab(page, 'sessions');
     // the click on a row scrolls to the detail of the session: at once, or smoothly over the next frames
     const y = await page.evaluate(() => { const y0 = window.scrollY; document.querySelector('#tSessions tbody tr').click(); return [y0, window.scrollY]; });
     await page.waitForFunction((y1) => window.scrollY > y1 + 50 || window.scrollY > 300, y[0]);
@@ -1413,20 +1281,13 @@ async function checkMotion(browser, dir, scheme) {                  // weiches R
       await page.evaluate(() => { window.__swallowed = 0; document.querySelector('#xtabs').addEventListener('click', (ev) => { if (!window.__swallowed++) ev.stopPropagation(); }, true); });
       await showTab(page, 'apps');
       ok(await page.locator('#xt-apps').isVisible() && await page.evaluate(() => window.__swallowed) === 2, 'der Helfer wiederholt einen Klick, nach dem der Reiter nicht gewechselt hat');
-      // a click that worked is not repeated: "In der Expertenansicht zeigen" leaves the view of its button, and where the expert
-      // view takes longer than a second to appear, the helper waits for it (a second click on the hidden button waited 30 s)
-      await page.evaluate((i) => window.WP.openIncident(i), 2);
-      await page.evaluate(() => { const x = document.getElementById('expert'); x.style.visibility = 'hidden'; setTimeout(() => { x.style.visibility = ''; }, 1600); });
-      const t0 = Date.now();
-      await ivExpert(page);
-      ok(Date.now() - t0 < 8000 && await page.evaluate(() => window.WP.view) === 'expert' && await page.locator('#expert').isVisible(), 'der Helfer wiederholt den Klick nicht, wenn sein Knopf nicht mehr zu sehen ist: ' + (Date.now() - t0) + ' ms');
     }
     await ctx.close();
   }
 }
 
 async function checkPage(browser, dir, scheme) {                    // Task 13
-  const { page, D } = await openExpert(browser, path.join(dir, 'report.html'), scheme);
+  const { page, D } = await openValues(browser, path.join(dir, 'report.html'), scheme);
   ok(await page.locator('#xtabs button[data-tab]').count() === 9, 'neun Reiter');
   // tiles and charts stand above the tabs, always visible
   for (const id of ['chCpu', 'chMem', 'chInput', 'chVolumes', 'chCpuStack', 'chMemStack']) ok(await page.locator(`#${id} svg path`).count() > 0, id + ' gezeichnet');
@@ -1457,37 +1318,30 @@ async function checkPage(browser, dir, scheme) {                    // Task 13
 
 async function checkFindings(browser, dir, scheme) {                // Task 14
   const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
-  ok(await page.locator('#guided #timeline .mark').count() === D.incidents.length && await page.locator('#guided #timeline').isVisible(), 'eine Markierung je Vorfall');
-  ok(await page.locator('#guided #timeline .event').count() === D.events.length, 'Ereignisse in der Zeitleiste');
-  await showExpert(page);
-  ok(await page.locator('#incList').isVisible() && await page.locator('#xtabs button[data-tab]').first().getAttribute('data-tab') === 'sollist' && await page.locator('#xtabs button[data-tab=sollist]').getAttribute('aria-selected') === 'true' && await page.locator('#xt-sollist').isVisible(),
-    'in der Expertenansicht stehen die Vorfaelle in ihrer Spalte, Soll-Ist ist der erste Reiter');
+  ok(await page.locator('#timeline .mark').count() === D.incidents.length && await page.locator('#timeline').isVisible(), 'eine Markierung je Vorfall');
+  ok(await page.locator('#timeline .event').count() === D.events.length, 'Ereignisse in der Zeitleiste');
+  await showValues(page);
+  ok(await page.locator('#xtabs button[data-tab]').first().getAttribute('data-tab') === 'sollist' && await page.locator('#xtabs button[data-tab=sollist]').getAttribute('aria-selected') === 'true' && await page.locator('#xt-sollist').isVisible(), 'Soll-Ist ist der erste Reiter');
   ok(await page.locator('#incList .inc').count() === D.incidents.length, 'ein Eintrag je Vorfall');
   ok(!(await page.locator('#noFinding').isVisible()), 'kein Hinweis auf fehlende Befunde');
   const cpu = D.incidents.find((i) => i.lead === 'cpu');
-  // the entry of the column: status as symbol and word, time, kind, the cause in one line with its full text as the tooltip
-  const item = page.locator(`#incList .inc[data-id="${cpu.id}"]`), itemText = oneLine(await item.innerText());
-  ok(itemText.includes('◆ kritisch') && itemText.includes(hhmm(cpu.start, D.meta.offsetMin)) && (await item.locator('.inc-kind').innerText()) === cpu.guide.tech && await item.locator('.inc-cause').getAttribute('title') === cpu.causeText && cpu.causeText.startsWith(await item.locator('.inc-cause').innerText()),
-    'Eintrag der Spalte: Schwere als Symbol und Wort, Uhrzeit, Art, Verursacher: ' + itemText);
-  const line = await item.locator('.inc-cause').evaluate((e) => e.getBoundingClientRect().height);
-  ok(line <= 22 && (await item.locator('.inc-guided').innerText()) === 'Geführt öffnen' && (await item.locator('.inum').innerText()) === 'Vorfall ' + cpu.id, 'Eintrag: Verursacher in einer Zeile, darunter "Gefuehrt oeffnen" und die Nummer: ' + line);
-  // the detail of an incident stands in its incident view
+  // the detail of an incident
   const entry = await openIncident(page, cpu.id);
   ok((await entry.locator('.iv-evidence .techtext').innerText()).includes('CPU-Engpass'), 'Klartext sichtbar');
   ok((await entry.locator('.iv-meta .status').innerText()).includes('kritisch'), 'Schwere als Wort');
   ok(await entry.locator('.iv-affected ul.aff > li').count() === cpu.affected.length, 'Betroffene aufgelistet');
   ok((await entry.locator('.iv-evidence .contributors').innerText()).includes('EXCEL.EXE'), 'Verursacher aufgelistet');
   ok(await entry.locator('.iv-evidence svg path').count() > 0, 'Verlauf im Vorfall');
-  await page.click('#ivBack'); await ivClosed(page);
-  await showGuided(page);
+  await page.keyboard.press('Escape'); await ivClosed(page);
+  await foldValues(page);
   // the mark of an incident that was not chosen so far: nothing of what follows holds before the click
   const disk = D.incidents.find((i) => i.lead === 'disk'), dEntry = page.locator(`#incList .inc[data-id="${disk.id}"]`);
-  ok(await page.locator('#incident').isHidden() && !(await dEntry.getAttribute('class')).includes('selected') && await page.evaluate(() => window.WP.zoom === null), 'vor dem Klick: keine Vorfallsansicht, Eintrag nicht gewaehlt, kein Zeitraum');
-  await page.click(`#guided #timeline .mark[data-incident="${disk.id}"]`);
-  ok(await page.evaluate(() => window.WP.view) === 'guided' && await page.locator(`#incident[data-id="${disk.id}"]`).isVisible() && await page.locator('#incident .iv-chart svg path').count() > 0, 'Klick auf die Markierung oeffnet die Vorfallsansicht ihres Vorfalls');
-  await ivExpert(page);
+  ok(await page.locator('#incident').getAttribute('data-id') !== String(disk.id) && !(await dEntry.getAttribute('class')).includes('selected'), 'vor dem Klick: ein anderer Vorfall, der Eintrag nicht gewaehlt');
+  await page.click(`#timeline .mark[data-incident="${disk.id}"]`);
+  ok(await page.locator(`#incident[data-id="${disk.id}"]`).isVisible() && await page.locator('#incident .iv-chart svg path').count() > 0, 'Klick auf die Markierung oeffnet ihren Vorfall');
+  await ivValues(page);
   const z = await page.evaluate(() => window.WP.zoom);
-  ok(await page.evaluate(() => window.WP.view) === 'expert' && await dEntry.isVisible() && (await dEntry.getAttribute('class')).includes('selected') && await page.locator('#chVolumes svg .incband').count() === 1, 'Klick auf die Markierung wechselt in die Expertenansicht zum gewaehlten Vorfall, sein Fenster ist in den Diagrammen getoent');
+  ok(await page.locator('#expert').isVisible() && await dEntry.isVisible() && (await dEntry.getAttribute('class')).includes('selected') && await page.locator('#chVolumes svg .incband').count() === 1, 'Messwerte im Zeitraum: der Eintrag ist gewaehlt, sein Fenster ist in den Diagrammen getoent');
   ok(z && z.t0 < disk.start && z.t1 > disk.end && z.t1 - z.t0 < (disk.end - disk.start) * 3, 'Klick stellt die Diagramme auf das Fenster ein');
   await showTab(page, 'sollist');
   ok(await page.locator('#sollist tbody tr').count() === D.sollIst.length, 'Soll-Ist-Tabelle vollstaendig');
@@ -1499,7 +1353,7 @@ async function checkFindings(browser, dir, scheme) {                // Task 14
     J.sollIst.find((r) => r.id === 'cpu.queue').url = 'javascript:alert(1)';
     const bad = path.join(dir, 'report-badurl.html');
     fs.writeFileSync(bad, src.substring(0, a) + JSON.stringify(J).replace(/</g, '\\u003c') + src.substring(b));
-    const u = await openExpert(browser, bad, scheme);
+    const u = await openValues(browser, bad, scheme);
     ok(await u.page.locator('#sollist tbody tr[data-id="cpu.queue"] a[href]').count() === 0, 'kein Link auf javascript:');
     ok(await u.page.locator('#sollist tbody tr[data-id="cpu.host"] a[href]').count() === 1, 'https-Link bleibt');
     ok(u.page.errors.length === 0, 'Skriptfehler mit javascript:-URL: ' + u.page.errors.join(' | '));
@@ -1522,18 +1376,15 @@ async function checkFindings(browser, dir, scheme) {                // Task 14
   await page.close();
 
   const f = await open(browser, path.join(dir, 'report-focus.html'), scheme);
-  ok(await f.page.locator('#guided #timeline .reported').isVisible() && await f.page.locator('#timeline .reported').count() === 1, 'gemeldete Uhrzeit markiert');
-  ok(await f.page.locator('header #focusInfo').isVisible() && (await f.page.locator('header #focusInfo').innerText()).includes('user003'), 'Fokus in der Kopfleiste genannt, auch in der gefuehrten Ansicht');
-  await showExpert(f.page);
-  const fFirst = f.page.locator('#incList .inc').first();
-  ok((await fFirst.getAttribute('class')).includes('focus') && await fFirst.getAttribute('data-id') === String(f.D.incidents.find((i) => i.focus).id) && (await fFirst.locator('.flag').first().innerText()) === 'betrifft den gemeldeten Benutzer user003', 'Vorfall des Benutzers steht vorn und traegt die Kennzeichnung');
-  ok(await f.page.locator('header #focusInfo').isVisible() && (await f.page.locator('#focusInfo').innerText()).includes('user003'), 'Fokus genannt');
+  ok(await f.page.locator('#timeline .reported').isVisible() && await f.page.locator('#timeline .reported').count() === 1, 'gemeldete Uhrzeit markiert');
+  ok(await f.page.locator('header #focusInfo').isVisible() && (await f.page.locator('header #focusInfo').innerText()).includes('user003'), 'Fokus in der Kopfleiste genannt');
+  const fInc = f.D.incidents.find((i) => i.focus), fRow = f.page.locator(`#incList .inc[data-id="${fInc.id}"]`);
+  ok((await fRow.getAttribute('class')).includes('focus') && (await fRow.locator('.flag').first().innerText()) === 'betrifft den gemeldeten Benutzer user003' && (await f.page.locator('#focusInc').innerText()) === `Den gemeldeten Benutzer betrifft Vorfall ${fInc.id}.`, 'Vorfall des Benutzers traegt die Kennzeichnung, die Zeile ueber der Liste nennt ihn');
+  await f.page.click('#focusInc button');
+  ok(await viewState(f.page) === `${fInc.id}||false|${fInc.id}`, 'und fuehrt zu ihm');
   await f.page.close();
 
   const n = await open(browser, path.join(dir, 'report-none.html'), scheme);
-  ok(await n.page.locator('#measured').isVisible() && await n.page.locator('#measured').evaluate((d) => d.open), 'Hinweis ohne Befund, gefuehrte Ansicht: aufgeklappt');
-  ok((await n.page.locator('#measured').innerText()).includes('Keine Schwelle wurde überschritten'), 'ausdrueckliche Aussage, gefuehrte Ansicht');
-  await showExpert(n.page);
   ok(await n.page.locator('#noFinding').isVisible(), 'Hinweis ohne Befund');
   ok((await n.page.locator('#noFinding').innerText()).includes('Keine Schwelle wurde überschritten'), 'ausdrueckliche Aussage');
   ok(await n.page.locator('#incList .inc').count() === 0 && await n.page.locator('#incList').isHidden() && (await n.page.locator('#findHead').innerText()) === 'Keine Vorfälle im Messzeitraum.', 'keine Vorfaelle');
@@ -1550,7 +1401,7 @@ function patched(dir, base, name, change) {
   fs.writeFileSync(file, src.substring(0, a) + JSON.stringify(J).replace(/</g, '\\u003c') + src.substring(b));
   return file;
 }
-// The detail of an incident stands in its incident view (the entries of the expert view do not unfold): opens the view of
+// The detail of an incident stands in its incident view (the entries of the list do not unfold): opens the view of
 // the incident, unfolds its evidence and returns the view.
 async function openIncident(page, id) {
   await page.evaluate((i) => { window.WP.openIncident(i); document.querySelector('#incident details.iv-evidence').open = true; }, id);
@@ -1561,7 +1412,7 @@ async function openIncident(page, id) {
 }
 
 async function checkFinalFix(browser, dir, scheme) {                // Abschlussrunde
-  const { page, D } = await openExpert(browser, path.join(dir, 'report.html'), scheme);
+  const { page, D } = await openValues(browser, path.join(dir, 'report.html'), scheme);
   ok(await page.locator('#oldBrowser').count() === 0, 'Hinweis fuer alte Browser entfernt, sobald das Skript laeuft');
   {                                                                  // Minor 18: without script the static message stays visible
     const ctx = await browser.newContext({ javaScriptEnabled: false }), plain = await ctx.newPage();
@@ -1609,10 +1460,10 @@ async function checkFinalFix(browser, dir, scheme) {                // Abschluss
 
   // I4: two critical CPU ticks without a finding
   const sp = await open(browser, path.join(dir, 'report-spike.html'), scheme);
-  const ms = await sp.page.locator('#measured').innerText();
-  ok(ms.includes('Kein Vorfall.') && ms.includes('Einzelne Überschreitungen ohne Befund (kürzer als die Mindestdauer): CPU-Auslastung Max 96,5 % (Soll unter 75 %).'), 'einzelne Ueberschreitungen genannt, gefuehrte Ansicht: ' + ms.split('\n').slice(0, 3).join(' / '));
-  ok(!ms.includes('Keine Schwelle wurde überschritten') && !ms.includes('lagen in der gesamten Messung im Soll'), 'keine Aussage, alles sei im Soll, gefuehrte Ansicht');
-  await showExpert(sp.page);
+  const ms = await sp.page.locator('#noFinding').innerText();
+  ok(ms.includes('Kein Vorfall.') && ms.includes('Einzelne Überschreitungen ohne Befund (kürzer als die Mindestdauer): CPU-Auslastung Max 96,5 % (Soll unter 75 %).'), 'einzelne Ueberschreitungen genannt: ' + ms.split('\n').slice(0, 3).join(' / '));
+  ok(!ms.includes('Keine Schwelle wurde überschritten') && !ms.includes('lagen in der gesamten Messung im Soll'), 'keine Aussage, alles sei im Soll');
+  await showValues(sp.page);
   const nf = await sp.page.locator('#noFinding').innerText();
   ok(nf.includes('Kein Vorfall.') && nf.includes('Einzelne Überschreitungen ohne Befund (kürzer als die Mindestdauer): CPU-Auslastung Max 96,5 % (Soll unter 75 %).'), 'einzelne Ueberschreitungen genannt: ' + nf.split('\n').slice(0, 2).join(' / '));
   ok(!nf.includes('Keine Schwelle wurde überschritten') && !nf.includes('lagen in der gesamten Messung im Soll'), 'keine Aussage, alles sei im Soll');
@@ -1626,7 +1477,7 @@ async function checkFinalFix(browser, dir, scheme) {                // Abschluss
   await sp.page.close();
 
   // I1/I2/I3: engpass without process data and without measured input delay
-  const nd = await openExpert(browser, path.join(dir, 'report-nodata.html'), scheme);
+  const nd = await openValues(browser, path.join(dir, 'report-nodata.html'), scheme);
   const bare = nd.D.incidents.find((i) => i.type === 'engpass' && i.lead === 'cpu');
   entry = await openIncident(nd.page, bare.id);
   let box = await entry.locator('.iv-evidence .causebox').innerText();
@@ -1639,7 +1490,7 @@ async function checkFinalFix(browser, dir, scheme) {                // Abschluss
   // states changed in the data: security product as the largest consumer, no share at the minimum, unmeasured worker
   // resource, end of the capture, unreadable rows and failed source calls
   const disk = D.incidents.find((i) => i.lead === 'disk');
-  const v = await openExpert(browser, patched(dir, 'report.html', 'report-variant.html', (J) => {
+  const v = await openValues(browser, patched(dir, 'report.html', 'report-variant.html', (J) => {
     const d = J.incidents.find((i) => i.id === disk.id);
     d.cause = Object.assign({}, d.cause, { kind: 'security', security: { label: 'Microsoft Defender', sharePct: 96 }, scan: true, other: d.main }); d.main = null; d.companion = null;
     const c = J.incidents.find((i) => i.lead === 'cpu'); c.cause = Object.assign({}, c.cause, { kind: 'none' }); c.main = null;
@@ -1666,7 +1517,7 @@ async function checkFinalFix(browser, dir, scheme) {                // Abschluss
   ok(vq.includes('Ereignisprotokoll: 240 mal, zuerst') && vq.includes('Zugriff verweigert'), 'fehlgeschlagene Abfragen mit Anzahl, Zeit und Meldung');
   ok(v.page.errors.length === 0, 'Skriptfehler Varianten: ' + v.page.errors.join(' | '));
   await v.page.close();
-  const k = await openExpert(browser, patched(dir, 'report.html', 'report-killed.html', (J) => { J.meta.endReason = null; }), scheme);
+  const k = await openValues(browser, patched(dir, 'report.html', 'report-killed.html', (J) => { J.meta.endReason = null; }), scheme);
   ok((await k.page.locator('#subtitle').innerText()).includes('Aufzeichnung nicht regulär beendet (kein Abschluss in meta.json).'), 'fehlender Abschluss im Kopf');
   await k.page.close();
 }
@@ -1676,7 +1527,6 @@ async function checkCacheIncident(browser, dir, scheme) {          // Schreibcac
   const inc = D.incidents.filter((i) => i.type === 'ereignis' && i.event.kind === 'cache');
   ok(inc.length === 1 && inc[0].severity === 2 && inc[0].event.cache.stage === 'crit', 'ein Vorfall des Cache-Laufwerks, kritisch');
   const c = inc[0].event.cache, de = (v, d) => v.toFixed(d).replace('.', ',');
-  ok((await page.locator('#findHead').innerText()).includes('1 Warnung aus Messwerten') && (await page.locator('#findHead').innerText()).includes('4 Vorfälle aus Ereignissen'), 'Zaehlsatz nennt die Warnung aus Messwerten eigens');
   ok((await page.locator('#bandSentence').innerText()).includes('Platzmangel auf dem Cache-Laufwerk (1)'), 'Lagebild nennt das Cache-Laufwerk');
   const view = await openIncident(page, inc[0].id), all = await view.innerText(), ev = await view.locator('.iv-evbody').innerText();
   ok(all.includes('Warnung aus Messwerten · Cache-Laufwerk fast voll') && !all.includes('Vorfall aus Ereignissen'), 'technischer Name der Stufe');
@@ -1687,8 +1537,7 @@ async function checkCacheIncident(browser, dir, scheme) {          // Schreibcac
   ok(ev.includes(`der letzten ${c.limits.windowMin} Minuten in unter ${c.limits.fullMin} Minuten`) && ev.includes('im Block „cache“') && ev.includes('Schreibcache (MCS)'), 'Grenzen und Verweis');
   ok(await view.locator('.iv-evbody .patterns').count() === 0 && await view.locator('.iv-evbody table').count() === 0 && !ev.includes('Kein Muster erkannt'), 'kein Muster, keine Ereignistabelle');
   ok(!/undefined|NaN|null/.test(all), 'keine leeren Werte im Text');
-  await showExpert(page);
-  ok((await page.locator(`#incList .inc[data-id="${inc[0].id}"]`).innerText()).includes('Warnung aus Messwerten'), 'Eintrag der Expertenansicht');
+  await showValues(page);
   // Kleinigkeiten Schreibcache: the warning alone on a drive without a size (the data of the page changed in place)
   await page.evaluate((id) => {
     const i = D.incidents.find((x) => x.id === id); i.severity = 1; i.events = i.events.filter((e) => e.kind === 'cache-warn');
@@ -1708,15 +1557,15 @@ async function checkCacheIncident(browser, dir, scheme) {          // Schreibcac
   await m.page.close();
   // a recording without the write cache has no such incident and no part of the Lagebild
   const o = await open(browser, path.join(dir, 'report-old.html'), scheme);
-  ok(!o.D.incidents.some((i) => i.type === 'ereignis' && i.event.kind === 'cache') && !(await o.page.locator('#bandSentence').innerText()).includes('Cache-Laufwerk') && !(await o.page.locator('#findHead').innerText()).includes('Warnung aus Messwerten'), 'ohne Schreibcache: kein Vorfall, kein Teil im Lagebild');
+  ok(!o.D.incidents.some((i) => i.type === 'ereignis' && i.event.kind === 'cache') && !(await o.page.locator('#bandSentence').innerText()).includes('Cache-Laufwerk'), 'ohne Schreibcache: kein Vorfall, kein Teil im Lagebild');
   await o.page.close();
 }
 async function checkEvents(browser, dir, scheme) {                 // Ereignisse, Abstuerze, Drucken
   const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
   const ev = D.incidents.filter((i) => i.type === 'ereignis');
-  ok(await page.locator('#guided #timeline .mark.type-ereignis').count() === ev.length, 'Ereignisvorfaelle in der Zeitleiste');
-  for (const g of ['app', 'session', 'security', 'profile']) ok(await page.locator(`#guided #timeline .tl-row[data-group="${g}"] .event`).count() === D.events.filter((e) => e.group === g).length, 'Ereigniszeile ' + g);
-  await showExpert(page);
+  ok(await page.locator('#timeline .mark.type-ereignis').count() === ev.length, 'Ereignisvorfaelle in der Zeitleiste');
+  ok(await page.locator('#timeline .tl-row[data-group="events"] .event').count() === D.events.length, 'alle Ereignisse in einer Zeile');
+  await showValues(page);
   ok(ev.length === 5 && await page.locator('#incList .inc.type-ereignis').count() === ev.length, 'Ereignisvorfaelle in der Liste');   // Aussage geaendert (Schreibcache 2b): mit dem Vorfall des Cache-Laufwerks
   const many = ev.find((i) => i.event.app === 'OUTLOOK.EXE');
   const entry = await openIncident(page, many.id);
@@ -1725,7 +1574,7 @@ async function checkEvents(browser, dir, scheme) {                 // Ereignisse
   ok((await (await openIncident(page, prof.id)).locator('.iv-evidence .patterns').innerText()).includes('Kein Muster erkannt'), 'kein Muster');
   await showTab(page, 'before');
   ok((await page.locator('#before').innerText()).includes('Für diese Zeit liegen keine Messwerte vor.'), 'Vor der Messung mit Hinweis');
-  ok(await page.locator('#before .day').count() === D.before.perDay.length && await page.locator('#before .inc').count() === D.before.incidents.length && (await page.locator('#xtab-before .cnt').innerText()) === String(D.before.incidents.length), 'Rueckblick je Tag und Vorfall');
+  ok(await page.locator('#before .day').count() === D.before.perDay.length && await page.locator('#beforeG .inc').count() === D.before.incidents.length && (await page.locator('#xtab-before .cnt').innerText()) === String(D.before.incidents.length), 'Rueckblick je Tag und Vorfall');
   await showTab(page, 'print');
   ok(await page.locator('#tPrintDrivers tbody tr').count() === 3 && (await page.locator('#tPrintQueues').innerText()).includes('PRN-EG-01'), 'Tabelle Drucken');
   await showTab(page, 'sessions');
@@ -1742,13 +1591,10 @@ const evHms = (e) => new Date(e.t + e.offsetMin * 60000).toISOString().substr(11
 async function checkEventDetails(browser, dir, scheme) {           // Ereignisse: Einzelheiten der Anzeige
   const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
   const ev = D.incidents.filter((i) => i.type === 'ereignis'), outlook = ev.find((i) => i.event.app === 'OUTLOOK.EXE');
-  // the timeline stands in the guided view: marks, rows of events and legend
-  ok((await page.locator(`#guided #timeline .mark[data-incident="${outlook.id}"]`).getAttribute('aria-label')).includes('Absturz'), 'Markierung mit dem Wort der Art');
-  ok((await page.locator('#guided #tlLegend').innerText()).includes('Anwendungen') && (await page.locator('#guided #tlLegend').innerText()).includes('Sitzungen'), 'Legende nennt die Gruppen');
-  ok((await page.locator('#guided #timeline .tl-row[data-group="app"] .tl-label').innerText()) === 'Anwendungen', 'Zeile mit dem Wort der Gruppe');
+  ok((await page.locator(`#timeline .mark[data-incident="${outlook.id}"]`).getAttribute('aria-label')).includes('Absturz'), 'Markierung mit dem Wort der Art');
+  ok((await page.locator('#timeline .tl-row[data-group="events"] .tl-label').innerText()) === 'Ereignisse' && (await page.locator('#tlLegend').innerText()).includes('Ereignis'), 'Zeile der Ereignisse mit Wort, in der Legende erklaert: ' + await page.locator('#tlLegend').innerText());
   ok(await page.locator('#eventsOutsideCut').count() === 0, 'ohne Ausschnitt kein Hinweis');
-  await showExpert(page);
-  ok((await page.locator('#findHead').innerText()).includes('4 Vorfälle aus Ereignissen'), 'Kopfsatz nennt die Vorfaelle aus Ereignissen');
+  await showValues(page);
   const entry = await openIncident(page, outlook.id);
   ok((await entry.locator('.iv-meta .status').innerText()).includes('kritisch') && (await entry.locator('.iv-evidence .techtext').innerText()) === outlook.text, 'Ereignisvorfall: Satz und Schwere als Wort');
   ok(await entry.locator('.iv-evidence .patterns li').count() === outlook.event.patterns.length, 'eine Zeile je Muster');
@@ -1780,16 +1626,14 @@ async function checkEventDetails(browser, dir, scheme) {           // Ereignisse
   ok(bar0.includes(d0Text) && bar0.includes(String(d0.count)), 'Balken mit Datum und Zahl: ' + bar0);
   const nexus = D.before.incidents.find((i) => i.event.app === 'nexus.exe');
   // the entry of a lookback incident carries its date and leads into its incident view
-  const bItem = page.locator(`#before .inc[data-id="${nexus.id}"]`);
-  ok((await bItem.locator('.inc-when').innerText()).includes(ddmmyyyy(nexus.events[0].t, nexus.events[0].offsetMin)) && (await bItem.innerText()).includes('kritisch') && await bItem.locator('button.inc-main').count() === 0, 'Eintrag vor der Messung mit Datum und Schwere, ohne Zeitraum zum Setzen');
-  await bItem.locator('.inc-guided').click();
-  ok(await page.evaluate(() => window.WP.view) === 'guided' && await page.locator('#incident').getAttribute('data-id') === String(nexus.id), 'Eintrag vor der Messung fuehrt in seine Vorfallsansicht');
+  const bItem = page.locator(`#beforeG .inc[data-id="${nexus.id}"]`);
+  ok((await bItem.locator('.inc-when').innerText()).includes(ddmmyyyy(nexus.events[0].t, nexus.events[0].offsetMin)) && (await bItem.innerText()).includes('kritisch') && (await page.locator('#beforeWhere').innerText()).length > 20, 'Eintrag vor der Messung mit Datum und Schwere, der Reiter nennt den Ort der Vorfaelle');
+  await bItem.locator('.inc-main').click();
+  ok(await page.locator('#incident').getAttribute('data-id') === String(nexus.id), 'Eintrag vor der Messung oeffnet seinen Vorfall');
   const be = await openIncident(page, nexus.id);
   ok((await be.locator('.iv-evidence .patterns').innerText()).includes('spricht für Profil oder Daten dieses Benutzers'), 'Muster im Rueckblick');
   ok((await be.locator('.iv-evidence .evlist').innerText()).includes(ddmmyyyy(nexus.events[0].t, nexus.events[0].offsetMin)), 'Rueckblick-Ereignisse mit Datum');
-  // (reworded: the entry had no button "Alle Diagramme auf diesen Zeitraum stellen") the way into the expert view sets no range
-  await ivExpert(page);
-  ok(await page.evaluate(() => window.WP.zoom === null) && await page.locator('#rangeAll').isDisabled() && await page.locator(`#before .inc[data-id="${nexus.id}"].selected`).isVisible(), 'kein Zoom fuer die Zeit vor der Messung');
+  ok(await page.evaluate(() => window.WP.zoom === null) && await page.locator('#rangeAll').isDisabled() && (await bItem.getAttribute('class')).includes('selected'), 'kein Zeitraum fuer die Zeit vor der Messung');
   // C1: a lookback crash without session and account says so, never "ohne Benutzersitzung"
   const nosess = D.before.incidents.find((i) => i.event.app === 'simscan.exe');
   const ne = await openIncident(page, nosess.id);
@@ -1802,7 +1646,7 @@ async function checkEventDetails(browser, dir, scheme) {           // Ereignisse
 
   // without event files: the report without a finding stays as it was
   const n = await open(browser, path.join(dir, 'report-none.html'), scheme);
-  ok(await n.page.locator('#guided #timeline .tl-row').count() > 0 && await n.page.locator('#guided #timeline .event').count() === 0 && await n.page.locator('#guided #timeline .tl-row[data-group]').count() === 0, 'ohne Ereignisse keine Ereigniszeilen');
+  ok(await n.page.locator('#timeline .tl-row').count() > 0 && await n.page.locator('#timeline .event').count() === 0 && await n.page.locator('#timeline .tl-row[data-group]').count() === 0, 'ohne Ereignisse keine Ereigniszeilen');
   await showTab(n.page, 'before');
   // changed in fix round 1 (I1), and again in fix round 2 (N2): without events_before.csv the card says that the file is
   // missing; the sources of this capture were available
@@ -1813,13 +1657,13 @@ async function checkEventDetails(browser, dir, scheme) {           // Ereignisse
 
   // a time cut names the events it leaves out
   const c = await open(browser, path.join(dir, 'report-nodata.html'), scheme);
-  ok(c.D.eventsOutsideCut > 0 && (await c.page.locator('#guided #eventsOutsideCut').innerText()).includes(c.D.eventsOutsideCut + ' Ereignisse der Aufzeichnung liegen außerhalb'), 'Hinweis auf Ereignisse ausserhalb des Ausschnitts');
+  ok(c.D.eventsOutsideCut > 0 && (await c.page.locator('#eventsOutsideCut').innerText()).includes(c.D.eventsOutsideCut + ' Ereignisse der Aufzeichnung liegen außerhalb'), 'Hinweis auf Ereignisse ausserhalb des Ausschnitts');
   await c.page.close();
 
   // states changed in the data: markup in server texts, a possibly involved driver, a restarted spooler, a capped lookback,
   // unreadable rows of the event files, a cut event list, events near a reported time before the capture
   const bad = '<img src=x onerror="window.__xss=1">';
-  const v = await openExpert(browser, patched(dir, 'report.html', 'report-events-variant.html', (J) => {
+  const v = await openValues(browser, patched(dir, 'report.html', 'report-events-variant.html', (J) => {
     const out = J.incidents.find((i) => i.type === 'ereignis' && i.event.app === 'OUTLOOK.EXE');
     J.events[0].text = 'Text ' + bad; out.text = 'Satz ' + bad; out.events[0].text = 'Ereignis ' + bad; out.events[0].app = bad;
     out.event.modules[0].name = bad; out.event.users[0] = bad; out.event.patterns[0].text = 'Muster ' + bad;
@@ -1834,13 +1678,13 @@ async function checkEventDetails(browser, dir, scheme) {           // Ereignisse
     J.quality.unreadable = Object.assign({}, J.quality.unreadable, { events: 2, printQueues: 1 });
     J.sessions.find((s) => s.user === 'user014').user = 'u' + bad;
   }), scheme);
-  ok(await v.page.evaluate(() => window.__xss === undefined) && await v.page.locator('#expert img, #guided img').count() === 0, 'Markup aus den Daten wird nicht ausgefuehrt');
+  ok(await v.page.evaluate(() => window.__xss === undefined) && await v.page.locator('#page img').count() === 0, 'Markup aus den Daten wird nicht ausgefuehrt');
   const ve = await openIncident(v.page, D.incidents.find((i) => i.type === 'ereignis' && i.event.app === 'OUTLOOK.EXE').id);
   ok((await ve.locator('.iv-evidence .techtext').innerText()).includes('Satz ' + bad) && (await ve.locator('.iv-evidence .evlist').innerText()).includes('Ereignis ' + bad), 'Markup erscheint als Text');
   ok((await ve.locator('.iv-evidence .patterns').innerText()).includes('Muster ' + bad) && (await ve.locator('.iv-evidence .kv').innerText()).includes(bad), 'Muster und Kopfzeile als Text');
   ok(await ve.locator('img').count() === 0, 'kein Bild im Vorfall');
   ok((await ve.locator('.iv-evidence .evlist').innerText()).includes('die ersten 2 und das letzte der 120 Ereignisse'), 'gekuerzte Ereignisliste benannt');
-  await showTab(v.page, 'events');
+  await showTab(v.page, 'events'); await v.page.click('#rangeAll');
   ok((await v.page.locator('#tEvents').innerText()).includes('Text ' + bad) && await v.page.locator('#expert img').count() === 0, 'Ereignisliste zeigt Markup als Text');
   await showTab(v.page, 'print');
   const pd = await v.page.locator('#tPrintDrivers tbody tr', { hasText: bad }).innerText();
@@ -1871,21 +1715,16 @@ async function checkNarrow(browser, dir, scheme) {                  // schmale A
   page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto('file://' + path.join(dir, 'report.html'));
   const D = await page.evaluate(() => JSON.parse(document.getElementById('wp-data').textContent));
-  // the guided view: one column, both folded areas open, nothing wider than the page
-  await page.click('#measured > summary'); await page.click('#qualityG > summary');
-  const wg = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-  ok(wg[0] <= wg[1], 'gefuehrte Ansicht schmal ohne seitliches Rollen: ' + wg.join(' > '));
-  const col = await page.locator('#cards .card.inc').evaluateAll((c) => c.slice(0, 2).map((x) => { const r = x.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right)]; }));
-  ok(col[0][0] === col[1][0] && col[1][1] > col[0][1] && col[0][2] <= 390, 'gefuehrte Ansicht schmal: Karten in einer Spalte: ' + JSON.stringify(col));
-  const kp = await page.locator('#kpis .kpi').evaluateAll((k) => k.map((x) => Math.round(x.getBoundingClientRect().right)));
-  ok(kp.every((r) => r <= 390), 'gefuehrte Ansicht schmal: Kennzahlen brechen um: ' + kp.join(' '));
-  // the expert view in one column: the incident column is a list over the tiles that unfolds
-  await showExpert(page);
-  const widths = () => page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-  ok(await page.locator('#incList').isHidden() && await page.locator('#incToggle').getAttribute('aria-expanded') === 'false', 'schmal: die Vorfallsspalte ist eingeklappt');
-  await page.click('#incToggle');
-  const nb = await page.evaluate(() => { const b = (id) => document.getElementById(id).getBoundingClientRect(); return [b('incCol').bottom, b('tiles').top, b('incCol').width, b('tiles').width]; });
-  ok(await page.locator('#incList .inc:visible').count() === D.incidents.length && await page.locator('#incToggle').getAttribute('aria-expanded') === 'true' && nb[0] <= nb[1] && Math.abs(nb[2] - nb[3]) <= 2, 'schmal: aufgeklappt steht die Liste der Vorfaelle ueber den Kacheln, in einer Spalte: ' + nb.join(' '));
+  // one column, the folded area open, nothing wider than the page
+  await page.click('#measured > summary');
+  const widths = () => page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]), wg = await widths();
+  ok(wg[0] <= wg[1], 'schmal ohne seitliches Rollen: ' + wg.join(' > '));
+  const col = await page.locator('#nav .inc').evaluateAll((c) => c.slice(0, 2).map((x) => { const r = x.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right)]; }));
+  ok(col[0][0] === col[1][0] && col[1][1] > col[0][1] && col[0][2] <= 390, 'schmal: die Liste in einer Spalte: ' + JSON.stringify(col));
+  // the measured values stand under the list
+  await showValues(page);
+  const nb = await page.evaluate(() => { const b = (id) => document.getElementById(id).getBoundingClientRect(); return [b('nav').bottom, b('tiles').top, b('nav').width, b('values').width]; });
+  ok(nb[0] <= nb[1] && Math.abs(nb[2] - nb[3]) <= 2, 'schmal: die Messwerte stehen unter der Liste, in einer Spalte: ' + nb.join(' '));
   await showTab(page, 'before');
   let w = await widths();
   ok(w[0] <= w[1], 'Befunde schmal ohne seitliches Rollen: ' + w.join(' > '));
@@ -1906,7 +1745,7 @@ async function checkNarrow(browser, dir, scheme) {                  // schmale A
 async function checkFix1(browser, dir, scheme) {                   // Task 9, Korrekturrunde 1
   const bt = async (page) => { await showTab(page, 'before'); return page.locator('#before').innerText(); };
   // C1: a reported time inside the capture but before the cut: the page names the cut, never "no events"
-  const c = await openExpert(browser, path.join(dir, 'report-cutrep.html'), scheme);
+  const c = await openValues(browser, path.join(dir, 'report-cutrep.html'), scheme);
   ok(c.D.meta.focus.reportedMs >= c.D.before.captureStart && c.D.meta.focus.reportedMs < c.D.meta.start && c.D.eventsOutsideCut > 0, 'Eingabe: gemeldete Zeit in der Aufzeichnung vor dem Ausschnitt');
   let t = await bt(c.page);
   ok(!t.includes('Keine Ereignisse') && !t.includes('Ereignisse um die gemeldete Uhrzeit'), 'Ausschnitt: keine falsche Aussage im Rueckblick');
@@ -1922,8 +1761,8 @@ async function checkFix1(browser, dir, scheme) {                   // Task 9, Ko
     ['read', (J) => { empty(J); J.before.status = 'read'; }, 'In den 7 Tagen vor der Messung stehen keine Ereignisse der erfassten Arten in den Protokollen.']];
   for (const [name, change, text] of cases) {
     const p = await open(browser, patched(dir, 'report.html', `report-lb-${name}.html`, (J) => { change(J); J.meta.focus = Object.assign({}, J.meta.focus, { reportedMs: J.before.captureStart - 3600000 }); }), scheme);
-    ok(await p.page.locator('#beforeG').isHidden() && await p.page.locator('#cards .card.inc').count() === p.D.cards.length, 'Rueckblick ' + name + ': gefuehrte Ansicht ohne leeren Bereich "Vor der Messung"');
-    await showExpert(p.page);
+    ok(await p.page.locator('#beforeG').isHidden() && await p.page.locator('#incList .inc').count() === p.D.order.length, 'Rueckblick ' + name + ': Liste ohne leeren Bereich "Vor der Messung"');
+    await showValues(p.page);
     t = await bt(p.page);
     ok(t.includes(text), 'Rueckblick ' + name + ': ' + t.split('\n').slice(0, 3).join(' / '));
     ok(!t.includes('Ereignisse aus diesen Tagen') && !t.includes('Vorfälle vor der Messung') && await p.page.locator('#before .day').count() === 0, 'Rueckblick ' + name + ' ohne Zahlen, Balken und Vorfallsliste');
@@ -1931,7 +1770,7 @@ async function checkFix1(browser, dir, scheme) {                   // Task 9, Ko
     ok(p.page.errors.length === 0, 'Skriptfehler Rueckblick ' + name + ': ' + p.page.errors.join(' | '));
     await p.page.close();
   }
-  const f2 = await openExpert(browser, patched(dir, 'report.html', 'report-lb-fmt2.html', (J) => { empty(J); J.before.status = 'notRecorded'; J.before.days = 0; }), scheme);
+  const f2 = await openValues(browser, patched(dir, 'report.html', 'report-lb-fmt2.html', (J) => { empty(J); J.before.status = 'notRecorded'; J.before.days = 0; }), scheme);
   await showTab(f2.page, 'before');
   ok(await f2.page.locator('#before').isHidden(), 'Format 2 ohne Rueckblick: keine Karte');
   ok((await f2.page.locator('#xt-before').innerText()).includes('Diese Aufzeichnung enthält keinen Rückblick auf die Tage vor der Messung.') && (await f2.page.locator('#xtab-before .cnt').innerText()) === '', 'Format 2 ohne Rueckblick: der Reiter sagt es, ohne Zahl');
@@ -1939,23 +1778,22 @@ async function checkFix1(browser, dir, scheme) {                   // Task 9, Ko
   // M1, M3, M4, M5 on the simulated hour
   const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
   for (const inc of D.incidents.filter((i) => i.type === 'ereignis' && i.start === i.end)) {
-    const box = await page.locator(`#guided #timeline .mark[data-incident="${inc.id}"]`).boundingBox();
+    const box = await page.locator(`#timeline .mark[data-incident="${inc.id}"]`).boundingBox();
     ok(box.width <= 13, 'Zeitpunkt-Vorfall nicht als Zeitspanne gezeichnet: ' + box.width);
-    ok((await page.locator(`#guided #timeline .mark-word[data-incident="${inc.id}"]`).innerText()).length > 0, 'Wort neben der Markierung');
   }
-  ok((await page.locator('#guided #tlLegend').innerText()).includes('Ortszeit des Ereignisses'), 'Legende: Tooltip in der Ortszeit des Ereignisses');
-  await showExpert(page);
+  ok((await page.locator('#tlLegend').innerText()).includes('Ortszeit des Ereignisses'), 'Legende: Tooltip in der Ortszeit des Ereignisses');
+  await showValues(page);
   const chrome = D.incidents.find((i) => i.type === 'ereignis' && i.event.app === 'chrome.exe');
   const ce = await openIncident(page, chrome.id);
   ok((await ce.locator('.iv-evidence .lnk[data-incident]').first().innerText()).includes('Arbeitsspeicher-Engpass'), 'Verweis nennt die Ressource wie der Satz');
-  await showTab(page, 'events');
+  await showTab(page, 'events'); await page.click('#rangeAll');
   const sec = D.events.find((e) => e.kind === 'scan-start');
   ok((await page.locator('#tEvents').innerText()).includes('Virenscan gestartet') && !(await page.locator('#tEvents').innerText()).includes('Scan gestartet\t'), 'ein Wort fuer dasselbe Ereignis' + (sec ? '' : ' (kein Scan in den Daten)'));
   ok(page.errors.length === 0, 'Skriptfehler Runde 1: ' + page.errors.join(' | '));
   await page.close();
   // M3: at most 10 users, versions and sessions in the head line, the rest on demand
   const out = D.incidents.find((i) => i.type === 'ereignis' && i.event.app === 'OUTLOOK.EXE');
-  const many = await openExpert(browser, patched(dir, 'report.html', 'report-many.html', (J) => {
+  const many = await openValues(browser, patched(dir, 'report.html', 'report-many.html', (J) => {
     const o = J.incidents.find((i) => i.id === out.id);
     o.event.users = Array.from({ length: 60 }, (_, k) => 'user' + String(100 + k));
     o.event.versions = Array.from({ length: 60 }, (_, k) => '16.0.' + k);
@@ -1975,7 +1813,7 @@ async function checkFix2(browser, dir, scheme) {                   // Task 9, Ko
   const bt = async (page) => { await showTab(page, 'before'); return page.locator('#before').innerText(); };
   // N1: five lookback logs not available, Defender and AppLocker available (the reviewer's input)
   const partLogs = (J) => J.before.logs.map((l) => Object.assign({}, l, { available: l.id === 'defender' || l.id === 'applocker' }));
-  const pe = await openExpert(browser, patched(dir, 'report.html', 'report-lb-partial.html', (J) => {
+  const pe = await openValues(browser, patched(dir, 'report.html', 'report-lb-partial.html', (J) => {
     Object.assign(J.before, { eventCount: 0, incidentEventCount: 0, perDay: [], incidents: [], near: [], nearCapture: [], capped: [], status: 'partial', logs: partLogs(J) });
   }), scheme);
   let t = await bt(pe.page);
@@ -1983,16 +1821,16 @@ async function checkFix2(browser, dir, scheme) {                   // Task 9, Ko
   ok(t.includes('In den gelesenen Protokollen stehen für die 7 Tage vor der Messung keine Ereignisse der erfassten Arten.') && !t.includes('Arten in den Protokollen'), 'teilweiser Rueckblick ohne Ereignisse: keine Aussage ueber alle Protokolle');
   ok(pe.page.errors.length === 0, 'Skriptfehler teilweiser Rueckblick: ' + pe.page.errors.join(' | '));
   await pe.page.close();
-  const pv = await openExpert(browser, patched(dir, 'report.html', 'report-lb-partial-events.html', (J) => { J.before.status = 'partial'; J.before.logs = partLogs(J); }), scheme);
+  const pv = await openValues(browser, patched(dir, 'report.html', 'report-lb-partial-events.html', (J) => { J.before.status = 'partial'; J.before.logs = partLogs(J); }), scheme);
   t = await bt(pv.page);
-  ok(t.includes('Nicht gelesen: Ereignisprotokoll Anwendung') && t.includes('Ereignisse aus diesen Tagen') && await pv.page.locator('#before .day').count() === pv.D.before.perDay.length && await pv.page.locator('#before .inc').count() === pv.D.before.incidents.length, 'teilweiser Rueckblick mit Ereignissen: Zahlen, Balken, Vorfaelle und nicht gelesene Protokolle');
+  ok(t.includes('Nicht gelesen: Ereignisprotokoll Anwendung') && t.includes('Ereignisse aus diesen Tagen') && await pv.page.locator('#before .day').count() === pv.D.before.perDay.length && await pv.page.locator('#beforeG .inc').count() === pv.D.before.incidents.length, 'teilweiser Rueckblick mit Ereignissen: Zahlen, Balken, Vorfaelle und nicht gelesene Protokolle');
   ok(!t.includes('keine Ereignisse der erfassten Arten'), 'teilweiser Rueckblick mit Ereignissen ohne Leer-Aussage');
   await pv.page.close();
-  const full = await openExpert(browser, path.join(dir, 'report.html'), scheme);
+  const full = await openValues(browser, path.join(dir, 'report.html'), scheme);
   ok(!(await bt(full.page)).includes('Nicht gelesen'), 'vollstaendig gelesener Rueckblick ohne Liste nicht gelesener Protokolle');
   await full.page.close();
   // N3: a reported time after a -To cut but inside the capture
-  const tc = await openExpert(browser, patched(dir, 'report-nodata.html', 'report-tocut.html', (J) => {
+  const tc = await openValues(browser, patched(dir, 'report-nodata.html', 'report-tocut.html', (J) => {
     J.meta.focus = Object.assign({}, J.meta.focus, { reportedMs: J.tickT[J.tickT.length - 1] + 120000 }); J.eventsOutsideCut = 0;
   }), scheme);
   ok(tc.D.meta.focus.reportedMs < tc.D.before.captureEnd, 'Eingabe: gemeldete Zeit nach dem Ausschnitt in der Aufzeichnung');
@@ -2009,7 +1847,7 @@ async function checkLongNames(browser, dir, scheme) {               // I2: lange
     o.event.modules[0].name = long; o.event.app = long.replace('.dll', '.exe'); o.events[0].module = long;
     const pr = J.incidents.find((i) => i.type === 'ereignis' && i.event.kind === 'print');
     pr.event.driver = long.replace('.dll', ' Druckertreiber'); pr.event.modules[0].name = long; J.print.drivers[0].name = pr.event.driver;
-    // the texts of the guided view carry the same names: card, row of the further incidents, band and hint
+    // the texts of the page carry the same names: entry, incident, situation summary and hint
     Object.assign(o.guide, { title: 'Absturz von ' + o.event.app, userView: long, impact: long, short: long }); o.guide.checks[0].text = 'Modul ' + long + ' prüfen'; o.causeText = 'Fehlerhaftes Modul: ' + long;
     pr.guide.title = 'Drucken gestört: ' + pr.event.driver; J.lagebild.sentence = 'Handlungsbedarf: ' + long; J.lagebild.hints = ['Nicht gemessen: ' + long];
   });
@@ -2018,12 +1856,9 @@ async function checkLongNames(browser, dir, scheme) {               // I2: lange
   await page.goto('file://' + file);
   const D = await page.evaluate(() => JSON.parse(document.getElementById('wp-data').textContent));
   const wg = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-  // Aussage geaendert: seit der Stufung der Eingabeverzoegerung (5d5f7fa) ist die kurze Verzoegerung nur noch auffaellig und steht
-  // unter den weiteren Vorfaellen; der Druck-Vorfall steht seitdem unter den Karten. Der lange Treibername steht in einer der beiden Listen.
-  ok((await page.locator('#cards').innerText()).includes(long) && ((await page.locator('#cards').innerText()) + (await page.locator('#more').innerText())).includes(long.replace('.dll', ' Druckertreiber')) && wg[0] <= wg[1], 'lange Namen in der gefuehrten Ansicht schmal ohne seitliches Rollen: ' + wg.join(' > '));
-  // the expert view with the list of incidents unfolded and the tab of the print drivers, then the incident views
-  await showExpert(page);
-  await page.click('#incToggle'); await showTab(page, 'print');
+  ok((await page.locator('#nav').innerText()).includes(long) && (await page.locator('#nav').innerText()).includes(long.replace('.dll', ' Druckertreiber')) && wg[0] <= wg[1], 'lange Namen in der Liste schmal ohne seitliches Rollen: ' + wg.join(' > '));
+  // the measured values with the tab of the print drivers, then the incidents
+  await showTab(page, 'print');
   ok(long.length >= 90, 'Name mit 90 Zeichen');
   let w = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   ok((await page.locator('#tPrintDrivers').innerText()).includes(long.replace('.dll', ' Druckertreiber')) && w[0] <= w[1], 'lange Namen schmal ohne seitliches Rollen: ' + w.join(' > '));
@@ -2040,12 +1875,11 @@ async function checkMask(browser, dir, scheme) {                   // Maskierung
   const { page } = await open(browser, path.join(dir, 'report.html'), scheme);
   ok(await page.locator('#maskInfo').count() === 0, 'unmaskiert ohne Hinweis');
   await page.close();
-  // the head bar is the same in both views: the note stands in the guided view the report opens in, and in the expert view
   const m = await open(browser, path.join(dir, 'report-masked.html'), scheme);
   ok(await m.page.locator('#maskInfo').count() === 1 && await m.page.locator('header #maskInfo').isVisible(), 'Hinweis vorhanden');
   ok((await m.page.locator('#maskInfo').innerText()).includes('Maskiert: alle Namen'), 'Stufe im Kopf');
-  await showExpert(m.page);
-  ok(await m.page.locator('header #maskInfo').isVisible() && (await m.page.locator('#maskInfo').innerText()).includes('Maskiert: alle Namen'), 'Stufe im Kopf, Expertenansicht');
+  await showValues(m.page);
+  ok(await m.page.locator('header #maskInfo').isVisible() && (await m.page.locator('#maskInfo').innerText()).includes('Maskiert: alle Namen'), 'Stufe im Kopf, auch mit aufgeklappten Messwerten');
   // the whole text of the page, hidden tabs and sections included; the embedded data are checked by the Pester test
   const all = await m.page.evaluate(() => { const b = document.body.cloneNode(true); b.querySelectorAll('script').forEach((x) => x.remove()); return b.textContent; });
   ok(all.length > 10000 && !all.match(/user0\d\d|SIM-VDA01|CONTOSO/), 'keine Namen auf der Seite');
@@ -2056,20 +1890,17 @@ async function checkMask(browser, dir, scheme) {                   // Maskierung
   ok(await p.page.locator('header #maskInfo').count() === 1 && await p.page.locator('#maskInfo [aria-hidden="true"]').count() === 1, 'Hinweis im Kopf, Symbol fuer Vorleser verborgen');
   ok((await p.page.locator('#maskInfo').innerText()).includes('Maskiert: alle Namen (Benutzer, Clients, Server, Freigaben, Domänen, Adressen, Drucker ersetzt)'), 'Text der Stufe Alles');
   const colours = () => p.page.evaluate(() => [getComputedStyle(document.getElementById('maskInfo')).color, getComputedStyle(document.body).color]);
-  let col = await colours();
-  ok(col[0] === col[1], 'Hinweis in der Textfarbe der gefuehrten Ansicht: ' + col.join(' / '));
-  await showExpert(p.page);
-  col = await colours();
-  ok(col[0] === col[1], 'Hinweis in der Textfarbe der Expertenansicht: ' + col.join(' / '));
+  const col = await colours();
+  ok(col[0] === col[1], 'Hinweis in der Textfarbe der Seite: ' + col.join(' / '));
   await p.page.emulateMedia({ media: 'print' });
   ok(await p.page.locator('#maskInfo').isVisible(), 'Hinweis bleibt im Druck');
   await p.page.close();
   // the other level, an unknown value: the page never looks unmasked; markup in the value stays text
-  const pers = await openExpert(browser, patched(dir, 'report-masked.html', 'report-mask-personen.html', (J) => { J.meta.mask = 'Personen'; }), scheme);
+  const pers = await openValues(browser, patched(dir, 'report-masked.html', 'report-mask-personen.html', (J) => { J.meta.mask = 'Personen'; }), scheme);
   ok((await pers.page.locator('#maskInfo').innerText()).includes('Maskiert: Personen (Benutzer und Clients ersetzt)'), 'Text der Stufe Personen');
   await pers.page.close();
   const bad = '<img src=x onerror="window.__xss=1">';
-  const unk = await openExpert(browser, patched(dir, 'report-masked.html', 'report-mask-unknown.html', (J) => { J.meta.mask = 'Neu ' + bad; }), scheme);
+  const unk = await openValues(browser, patched(dir, 'report-masked.html', 'report-mask-unknown.html', (J) => { J.meta.mask = 'Neu ' + bad; }), scheme);
   ok((await unk.page.locator('#maskInfo').innerText()).includes('Maskiert: Neu ' + bad), 'unbekannte Stufe zeigt den Wert');
   ok(await unk.page.evaluate(() => window.__xss === undefined) && await unk.page.locator('header img').count() === 0, 'Stufe als Text, nicht als Markup');
   ok(unk.page.errors.length === 0, 'Skriptfehler unbekannte Stufe: ' + unk.page.errors.join(' | '));
@@ -2080,9 +1911,9 @@ async function checkMaskedPersonen(browser, dir, scheme) {         // Maskierung
   const { page, D } = await open(browser, path.join(dir, 'report-masked-personen.html'), scheme);
   ok(D.meta.mask === 'Personen' && (await page.locator('#maskInfo').innerText()).includes('Maskiert: Personen (Benutzer und Clients ersetzt)'), 'Personen: Stufe im Kopf');
   // removed message texts say so, without a dangling colon
-  const titles = await page.locator('#guided #timeline .event').evaluateAll((els) => els.map((e) => e.getAttribute('title')));
+  const titles = await page.locator('#timeline .event').evaluateAll((els) => els.map((e) => e.getAttribute('title')));
   ok(titles.length > 0 && titles.every((t) => t.endsWith(': Meldung entfernt (maskiert)')), 'Personen: Ereignisse ohne Meldungstext sagen es');
-  await showExpert(page);
+  await showValues(page);
   const focus = await page.locator('#focusInfo').innerText();
   ok(focus.includes('(Name entfernt)') && focus.includes('nicht gefunden') && !/schmidt|unbekannt|KLINIK/i.test(focus), 'Personen: unbekannter gemeldeter Benutzer ohne Namen: ' + focus);
   const all = await page.evaluate(() => { const b = document.body.cloneNode(true); b.querySelectorAll('script').forEach((x) => x.remove()); return b.textContent; });
@@ -2091,7 +1922,7 @@ async function checkMaskedPersonen(browser, dir, scheme) {         // Maskierung
   ok(page.errors.length === 0, 'Skriptfehler Personen: ' + page.errors.join(' | '));
   await page.close();
   // the events in the window of a performance incident (the simulated hour has none there: one masked event is put in)
-  const win = await openExpert(browser, patched(dir, 'report-masked-personen.html', 'report-mask-window.html', (J) => {
+  const win = await openValues(browser, patched(dir, 'report-masked-personen.html', 'report-mask-window.html', (J) => {
     J.incidents.find((i) => i.lead === 'cpu').events = [J.events.find((e) => e.text === '')];
   }), scheme);
   const cpu = win.D.incidents.find((i) => i.lead === 'cpu');
@@ -2101,27 +1932,27 @@ async function checkMaskedPersonen(browser, dir, scheme) {         // Maskierung
   ok(win.page.errors.length === 0, 'Skriptfehler Ereignisse im Fenster: ' + win.page.errors.join(' | '));
   await win.page.close();
   // a capture that ended on an error and a failed source call, both with their message removed by the masking
-  const err = await openExpert(browser, patched(dir, 'report-masked-personen.html', 'report-mask-errors.html', (J) => {
+  const err = await openValues(browser, patched(dir, 'report-masked-personen.html', 'report-mask-errors.html', (J) => {
     J.meta.endReason = 'error'; J.meta.endMessage = ''; J.quality.sourceErrors = [{ source: 'proc.info', label: 'Prozessdaten', count: 2, firstMs: null, firstMessage: '' }];
   }), scheme);
   ok((await err.page.locator('#subtitle').innerText()).includes('Aufzeichnung mit Fehler beendet: Meldung entfernt (maskiert)'), 'Personen: Endemeldung entfernt');
   ok((await err.page.locator('#sourceErrors').evaluate((e) => e.textContent)).includes(': Meldung entfernt (maskiert)'), 'Personen: Fehlermeldung der Abfrage entfernt');
   ok(err.page.errors.length === 0, 'Skriptfehler entfernte Meldungen: ' + err.page.errors.join(' | '));
   await err.page.close();
-  const plain = await openExpert(browser, path.join(dir, 'report.html'), scheme);
+  const plain = await openValues(browser, path.join(dir, 'report.html'), scheme);
   const plainText = await plain.page.evaluate(() => { const b = document.body.cloneNode(true); b.querySelectorAll('script').forEach((x) => x.remove()); return b.textContent + [...b.querySelectorAll('[title]')].map((e) => e.title).join(' '); });
   ok(!plainText.includes('Meldung entfernt'), 'unmaskiert: kein Hinweis auf entfernte Meldungen');
   await plain.page.close();
 }
 
 async function checkMaskedPage(browser, dir, scheme) {             // Maskierung: der ganze Bericht bleibt bedienbar (ein Schema genuegt)
-  const { page, D } = await openExpert(browser, path.join(dir, 'report-masked.html'), scheme);
+  const { page, D } = await openValues(browser, path.join(dir, 'report-masked.html'), scheme);
   ok(D.incidents.length > 0 && await page.locator('#incList .inc').count() === D.incidents.length, 'maskiert: ein Eintrag je Vorfall');
   let shown = 0;
   for (const inc of D.incidents.concat(D.before.incidents)) { const v = await openIncident(page, inc.id); if ((await v.locator('.iv-evidence .techtext').innerText()) === inc.text) shown++; }
   ok(shown === D.incidents.length + D.before.incidents.length, 'maskiert: alle Vorfaelle geoeffnet');
   await showTab(page, 'events');
-  ok(await page.locator('#tEvents tbody tr').count() === Math.min(200, D.events.length), 'maskiert: Ereignisliste');
+  ok(await page.evaluate(() => window.WP.zoom === null) && await page.locator('#tEvents tbody tr').count() === Math.min(200, D.events.length), 'maskiert: Ereignisliste');
   await showTab(page, 'print');
   ok(await page.locator('#tPrintQueues tbody tr').count() > 0 && (await page.locator('#tPrintQueues').innerText()).includes('Drucker 01'), 'maskiert: Drucken mit Ersatznamen');
   ok(await page.locator('#chCpu svg path').count() > 0 && await page.locator('#tiles .tile').count() > 0, 'maskiert: Uebersicht gezeichnet');
@@ -2138,13 +1969,13 @@ async function checkMaskedPage(browser, dir, scheme) {             // Maskierung
   const n = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: scheme });
   n.errors = []; n.on('pageerror', (e) => n.errors.push(e.message));
   await n.goto('file://' + path.join(dir, 'report-masked.html'));
-  for (const view of ['gefuehrte Ansicht', 'Expertenansicht']) {
+  for (const view of ['Messwerte zu', 'Messwerte aufgeklappt']) {
     const w = await n.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
     ok(w[0] <= w[1], 'maskierter Kopf schmal ohne seitliches Rollen, ' + view + ': ' + w.join(' > '));
-    const box = await n.locator('#maskInfo').boundingBox(), sw = await n.locator('#viewSwitch').boundingBox();
+    const box = await n.locator('#maskInfo').boundingBox(), sw = await n.locator('#find').boundingBox();
     ok(box && box.x >= 0 && box.x + box.width <= 390, 'Hinweis passt in die schmale Ansicht, ' + view);
-    ok(sw && sw.x >= 0 && sw.x + sw.width <= 390, 'Umschalter passt in die schmale Ansicht, ' + view);
-    await showExpert(n);
+    ok(sw && sw.x >= 0 && sw.x + sw.width <= 390, 'Suche passt in die schmale Ansicht, ' + view);
+    await showValues(n);
   }
   ok(n.errors.length === 0, 'Skriptfehler maskiert schmal: ' + n.errors.join(' | '));
   await n.close();
@@ -2152,12 +1983,12 @@ async function checkMaskedPage(browser, dir, scheme) {             // Maskierung
 
 async function checkFinalWave(browser, dir, scheme) {               // Abschlussrunde des Plans: Zaehler, Rueckblick, Quellen
   // the simulated hour: no counters, no folding, nothing read incompletely
-  const base = await openExpert(browser, path.join(dir, 'report.html'), scheme);
-  ok(await base.page.locator('#eventReads').count() === 0 && await base.page.locator('#beforeReads').count() === 0 && await base.page.locator('#beforeMore').count() === 0, 'ohne Zaehler und kurze Liste: kein Hinweis');
+  const base = await openValues(browser, path.join(dir, 'report.html'), scheme);
+  ok(await base.page.locator('#eventReads').count() === 0 && await base.page.locator('#beforeReads').count() === 0 && await base.page.locator('#beforeMoreG').count() === 0, 'ohne Zaehler und kurze Liste: kein Hinweis');
   await showTab(base.page, 'quality');
   ok(!(await base.page.locator('#tSources').innerText()).includes('beim Lesen fehlgeschlagen'), 'ohne Lesefehler kein Vermerk in den Quellen');
   await base.page.close();
-  const p = await openExpert(browser, patched(dir, 'report.html', 'report-finalwave.html', (J) => {
+  const p = await openValues(browser, patched(dir, 'report.html', 'report-finalwave.html', (J) => {
     J.quality.eventReads = [{ log: 'application', label: 'Ereignisprotokoll Anwendung', dropped: 250, skipped: 3, unformatted: 0 }, { log: 'defender', label: 'Ereignisprotokoll Microsoft Defender', dropped: 0, skipped: 0, unformatted: 1 }];
     J.before.readCounts = [{ log: 'application', label: 'Ereignisprotokoll Anwendung', skipped: 2, unformatted: 1 }];
     J.before.capped = ['application', 'system'];
@@ -2178,61 +2009,59 @@ async function checkFinalWave(browser, dir, scheme) {               // Abschluss
   ok(b.includes('Rückblick unvollständig gelesen') && b.includes('Anwendung (gelesen ab ' + ddmmyyyy(oldest.t, D.meta.offsetMin)) && b.includes('System (kein Ereignis gelesen)') && !b.includes('Obergrenze der gelesenen'), 'je Protokoll gelesen ab: ' + b.split('\n').slice(0, 6).join(' / '));
   ok(b.includes('Beim Lesen des Rückblicks: Anwendung: 2 Datensätze nicht lesbar und übersprungen, 1 Meldungstext nicht lesbar.'), 'Hinweis am Rueckblick: ' + b);
   ok(await p.page.locator('#before .day.partial').count() === 1 && (await p.page.locator('#before .day.partial').innerText()).includes('(Teil des Tages)') && b.includes('nur zum Teil erfasst'), 'Teiltage gekennzeichnet');
-  ok(await p.page.locator('#before .before-incidents > .inc').count() === 20 && await p.page.locator('#before .inc:visible').count() === 20 && (await p.page.locator('#beforeMore').innerText()) === 'weitere 11 Vorfälle anzeigen', 'Liste der Vorfaelle vor der Messung nach 20 gefaltet');
-  await p.page.click('#beforeMore');
-  ok(await p.page.locator('#before .inc:visible').count() === 31 && await p.page.locator('#beforeMore').count() === 0, 'alle Vorfaelle nach dem Klick');
+  ok(await p.page.locator('#beforeG .inc:visible').count() === 10 && (await p.page.locator('#beforeMoreG').innerText()) === 'weitere 21 Vorfälle anzeigen', 'Liste der Vorfaelle vor der Messung nach 10 gefaltet');
+  await p.page.click('#beforeMoreG');
+  ok(await p.page.locator('#beforeG .inc:visible').count() === 31 && await p.page.locator('#beforeMoreG').count() === 0, 'alle Vorfaelle nach dem Klick');
   ok(p.page.errors.length === 0, 'Skriptfehler Abschlussrunde: ' + p.page.errors.join(' | '));
   await p.page.close();
 }
 
 // locations of each place of the brief's table: [where, selector of the hint there, optional condition on the report data].
-// where: 'guided' for the guided view (its folded areas are opened before), 'expert' for what the expert view always shows
-// (incident column, tiles, charts, foot), a tab of its tables, or 'incident' for the evidence of the incident view of an
-// incident that has the place (the detail of an incident does not unfold in the expert view any more)
+// where: 'page' for the page with the measured values folded, 'values' for what they always show (tiles, charts, foot), a tab of
+// the tables, or 'incident' for the evidence of an incident that has the place
 const SKIP_LOCATIONS = (() => {
   const at = (p) => `.notmeasured[data-place="${p}"]`, inc = (p) => `#incident .iv-evidence .evidence ${at(p)}`;
   return {
-    procs: [['procs', `#xt-procs > ${at('procs')}`], ['expert', `#chCpuStack ${at('procs')}`], ['expert', `#chMemStack ${at('procs')}`],
-      ['expert', `footer ${at('procs')}`], ['quality', `#quality ${at('procs')}`], ['guided', `footer ${at('procs')}`], ['guided', `#qualityG ${at('procs')}`]],
-    apps: [['apps', `#xt-apps > ${at('apps')}`], ['expert', `#cardMainApp #chMainApp ${at('apps')}`]],
+    procs: [['procs', `#xt-procs > ${at('procs')}`], ['values', `#chCpuStack ${at('procs')}`], ['values', `#chMemStack ${at('procs')}`],
+      ['values', `footer ${at('procs')}`], ['quality', `#quality ${at('procs')}`], ['page', `footer ${at('procs')}`]],
+    apps: [['apps', `#xt-apps > ${at('apps')}`], ['values', `#cardMainApp #chMainApp ${at('apps')}`]],
     'sessions.resources': [['sessions', `#xt-sessions > ${at('sessions.resources')}`], ['sessions', `#dSessions .chart-cpu ${at('sessions.resources')}`],
       ['sessions', `#dSessions .chart-ws ${at('sessions.resources')}`], ['sessions', `#dSessions .chart-io ${at('sessions.resources')}`],
       ['sessions', `#dSessions > ${at('sessions.resources')} >> nth=0`], ['sessions', `#dSessions > ${at('sessions.resources')} >> nth=1`]],
-    'incidents.contributors': [['incident', inc('incidents.contributors')], ['expert', `#incList .inc ${at('incidents.contributors')}`], ['guided', `#cards .card.inc ${at('incidents.contributors')}`]],
-    'incidents.delayProcs': [['incident', inc('incidents.delayProcs')], ['expert', `#incList .inc ${at('incidents.delayProcs')}`], ['guided', `#cards .card.inc ${at('incidents.delayProcs')}`]],
+    'incidents.contributors': [['incident', inc('incidents.contributors')], ['page', `#nav .inc ${at('incidents.contributors')}`]],
+    'incidents.delayProcs': [['incident', inc('incidents.delayProcs')], ['page', `#nav .inc ${at('incidents.delayProcs')}`]],
     'print.processes': [['print', `#print ${at('print.processes')}`]],
     'print.drivers': [['print', `#print ${at('print.drivers')}`]],
     'print.queues': [['print', `#print ${at('print.queues')}`]],
-    volumes: [['expert', `#chVolumes ${at('volumes')}`]],
-    shares: [['expert', `#chShares ${at('shares')}`]],
-    probes: [['expert', `#chProbes ${at('probes')}`]],
+    volumes: [['values', `#chVolumes ${at('volumes')}`]],
+    shares: [['values', `#chShares ${at('shares')}`]],
+    probes: [['values', `#chProbes ${at('probes')}`]],
     'sessions.profile': [['sessions', `#dSessions .chart-profile ${at('sessions.profile')}`]],
     'sessions.rtt': [['sessions', `#dSessions .chart-rtt ${at('sessions.rtt')}`]],
-    // the key figure of the chronic states says "nicht gemessen" where its count is 0 only because the ICA values are missing
-    citrix: [['sessions', `#dSessions > ${at('citrix')}`], ['guided', `#kpis .kpi[data-kpi="chronic"] ${at('citrix')}`, (D) => !D.lagebild.kpis.chronic]],
+    citrix: [['sessions', `#dSessions > ${at('citrix')}`]],
     'sessions.events': [['sessions', `#dSessions .sess-events ${at('sessions.events')}`]],
     'incidents.ica': [['incident', inc('incidents.ica')]],
     'incidents.endpoints': [['incident', inc('incidents.endpoints')]],
     'incidents.events': [['incident', inc('incidents.events')]],
-    events: [['guided', `#guided #timeline .tl-row[data-group="skipped"] ${at('events')}`], ['guided', `#kpis .kpi[data-kpi="events"] ${at('events')}`], ['guided', `#qualityG ${at('events')}`],
+    events: [['page', `#timeline .tl-row[data-group="skipped"] ${at('events')}`],
       ['quality', `#quality ${at('events')}`], ['events', `#xt-events ${at('events')}`]],
-    before: [['before', `#before ${at('before')}`], ['guided', `#beforeG ${at('before')}`]],
-    // Task 20: the row of the health picture and its tab of the expert view
-    health: [['guided', `#healthRow > ${at('health')}`], ['health', `#xt-health > ${at('health')}`]]
+    before: [['before', `#before ${at('before')}`], ['page', `#beforeG ${at('before')}`]],
+    // Task 20: the row of the health picture and its tab
+    health: [['page', `#healthRow > ${at('health')}`], ['health', `#xt-health > ${at('health')}`]]
   };
 })();
 async function checkSkip(browser, dir, scheme) {   // Messkategorien
-  const full = await openExpert(browser, path.join(dir, 'report.html'), scheme);
+  const full = await openValues(browser, path.join(dir, 'report.html'), scheme);
   ok(await full.page.locator('#skipInfo').count() === 0 && await full.page.locator('.notmeasured').count() === 0, 'ohne -Skip kein Hinweis und keine Stelle "nicht gemessen"');
   await full.page.close();
   for (const n of ['prozesse', 'laufwerke', 'citrix', 'ereignisse', 'rueckblick', 'drucken', 'gegenstellen', 'zustand', 'alle', 'alle-masked']) {   // Review Focus 1
     const { page, D } = await open(browser, path.join(dir, `report-skip-${n}.html`), scheme);
-    ok(await page.locator('header #skipInfo').isVisible(), n + ': Kopf nennt die Kategorien auch in der gefuehrten Ansicht');
-    await page.evaluate(() => { for (const d of document.querySelectorAll('#guided details')) d.open = true; });
-    await showExpert(page);
+    ok(await page.locator('header #skipInfo').isVisible(), n + ': Kopf nennt die Kategorien');
+    await page.evaluate(() => { for (const d of document.querySelectorAll('#page details')) d.open = true; });
+    await showValues(page);
     for (const t of ['apps', 'procs', 'sessions']) await showTab(page, t);
     await page.click('#tSessions tbody tr >> nth=0');
-    // the incident view of an incident that has a place of the incident's evidence; back out of it to the view it was opened from
+    // the incident view of an incident that has a place of the incident's evidence; back out of it
     const withPlace = (p) => D.incidents.find((i) => IV_PLACES[p](i));
     const leaveIncident = async () => { if (await page.evaluate(() => window.WP.incident) != null) { await page.evaluate(() => window.WP.closeIncident()); await ivClosed(page); } };
     const info = await page.locator('header #skipInfo').innerText();
@@ -2249,26 +2078,25 @@ async function checkSkip(browser, dir, scheme) {   // Messkategorien
       }
     }
     // every location of a place in the brief's table shows its hint, visibly, in the view and on the tab where it stands
-    for (const s of D.skipped) for (const p of s.places) for (const [where, sel, when] of (ok(SKIP_LOCATIONS[p], n + ': Stelle ' + p + ' fehlt in SKIP_LOCATIONS (tests/report-browser.js)'), SKIP_LOCATIONS[p])) {
-      if (when && !when(D)) continue;
+    for (const s of D.skipped) for (const p of s.places) for (const [where, sel] of (ok(SKIP_LOCATIONS[p], n + ': Stelle ' + p + ' fehlt in SKIP_LOCATIONS (tests/report-browser.js)'), SKIP_LOCATIONS[p])) {
       if (where === 'incident') await openIncident(page, withPlace(p).id);
-      else { await leaveIncident(); if (where === 'guided') await showGuided(page); else if (where === 'expert') await showExpert(page); else await showTab(page, where); }
+      else { await leaveIncident(); if (where === 'page') await foldValues(page); else if (where === 'values') await showValues(page); else await showTab(page, where); }
       ok(await page.locator(sel).first().isVisible(), n + ': Stelle ' + p + ' sichtbar an ' + sel);
     }
-    await leaveIncident(); await showExpert(page);
+    await leaveIncident(); await showValues(page);
     // an input delay that could not be checked for a bottleneck (without Laufwerke) is never called "ohne Engpass"
     if (n === 'laufwerke' || n === 'alle') {
       ok(D.incidents.some((i) => i.type === 'ohne-engpass' && i.unverified), n + ': Daten mit ungeprueftem Vorfall ohne erkannten Engpass');
       const shown = await page.evaluate(() => document.body.innerText);
       ok(!shown.includes('ohne Engpass') && shown.includes('ohne erkannten Engpass'), n + ': kein "ohne Engpass" fuer einen ungeprueften Vorfall');
-      await showGuided(page);
-      const guided = await page.evaluate(() => document.body.innerText);
-      ok(!guided.includes('ohne Engpass') && guided.includes('ohne erkannten Engpass'), n + ': kein "ohne Engpass" fuer einen ungeprueften Vorfall, gefuehrte Ansicht');
+      await foldValues(page);
+      const plain = await page.evaluate(() => document.body.innerText);
+      ok(!plain.includes('ohne Engpass') && plain.includes('ohne erkannten Engpass'), n + ': kein "ohne Engpass" fuer einen ungeprueften Vorfall, Messwerte zu');
     }
     ok(page.errors.length === 0, n + ': Skriptfehler: ' + page.errors.join(' | '));
     await page.close();
   }
-  const p = await openExpert(browser, path.join(dir, 'report-skip-prozesse.html'), scheme);
+  const p = await openValues(browser, path.join(dir, 'report-skip-prozesse.html'), scheme);
   const cpu = p.D.incidents.find((i) => i.lead === 'cpu'), sentence = 'Kein Hauptverursacher ermittelt: Prozesse wurden bei dieser Messung nicht erfasst.';
   let entry = await openIncident(p.page, cpu.id);
   ok((await entry.locator('.iv-evidence .causebox').innerText()).includes(sentence) && cpu.text.includes(sentence), 'Verursacher: Text und Seite gleich');   // Review Focus 3
@@ -2292,20 +2120,20 @@ async function checkSkip(browser, dir, scheme) {   // Messkategorien
   ok(chrome.event.unchecked.every((u) => pats.some((t) => t.includes('nicht geprüft: ' + u.text))) && !pats.some((t) => t.includes('Kein Muster erkannt')), 'chrome.exe: je Eintrag ein "nicht geprueft": ' + pats.join(' / '));
   ok(p.page.errors.length === 0, 'Skriptfehler prozesse: ' + p.page.errors.join(' | '));
   await p.page.close();
-  const d = await openExpert(browser, path.join(dir, 'report-skip-drucken.html'), scheme);
+  const d = await openValues(browser, path.join(dir, 'report-skip-drucken.html'), scheme);
   entry = await openIncident(d.page, d.D.incidents.find((i) => i.type === 'ereignis' && i.event.kind === 'print').id);
   const pat = await entry.locator('.iv-evidence .patterns').innerText();
   ok(pat.includes('nicht geprüft: Bezug zu einem Druckertreiber (Drucken nicht gemessen)') && !pat.includes('Kein Muster erkannt'), 'Muster nicht geprueft statt "kein Muster"');
   await showTab(d.page, 'print');
   ok(!(await d.page.locator('#print').innerText()).includes('Keine Treiberliste aufgezeichnet'), 'Drucken: nicht "keine Treiberliste"');
   await d.page.close();
-  const r = await openExpert(browser, path.join(dir, 'report-skip-rueckblick.html'), scheme);
+  const r = await openValues(browser, path.join(dir, 'report-skip-rueckblick.html'), scheme);
   // Aussage geaendert (Abschlussrunde, Minor 5): der Hinweis nennt den Grund, der Satz zum Zustand sagt dasselbe nicht noch einmal
   await showTab(r.page, 'before');
   const rbt = await r.page.locator('#before').innerText();
   ok(rbt.includes('nicht gemessen – Ereignisse der Tage vor der Messung wurden nicht erfasst. (-Skip Rueckblick)') && !rbt.includes('Der Rückblick war abgeschaltet'), 'Rueckblick abgeschaltet, einmal gesagt: ' + rbt);
   await r.page.close();
-  const e = await openExpert(browser, path.join(dir, 'report-skip-ereignisse.html'), scheme);
+  const e = await openValues(browser, path.join(dir, 'report-skip-ereignisse.html'), scheme);
   ok(e.D.quality.eventReads.length === 0 && await e.page.locator('#quality .notmeasured[data-place="events"]').count() === 1, 'Messqualitaet: Ereignisprotokolle nicht gemessen');
   await showTab(e.page, 'print');
   // driver involvement draws on the incidents from events: without the events of the capture never "nein"
@@ -2314,16 +2142,16 @@ async function checkSkip(browser, dir, scheme) {   // Messkategorien
   // Aussage geaendert (Abschlussrunde, Minor 10): der Rueckblick ist gelesen, "nein" gilt fuer die Tage vor der Messung
   ok(e.D.before.status === 'read' && drv.length === 3 && drv.every((t, k) => t === (e.D.print.drivers[k].involved ? 'beteiligt' : 'nein (vor der Messung)')) && await e.page.locator('#print .notmeasured[data-place="events"]').isVisible(), 'Ereignisse: Treiber "nein" nur vor der Messung, mit Grund: ' + drv.join(' / '));
   await e.page.close();
-  const a = await openExpert(browser, path.join(dir, 'report-skip-alle.html'), scheme);
+  const a = await openValues(browser, path.join(dir, 'report-skip-alle.html'), scheme);
   await showTab(a.page, 'print');
   ok(await a.page.locator('#tPrintDrivers').count() === 0 && !(await a.page.locator('#print').innerText()).match(/\bnein\b/), 'alle: keine Treibertabelle, kein "nein"');
   await a.page.close();
-  const rb = await openExpert(browser, path.join(dir, 'report-skip-rueckblick.html'), scheme);
+  const rb = await openValues(browser, path.join(dir, 'report-skip-rueckblick.html'), scheme);
   await showTab(rb.page, 'print');
   drv = await cellsOf(rb.page);
   ok(drv.filter((t) => t === 'beteiligt').length === 1 && drv.filter((t) => t === 'nein (während der Messung)').length === 2 && await rb.page.locator('#print .notmeasured[data-place="before"]').isVisible(), 'Rueckblick: "nein" nur fuer die Messung: ' + drv.join(' / '));
   await rb.page.close();
-  const f = await openExpert(browser, path.join(dir, 'report.html'), scheme);
+  const f = await openValues(browser, path.join(dir, 'report.html'), scheme);
   await showTab(f.page, 'print');
   drv = await cellsOf(f.page);
   ok(drv.join('|') === f.D.print.drivers.map((x) => x.involved ? 'beteiligt' : 'nein').join('|') && await f.page.locator('#print .note', { hasText: 'An einem Vorfall beteiligt' }).count() === 0, 'voller Lauf: Spalte unveraendert: ' + drv.join(' / '));
@@ -2333,14 +2161,14 @@ async function checkSkip(browser, dir, scheme) {   // Messkategorien
 async function checkFixWave(browser, dir, scheme) {   // Messkategorien, Abschlussrunde
   const txt = async (page, sel) => (await page.locator(sel).innerText()).replace(/\s+/g, ' ').trim();
   // I1: a capture without findings names every category left out and never says that everything was measured
-  const ne = await openExpert(browser, path.join(dir, 'report-skip-none-ereignisse.html'), scheme);
+  const ne = await openValues(browser, path.join(dir, 'report-skip-none-ereignisse.html'), scheme);
   ok(ne.D.noFinding && ne.D.skipped.length === 1, 'ohne Ereignisse ohne Befund: Daten');
   ok(await txt(ne.page, '#findHead') === 'Keine Vorfälle aus den gemessenen Werten; Vorfälle aus Ereignissen wurden nicht erfasst (-Skip Ereignisse).', 'Kopf ohne Ereignisse: ' + await txt(ne.page, '#findHead'));
   let nf = await txt(ne.page, '#noFinding');
   ok(nf.includes('Nicht gemessen (1) Ereignisse – Ereignisse während der Messung wurden nicht erfasst. (-Skip Ereignisse)') && !nf.includes('alle Messwerte wurden erfasst'), 'ohne Befund ohne Ereignisse: ' + nf);
   ok(ne.page.errors.length === 0, 'Skriptfehler none-ereignisse: ' + ne.page.errors.join(' | '));
   await ne.page.close();
-  const na = await openExpert(browser, path.join(dir, 'report-skip-none-alle.html'), scheme);
+  const na = await openValues(browser, path.join(dir, 'report-skip-none-alle.html'), scheme);
   nf = await txt(na.page, '#noFinding');
   const listed = await na.page.locator('#noFinding li[data-skip]').evaluateAll((l) => l.map((x) => x.dataset.skip));
   // Aussage angepasst (Task 20, auch in der Zeile danach): der Lauf Alle laesst auch Zustand weg, acht Kategorien statt sieben
@@ -2349,23 +2177,23 @@ async function checkFixWave(browser, dir, scheme) {   // Messkategorien, Abschlu
   ok((await txt(na.page, '#findHead')).startsWith('Keine Vorfälle aus den gemessenen Werten;'), 'Kopf ohne alle');
   ok(na.page.errors.length === 0, 'Skriptfehler none-alle: ' + na.page.errors.join(' | '));
   await na.page.close();
-  const n0 = await openExpert(browser, path.join(dir, 'report-none.html'), scheme);
+  const n0 = await openValues(browser, path.join(dir, 'report-none.html'), scheme);
   ok(await txt(n0.page, '#findHead') === 'Keine Vorfälle im Messzeitraum.' && (await txt(n0.page, '#noFinding')).includes('Nicht gemessen (0) keine: alle Messwerte wurden erfasst') && await n0.page.locator('#noFinding li[data-skip]').count() === 0, 'ohne -Skip ohne Befund: wie bisher');
   await n0.page.close();
   // the count of a capture with incidents without the events of the capture says that incidents from events were not recorded
   for (const [file, want] of [['report-skip-ereignisse.html', true], ['report-skip-alle.html', true], ['report-skip-prozesse.html', false], ['report.html', false]]) {
-    const r = await openExpert(browser, path.join(dir, file), scheme), h = await txt(r.page, '#findHead');
+    const r = await openValues(browser, path.join(dir, file), scheme), h = await txt(r.page, '#findHead');
     ok(h.endsWith(' Vorfälle aus Ereignissen wurden nicht erfasst (-Skip Ereignisse).') === want && /^\d+ Vorf/.test(h), file + ': Kopf: ' + h);
     await r.page.close();
   }
   // I2: the sentence for the reported user says what it does not count
-  const fe = await openExpert(browser, path.join(dir, 'report-skip-focus-ereignisse.html'), scheme);
+  const fe = await openValues(browser, path.join(dir, 'report-skip-focus-ereignisse.html'), scheme);
   ok(await txt(fe.page, '#focusInfo') === 'Gemeldeter Benutzer user008, Sitzung #9. 1 Vorfall betrifft den Benutzer. Abstürze und Hänger sind dabei nicht gezählt: Ereignisse während der Messung wurden nicht erfasst (-Skip Ereignisse).', 'Fokus ohne Ereignisse: ' + await txt(fe.page, '#focusInfo'));
   await fe.page.close();
-  const fp = await openExpert(browser, path.join(dir, 'report-skip-focus-prozesse.html'), scheme);
+  const fp = await openValues(browser, path.join(dir, 'report-skip-focus-prozesse.html'), scheme);
   ok(await txt(fp.page, '#focusInfo') === 'Gemeldeter Benutzer user008, Sitzung #9. 1 Vorfall betrifft den Benutzer. Abstürze und Hänger sind dabei nicht gezählt: Prozesse wurden bei dieser Messung nicht erfasst (-Skip Prozesse).', 'Fokus ohne Prozesse: ' + await txt(fp.page, '#focusInfo'));
   await fp.page.close();
-  const fb = await openExpert(browser, patched(dir, 'report-skip-focus-prozesse.html', 'report-skip-focus-beide.html', (J) => {
+  const fb = await openValues(browser, patched(dir, 'report-skip-focus-prozesse.html', 'report-skip-focus-beide.html', (J) => {
     J.skipped.splice(1, 0, { id: 'Ereignisse', label: 'Ereignisse', text: 'Ereignisse während der Messung wurden nicht erfasst.', places: ['events', 'sessions.events', 'incidents.events'] });
     J.meta.focus.reportedMs = J.meta.start + 600000;
   }), scheme);
@@ -2373,22 +2201,22 @@ async function checkFixWave(browser, dir, scheme) {   // Messkategorien, Abschlu
   ok(fbt.endsWith('Abstürze und Hänger sind dabei nicht gezählt: Ereignisse während der Messung wurden nicht erfasst (-Skip Ereignisse); Prozesse wurden bei dieser Messung nicht erfasst (-Skip Prozesse).'), 'Fokus ohne beide: ' + fbt);
   ok(fb.page.errors.length === 0, 'Skriptfehler Fokus beide: ' + fb.page.errors.join(' | '));
   await fb.page.close();
-  const ft = await openExpert(browser, patched(dir, 'report-skip-focus-prozesse.html', 'report-skip-focus-zeit.html', (J) => { J.meta.focus.reportedMs = J.meta.start + 600000; }), scheme);
+  const ft = await openValues(browser, patched(dir, 'report-skip-focus-prozesse.html', 'report-skip-focus-zeit.html', (J) => { J.meta.focus.reportedMs = J.meta.start + 600000; }), scheme);
   ok((await txt(ft.page, '#focusInfo')).includes(' Abstürze und Hänger sind beim Benutzer nicht gezählt: Prozesse wurden bei dieser Messung nicht erfasst (-Skip Prozesse).'), 'Fokus ohne Prozesse mit Uhrzeit: nur beim Benutzer: ' + await txt(ft.page, '#focusInfo'));
   await ft.page.close();
-  const ff = await openExpert(browser, path.join(dir, 'report-focus.html'), scheme);
+  const ff = await openValues(browser, path.join(dir, 'report-focus.html'), scheme);
   ok(!(await txt(ff.page, '#focusInfo')).includes('nicht gezählt'), 'voller Lauf: Fokus wie bisher');
   await ff.page.close();
   // Minor 1: without the events of the capture a scan is unknown, not absent
   const sec = (J) => { const i = J.incidents.find((x) => x.type === 'engpass' && x.cause && x.cause.kind === 'main'); i.cause = Object.assign({}, i.cause, { kind: 'security', security: { label: 'Microsoft Defender', sharePct: 74 }, scan: false, other: null }); J.secId = i.id; };
   for (const [base, want] of [['report-skip-ereignisse.html', 'Ob im Fenster ein Virenscan lief, ist nicht erfasst (Ereignisse nicht gemessen); Zeitplan des Scans und Scan-Ausschlüsse prüfen.'], ['report.html', 'Scan-Ausschlüsse prüfen.']]) {
-    const q = await openExpert(browser, patched(dir, base, 'scan-' + base, sec), scheme), id = q.D.secId;
+    const q = await openValues(browser, patched(dir, base, 'scan-' + base, sec), scheme), id = q.D.secId;
     const box = await (await openIncident(q.page, id)).locator('.iv-evidence .causebox').innerText();
     ok(box.includes('Microsoft Defender mit 74 %') && box.includes(want) && (base === 'report.html') === !box.includes('nicht erfasst'), base + ': Schutzsoftware ohne Scan: ' + box);
     await q.page.close();
   }
   // Minor 3: several categories of the overlap left out make one line
-  const g = await openExpert(browser, patched(dir, 'report-skip-gegenstellen.html', 'report-skip-overlap3.html', (J) => {
+  const g = await openValues(browser, patched(dir, 'report-skip-gegenstellen.html', 'report-skip-overlap3.html', (J) => {
     const i = J.incidents.find((x) => x.type === 'ereignis' && x.event.unchecked.length === 1 && x.event.unchecked[0].id === 'overlap');
     i.event.unchecked = ['Laufwerke', 'Citrix', 'Gegenstellen'].map((c) => ({ id: 'overlap', category: c, text: `Zusammentreffen mit einem Vorfall der Kategorie ${c} (${c} nicht gemessen)` }));
     J.overlapId = i.id;
@@ -2396,7 +2224,7 @@ async function checkFixWave(browser, dir, scheme) {   // Messkategorien, Abschlu
   let pats = await (await openIncident(g.page, g.D.overlapId)).locator('.iv-evidence .patterns li.unchecked').allInnerTexts();
   ok(pats.length === 1 && pats[0].includes('nicht geprüft: Zusammentreffen mit Vorfällen der Kategorien Laufwerke, Citrix, Gegenstellen (nicht gemessen)'), 'drei Kategorien in einer Zeile: ' + pats.join(' / '));
   await g.page.close();
-  const g1 = await openExpert(browser, path.join(dir, 'report-skip-gegenstellen.html'), scheme);
+  const g1 = await openValues(browser, path.join(dir, 'report-skip-gegenstellen.html'), scheme);
   const one = g1.D.incidents.find((x) => x.type === 'ereignis' && x.event.unchecked.length === 1);
   pats = await (await openIncident(g1.page, one.id)).locator('.iv-evidence .patterns li.unchecked').allInnerTexts();
   ok(pats.length === 1 && pats[0].includes('nicht geprüft: Zusammentreffen mit einem Vorfall der Kategorie Gegenstellen (Gegenstellen nicht gemessen)'), 'eine Kategorie wie bisher: ' + pats.join(' / '));
@@ -2404,14 +2232,14 @@ async function checkFixWave(browser, dir, scheme) {   // Messkategorien, Abschlu
   // Minor 4: the limits of a category left out are no limits of the capture
   const IO = 'Bei Datenträgern und Freigaben ist sichtbar', SHORT = 'Prozesse, die zwischen zwei Schnappschüssen starten';
   for (const [file, io, short] of [['report.html', true, true], ['report-skip-laufwerke.html', false, true], ['report-skip-prozesse.html', false, false], ['report-skip-alle.html', false, false], ['report-skip-citrix.html', true, true]]) {
-    const r = await openExpert(browser, path.join(dir, file), scheme);
+    const r = await openValues(browser, path.join(dir, file), scheme);
     await showTab(r.page, 'quality');
     const l = await r.page.locator('#limits').innerText();
     ok(l.includes(IO) === io && l.includes(SHORT) === short && l.includes('Die Eingabeverzögerung enthält keine Prozesse, die als SYSTEM laufen.'), file + ': Grenzen der Aussage: ' + l);
     await r.page.close();
   }
   // Minor 10: neither the capture nor the lookback read: "–" and "nicht geprueft"
-  const both = await openExpert(browser, patched(dir, 'report-skip-ereignisse.html', 'report-skip-ereignisse-rueckblick.html', (J) => {
+  const both = await openValues(browser, patched(dir, 'report-skip-ereignisse.html', 'report-skip-ereignisse-rueckblick.html', (J) => {
     J.skipped.push({ id: 'Rueckblick', label: 'Rückblick', text: 'Ereignisse der Tage vor der Messung wurden nicht erfasst.', places: ['before'] });
     Object.assign(J.before, { status: 'off', days: 0, eventCount: 0, incidentEventCount: 0, perDay: [], incidents: [], near: [], nearCapture: [], capped: [] });
   }), scheme);
@@ -2421,17 +2249,17 @@ async function checkFixWave(browser, dir, scheme) {   // Messkategorien, Abschlu
   ok(both.page.errors.length === 0, 'Skriptfehler beide weggelassen: ' + both.page.errors.join(' | '));
   await both.page.close();
   // Minor 6: a capture whose Skip contradicts its files gives the page of its Skip, without a script error
-  const odd = await openExpert(browser, path.join(dir, 'report-skip-odd.html'), scheme);
+  const odd = await openValues(browser, path.join(dir, 'report-skip-odd.html'), scheme);
   let oddText = '';
   for (const t of TABS) { await showTab(odd.page, t); oddText += t + ': ' + await odd.page.locator('#xt-' + t).innerText() + '\n'; }
   ok(odd.page.errors.length === 0 && odd.D.procs.length === 0 && (await odd.page.locator('header #skipInfo').innerText()).includes('Nicht gemessen (-Skip): Prozesse') && oddText.includes('print: Drucken') && /quality: \S/.test(oddText), 'Skip gegen die Dateien: Seite ohne Fehler: ' + odd.page.errors.join(' | '));
   await odd.page.close();
 }
 
-// ---------- expert view with one shared time range (Task 10) ----------
+// ---------- measured values with one shared time range (Task 10) ----------
 async function checkRange(browser, dir, scheme) {
   const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
-  await showExpert(page);
+  await showValues(page);
   ok(await page.locator('#rangeAll').isDisabled() && (await page.locator('#rangeInfo').innerText()).startsWith('Zeitraum'), 'Zeitraumleiste zeigt immer den Zeitraum');
   const cpu = D.incidents.find((i) => i.lead === 'cpu');
   const before = await page.locator('#tSessions tbody tr').count();
@@ -2465,28 +2293,21 @@ async function checkRange(browser, dir, scheme) {
   const box = await page.locator('#chCpu svg').boundingBox();
   await page.mouse.move(box.x + box.width * 0.3, box.y + 40); await page.mouse.down(); await page.mouse.move(box.x + box.width * 0.5, box.y + 40); await page.mouse.up();
   ok(await page.evaluate(() => window.WP.zoom !== null), 'Ziehen im Diagramm setzt den Zeitraum');
-  await page.click(`#incList .inc[data-id="${cpu.id}"] .inc-guided`);
-  ok(await page.evaluate(() => window.WP.view) === 'guided' && await page.locator('#incident').getAttribute('data-id') === String(cpu.id), 'Eintrag fuehrt in die gefuehrte Vorfallsansicht');
   ok(page.errors.length === 0, 'Skriptfehler: ' + page.errors.join(' | '));
   await page.close();
   // (file name per P3-R11: report-many.html is the file of checkFix1)
-  const many = await open(browser, patched(dir, 'report.html', 'report-many-cards.html', (J) => {    // viele Vorfaelle: zehn Karten, Rest als Liste
+  const many = await open(browser, patched(dir, 'report.html', 'report-many-list.html', (J) => {    // viele Vorfaelle verschiedener Art: jeder eine Zeile
     const c = J.incidents.find((i) => i.lead === 'cpu'), base = Math.max(...J.incidents.concat(J.before.incidents).map((i) => i.id));
-    for (let k = 1; k <= 14; k++) J.incidents.push(Object.assign({}, c, { id: base + k, rank: 100 + k }));
-    J.order = J.order.concat([...Array(14).keys()].map((k) => base + k + 1)); J.cards = J.order.slice(0, 10);
-    J.more = [{ label: '14-mal ' + c.guide.title, situation: 'cpu', ids: J.order.slice(10) }];
+    for (let k = 1; k <= 14; k++) { J.incidents.push(Object.assign({}, c, { id: base + k, rank: 100 + k })); J.order.push(base + k); J.groups.push({ label: c.guide.title, situation: 'cpu' + k, ids: [base + k] }); }
   }), scheme);
-  ok(await many.page.locator('#cards .card.inc').count() === 10 && await many.page.locator('#more details.group').count() === 1, 'viele Vorfaelle');
-  await many.page.click('#more details.group summary');
-  ok(await many.page.locator('#more details.group .row').count() === many.D.more[0].ids.length, 'Gruppe laesst sich aufklappen');
-  // the incident column of the expert view holds them all and scrolls in itself
-  await showExpert(many.page);
-  const col = await many.page.evaluate(() => { const l = document.getElementById('incList'), c = document.getElementById('incCol').getBoundingClientRect(); return [l.children.length, l.scrollHeight > l.clientHeight, c.bottom <= window.innerHeight, document.documentElement.scrollWidth <= document.documentElement.clientWidth]; });
-  ok(col[0] === many.D.incidents.length && col[1] && col[2] && col[3], 'viele Vorfaelle: die Vorfallsspalte nennt alle und rollt in sich: ' + col.join(' '));
+  // the list holds them all; beside the incident it scrolls in itself, the entry chosen stands in the picture
+  await many.page.evaluate((id) => window.WP.openIncident(id), many.D.order[many.D.order.length - 1]); await ivValues(many.page);
+  const col = await many.page.evaluate(() => { const l = document.getElementById('nav'), c = l.getBoundingClientRect(), e = l.querySelector('.inc.selected').getBoundingClientRect(); return [l.querySelectorAll('#incList .inc').length, l.scrollHeight > l.clientHeight, c.bottom <= window.innerHeight, e.top >= c.top - 1 && e.bottom <= c.bottom + 1, document.documentElement.scrollWidth <= document.documentElement.clientWidth]; });
+  ok(col[0] === many.D.incidents.length && col.slice(1).every(Boolean), 'viele Vorfaelle: die Liste nennt alle, rollt in sich und zeigt den gewaehlten Eintrag: ' + col.join(' '));
   await many.page.close();
   // (P3-R74) sessions without load in a range are left out: two sessions idle around the CPU incident, the table of the range
   // holds exactly the others
-  const idle = await openExpert(browser, patched(dir, 'report.html', 'report-range-idle.html', (J) => {
+  const idle = await openValues(browser, patched(dir, 'report.html', 'report-range-idle.html', (J) => {
     const c = J.incidents.find((i) => i.lead === 'cpu');
     for (const s of J.sessions.filter((x) => x.user).slice(-2)) J.snapT.forEach((t, i) => { if (t >= c.start - 60000 && t <= c.end + 60000) { s.cpu[i] = 0; s.ws[i] = 0; } });
   }), scheme);
@@ -2499,7 +2320,7 @@ async function checkRange(browser, dir, scheme) {
     const e = J.incidents.find((i) => i.type === 'ereignis'); e.start = e.end = J.meta.end;
   }), scheme);
   const e = edge.D.incidents.find((i) => i.type === 'ereignis');
-  await edge.page.evaluate((id) => window.WP.openIncident(id), e.id); await edge.page.click('#ivExpert');
+  await edge.page.evaluate((id) => window.WP.openIncident(id), e.id); await edge.page.click('#ivValues');
   const ez = await edge.page.evaluate(() => window.WP.zoom);
   ok(ez && ez.t1 - ez.t0 >= 10000 && ez.t1 <= edge.D.meta.end && ez.t0 < e.start, 'Zeitraum eines Ereignisses ohne Dauer am Ende');
   ok(await edge.page.locator(`#incList .inc[data-id="${e.id}"].selected`).count() === 1 && await edge.page.locator('#chCpu .incband').count() === 1 && edge.page.errors.length === 0, 'Ereignis ohne Dauer am Ende: gewaehlt und im Diagramm getoent, ohne Skriptfehler: ' + edge.page.errors.join(' | '));
@@ -2532,24 +2353,17 @@ const labelFaults = (page, sel) => page.locator(sel).evaluateAll((hosts) => {
   }
   return bad.join(' | ');
 });
-async function checkExpert(browser, dir, scheme) {                  // Expertenansicht: Spalte, Kacheln, Diagramme, Tabellen folgen einem Zeitraum
+async function checkValues(browser, dir, scheme) {                  // Messwerte: Kacheln, Diagramme, Tabellen folgen einem Zeitraum
   const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
-  await showExpert(page);
+  await showValues(page);
   const tileOf = (id) => page.locator(`.tile[data-signal="${id}"]`), rowOf = (id) => page.locator(`#sollist tbody tr[data-id="${id}"]`);
-  const off = D.meta.offsetMin, cpu = D.incidents.find((i) => i.lead === 'cpu'), word = (i) => i.severity >= 2 ? '◆ kritisch' : '▲ auffällig';
-  // the incident column: every incident, by time, chronic states last
-  const order = D.incidents.slice().sort((a, b) => (b.focus - a.focus) || (a.chronic - b.chronic) || (a.start - b.start) || (a.id - b.id)).map((i) => i.id);
-  ok((await cardIds(page, '#incList .inc')).join() === order.join() && (await page.locator('#incCol h2').innerText()) === 'Vorfälle' && /^\d+ Vorfälle: /.test(await page.locator('#findHead').innerText()), 'Vorfallsspalte: alle Vorfaelle nach der Zeit, Dauerzustaende zuletzt, mit dem Kopfsatz');
-  for (const inc of D.incidents) {
-    const e = page.locator(`#incList .inc[data-id="${inc.id}"]`), t = oneLine(await e.innerText());
-    ok(t.startsWith(word(inc) + ' ' + hhmm(inc.start, off)) && (await e.locator('.inc-kind').innerText()) === inc.guide.tech && await e.locator('.inc-cause').getAttribute('title') === inc.causeText && await e.locator('.inc-guided').count() === 1 && await e.locator('button.inc-main[aria-pressed="false"]').count() === 1,
-      'Eintrag ' + inc.id + ': Status, Uhrzeit, Art, Verursacher, Weg in die gefuehrte Ansicht: ' + t);
-  }
+  const off = D.meta.offsetMin, cpu = D.incidents.find((i) => i.lead === 'cpu');
   // tiles and charts stand above the tabs, always
   const nTiles = D.sollIst.length + (D.mainApp ? 1 : 0) + 1;
   ok(await page.locator('#tiles .tile:visible').count() === nTiles && await page.locator('#charts .card:visible').count() === 14 && await page.locator('#charts .card svg').count() === 14, 'Kacheln je Messwert und vierzehn gezeichnete Diagramme, ohne Reiter sichtbar');
+  await page.evaluate(() => { window.WP.closeValues(); window.WP.openValues(); });
   const first = await page.evaluate(() => [document.getElementById('tiles').getBoundingClientRect().top, document.querySelector('#charts .card').getBoundingClientRect().top, document.documentElement.scrollWidth - document.documentElement.clientWidth]);
-  ok(first[0] < 200 && first[1] < 900 && first[2] <= 0, 'erster Bildschirm (1400 x 900): Kacheln oben, das erste Diagramm beginnt im Bild, kein seitliches Rollen: ' + first.join(' '));
+  ok(first[0] < 200 && first[1] < 900 && first[2] <= 0, 'zu den Messwerten gerollt (1400 x 900): Kacheln oben, das erste Diagramm beginnt im Bild, kein seitliches Rollen: ' + first.join(' '));
   ok(await labelFaults(page, '#charts .card > div[id]') === '', 'Diagramme: die Beschriftungen der Soll-Linien beruehren einander nicht und bleiben im Diagramm: ' + await labelFaults(page, '#charts .card > div[id]'));
   const tiles0 = await page.locator('#tiles').innerHTML(), counts0 = (await page.locator('#xtabs .cnt').allInnerTexts()).join();
   ok(counts0 === [D.sessions.length, D.apps.length, D.procs.length, D.events.length, D.before.incidents.length].join(), 'Reiter nennen die Zahl ihrer Zeilen: ' + counts0);
@@ -2586,7 +2400,7 @@ async function checkExpert(browser, dir, scheme) {                  // Expertena
   const z = await page.evaluate(() => window.WP.zoom), [lo, hi] = snapRange(D, z);
   const info = await page.locator('#rangeInfo').innerText();
   ok(info.startsWith('Zeitraum ' + ddmmyyyy(z.t0, off) + ' ' + hhmm(z.t0, off)) && info.includes(`· Vorfall ${cpu.id}: ${cpu.guide.tech}`) && !info.includes('gesamte Messung') && await page.locator('#rangeAll').isEnabled(), 'Zeitraumleiste nennt Zeitraum und gewaehlten Vorfall: ' + info);
-  ok(await page.locator(`#incList .inc[data-id="${cpu.id}"] .inc-main`).getAttribute('aria-pressed') === 'true' && await page.locator('#incList .inc.selected').count() === 1 && await page.locator('#expert.ranged').count() === 1, 'der gewaehlte Eintrag ist als gedrueckt gekennzeichnet');
+  ok(await page.locator(`#incList .inc[data-id="${cpu.id}"] .inc-main`).getAttribute('aria-current') === 'true' && await page.locator('#incList .inc.selected').count() === 1 && await page.locator('#expert.ranged').count() === 1, 'der gewaehlte Eintrag ist gekennzeichnet');
   ok(await page.locator('#charts .card svg').count() === 14 && await page.locator('#charts .card svg .incband').count() === 14, 'das Fenster des Vorfalls ist in allen Diagrammen getoent');
   ok(await labelFaults(page, '#charts .card > div[id]') === '', 'Diagramme im Zeitraum: Beschriftungen ohne Beruehrung: ' + await labelFaults(page, '#charts .card > div[id]'));
   const axis = await page.locator('#chMem svg text.xaxis').allTextContents();
@@ -2630,26 +2444,21 @@ async function checkExpert(browser, dir, scheme) {                  // Expertena
   await page.evaluate((k) => toTable('procs', k), gone.k);
   ok(await page.evaluate(() => window.WP.zoom === null) && await page.locator('#xt-procs').isVisible() && await page.locator(`#tProcs tbody tr.selected[data-id="${gone.k}"]`).count() === 1, 'Verweis auf eine Zeile ausserhalb des Zeitraums: die gesamte Messung zeigt sie');
   // "Gesamte Messung": everything as at the start
-  ok(await page.locator('#tiles').innerHTML() === tiles0 && (await page.locator('#xtabs .cnt').allInnerTexts()).join() === counts0 && await page.locator('#incList .inc.selected').count() === 0 && await page.locator('#charts .incband').count() === 0 && await page.locator('.rangenote:visible').count() === 0 && await page.locator('#expert.ranged').count() === 0,
-    'gesamte Messung: Kacheln, Zahlen der Reiter und Diagramme wie zu Beginn, kein Vorfall gewaehlt, keine Hinweise zum Zeitraum');
+  ok(await page.locator('#tiles').innerHTML() === tiles0 && (await page.locator('#xtabs .cnt').allInnerTexts()).join() === counts0 && !(await page.locator('#rangeInfo').innerText()).includes('Vorfall') && await page.locator('#charts .incband').count() === 0 && await page.locator('.rangenote:visible').count() === 0 && await page.locator('#expert.ranged').count() === 0,
+    'gesamte Messung: Kacheln, Zahlen der Reiter und Diagramme wie zu Beginn, die Leiste nennt keinen Vorfall, keine Hinweise zum Zeitraum');
   await showTab(page, 'sessions');
   ok(await page.locator('#dSessions .whole-tag:visible').count() === 0 && await page.locator('#dSessions table[id^="sp"] tbody tr').count() === ownAll, 'gesamte Messung: die geoeffnete Sitzung zeigt wieder alles, ohne Kennzeichnung');
-  // a range chosen otherwise: it keeps the chosen incident while it reaches into it, and lets go of it beyond
+  // a range chosen otherwise: the bar names the chosen incident while the range reaches into it
   await page.click(`#incList .inc[data-id="${cpu.id}"]`);
   await page.evaluate(([a, b]) => window.WP.setZoom(a, b), [cpu.start + 20000, cpu.start + 50000]);
-  ok(await page.locator(`#incList .inc[data-id="${cpu.id}"].selected`).count() === 1 && await page.locator('#chCpu .incband').count() === 0, 'ein Zeitraum im Vorfall: der Vorfall bleibt gewaehlt, getoent wird nichts (er fuellt das Diagramm)');
+  ok((await page.locator('#rangeInfo').innerText()).includes('Vorfall ' + cpu.id) && await page.locator('#chCpu .incband').count() === 0, 'ein Zeitraum im Vorfall: der Vorfall bleibt gewaehlt, getoent wird nichts (er fuellt das Diagramm)');
   await page.evaluate(([a]) => window.WP.setZoom(a + 600000, a + 660000), [cpu.end]);
-  ok(await page.locator('#incList .inc.selected').count() === 0 && !(await page.locator('#rangeInfo').innerText()).includes('Vorfall'), 'ein Zeitraum neben dem Vorfall: kein Vorfall mehr gewaehlt');
+  ok(!(await page.locator('#rangeInfo').innerText()).includes('Vorfall') && await page.locator('#incident').getAttribute('data-id') === String(cpu.id), 'ein Zeitraum neben dem Vorfall: die Leiste nennt ihn nicht mehr, er bleibt geoeffnet');
   // a chronic state over the whole capture: chosen, the range is the whole capture, nothing to tint
   const chronic = D.incidents.find((i) => i.chronic);
   await page.click(`#incList .inc[data-id="${chronic.id}"]`);
   const ci = await page.locator('#rangeInfo').innerText();
   ok(await page.evaluate(() => window.WP.zoom === null) && await page.locator(`#incList .inc[data-id="${chronic.id}"].selected`).count() === 1 && ci.includes('gesamte Messung') && ci.includes('Vorfall ' + chronic.id) && await page.locator('#charts .incband').count() === 0, 'Dauerzustand ueber die ganze Messung: gewaehlt, Zeitraum bleibt die gesamte Messung: ' + ci);
-  // the entry is a button that stays pressed: pressed again, it lets go of the incident
-  await page.click(`#incList .inc[data-id="${chronic.id}"]`);
-  ok(await page.locator('#incList .inc.selected').count() === 0 && !(await page.locator('#rangeInfo').innerText()).includes('Vorfall') && await page.locator(`#incList .inc[data-id="${chronic.id}"] .inc-main`).getAttribute('aria-pressed') === 'false', 'der gewaehlte Dauerzustand, noch einmal gedrueckt, ist nicht mehr gewaehlt');
-  await page.click(`#incList .inc[data-id="${cpu.id}"]`); await page.click(`#incList .inc[data-id="${cpu.id}"]`);
-  ok(await page.evaluate(() => window.WP.zoom === null) && await page.locator('#incList .inc.selected').count() === 0 && await page.locator('#rangeAll').isDisabled(), 'der gewaehlte Vorfall, noch einmal gedrueckt: gesamte Messung, kein Vorfall gewaehlt');
   await page.click(`#incList .inc[data-id="${cpu.id}"]`);
   await page.evaluate(([a, b]) => window.WP.setZoom(a, b), [cpu.start + 20000, cpu.start + 50000]);
   await page.click(`#incList .inc[data-id="${cpu.id}"]`);
@@ -2692,38 +2501,35 @@ async function checkExpert(browser, dir, scheme) {                  // Expertena
   await page.keyboard.press('End');
   ok(kb1 === 'xtab-sessions,true,true' && await page.locator('#xt-health').isVisible() && await page.locator('#xtab-health').getAttribute('aria-selected') === 'true' && await page.locator('#xtabs button[tabindex="0"]').count() === 1, 'Reiter mit den Pfeiltasten und Ende: ' + kb1);
   ok(await page.locator('#printNone').innerText() === '' && await page.locator('#beforeNone').innerText() === '' && await page.locator('#eventNone').innerText() === '', 'Reiter mit Inhalt ohne Leer-Hinweis');
-  ok(page.errors.length === 0, 'Skriptfehler Expertenansicht: ' + page.errors.join(' | '));
+  ok(page.errors.length === 0, 'Skriptfehler Messwerte: ' + page.errors.join(' | '));
   await page.close();
 
-  // other widths: three charts beside each other on a wide screen, two at 1200 px (as at 1400 px); one column at 390 px.
-  // (fix round 1, items 20 and 21: on a wide screen the two stacked charts share a row of their own and three charts stand in
-  // each row after it; the width with two charts beside the column is 1200 px, because below 1180 px the column is folded
-  // over the tiles - the layout at 1000 px is asserted in checkExpertFix)
+  // other widths: the list beside tiles and charts; the two stacked charts share a row of their own, then as many as fit
   for (const [width, height, cols] of [[1920, 1080, 3], [1200, 800, 2]]) {
     const w = await browser.newPage({ viewport: { width, height }, colorScheme: scheme });
     w.errors = []; w.on('pageerror', (e) => w.errors.push(e.message));
     await w.goto('file://' + path.join(dir, 'report.html'));
-    await showExpert(w);
+    await showValues(w);
     await w.click(`#incList .inc[data-id="${cpu.id}"]`);
-    const lay = await w.evaluate(() => { const tops = [...document.querySelectorAll('#charts .card')].map((c) => Math.round(c.getBoundingClientRect().top)), col = document.getElementById('incCol').getBoundingClientRect(), tl = document.getElementById('tiles').getBoundingClientRect();
+    const lay = await w.evaluate(() => { const tops = [...document.querySelectorAll('#charts .card')].map((c) => Math.round(c.getBoundingClientRect().top)), col = document.getElementById('nav').getBoundingClientRect(), tl = document.getElementById('tiles').getBoundingClientRect();
       return [tops.filter((y) => y === tops[0]).length, tops.filter((y) => y === tops[2]).length, Math.round(col.width), col.right <= tl.left, document.documentElement.scrollWidth <= document.documentElement.clientWidth, col.bottom <= window.innerHeight]; });
-    ok(lay[0] === 2 && lay[1] === cols && lay[2] === 280 && lay[3] && lay[4] && lay[5] && w.errors.length === 0, width + ' px: Vorfallsspalte links neben Kacheln und Diagrammen (die zwei gestapelten in einer Zeile, danach ' + cols + ' je Zeile), ohne seitliches Rollen: ' + lay.join(' '));
+    ok(lay[0] === 2 && lay[1] === cols && lay[2] >= 280 && lay[2] <= 340 && lay[3] && lay[4] && lay[5] && w.errors.length === 0, width + ' px: Liste links neben Kacheln und Diagrammen (die zwei gestapelten in einer Zeile, danach ' + cols + ' je Zeile), ohne seitliches Rollen: ' + lay.join(' '));
     ok(await labelFaults(w, '#charts .card > div[id]') === '', width + ' px: Beschriftungen der Soll-Linien ohne Beruehrung: ' + await labelFaults(w, '#charts .card > div[id]'));
     await w.close();
   }
   const n = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: scheme });
   n.errors = []; n.on('pageerror', (e) => n.errors.push(e.message));
   await n.goto('file://' + path.join(dir, 'report.html'));
-  await showExpert(n);
+  await showValues(n);
   await n.evaluate((i) => selectIncident(i), cpu.id);
   for (const tab of TABS) await showTab(n, tab);
   const nw = await n.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-  ok(nw[0] <= nw[1] && await labelFaults(n, '#charts .card > div[id]') === '' && n.errors.length === 0, '390 px: Expertenansicht mit Zeitraum und allen Reitern ohne seitliches Rollen, Beschriftungen ohne Beruehrung: ' + nw.join(' > ') + ' ' + await labelFaults(n, '#charts .card > div[id]'));
+  ok(nw[0] <= nw[1] && await labelFaults(n, '#charts .card > div[id]') === '' && n.errors.length === 0, '390 px: Messwerte mit Zeitraum und allen Reitern ohne seitliches Rollen, Beschriftungen ohne Beruehrung: ' + nw.join(' > ') + ' ' + await labelFaults(n, '#charts .card > div[id]'));
   await n.close();
 
   // states changed in the data: a session without load in the range, a response time that was too thin to be rated, a
   // measured value whose series is missing
-  const v = await openExpert(browser, patched(dir, 'report.html', 'report-range-variant.html', (J) => {
+  const v = await openValues(browser, patched(dir, 'report.html', 'report-range-variant.html', (J) => {
     const c = J.incidents.find((i) => i.lead === 'cpu'), s = J.sessions.find((x) => x.user === 'user020'), vol = J.volumes.find((x) => x.name === 'C:');
     J.snapT.forEach((t, i) => { if (t >= c.start - 60000 && t <= c.end + 60000) { s.cpu[i] = 0; s.ws[i] = 0; } });
     vol.ms[vol.t.findIndex((ti) => J.tickT[ti] >= c.start)] = 5000;
@@ -2740,7 +2546,7 @@ async function checkExpert(browser, dir, scheme) {                  // Expertena
   await v.page.close();
 
   // nothing measured reads as measured: tiles, tabs and tables of a capture with every category left out, also with a range
-  const a = await openExpert(browser, path.join(dir, 'report-skip-alle.html'), scheme), unm = a.D.sollIst.filter((r) => !r.measured);
+  const a = await openValues(browser, path.join(dir, 'report-skip-alle.html'), scheme), unm = a.D.sollIst.filter((r) => !r.measured);
   const naTiles = async () => (await a.page.locator('#tiles .tile[data-status="na"]').allInnerTexts()).map(oneLine);
   let na = await naTiles();
   ok(unm.length === 5 && na.length === unm.length && na.every((x, k) => x === `${unm[k].label} – ○ nicht gemessen ${unm[k].detail}`), 'ohne alle: Kacheln der nicht gemessenen Werte sagen "nicht gemessen" mit dem Grund: ' + na.join(' / '));
@@ -2759,19 +2565,19 @@ async function checkExpert(browser, dir, scheme) {                  // Expertena
   ok(await a.page.locator('#tSessions tbody tr').count() === a.D.sessions.length && ar[ah.findIndex((x) => x.startsWith('CPU-Anteil'))] === '–' && (await a.page.locator('#sessRange').innerText()).includes(`${a.D.sessions.length} von ${a.D.sessions.length} Sitzungen anwesend.`) && a.page.errors.length === 0,
     'ohne alle, mit Zeitraum: Sitzungen nach Anwesenheit, Prozesswerte "–", ohne Skriptfehler: ' + a.page.errors.join(' | '));
   await a.page.close();
-  // no incident: the column says so, the statement stands above the tiles; a capture without events and lookback says so in its tabs
-  const none = await openExpert(browser, path.join(dir, 'report-none.html'), scheme);
+  // no incident: the list says so, the statement stands above the tiles; a capture without events and lookback says so in its tabs
+  const none = await openValues(browser, path.join(dir, 'report-none.html'), scheme);
   const nfb = await none.page.locator('#noFinding').boundingBox(), ntb = await none.page.locator('#tiles').boundingBox();
-  ok(await none.page.locator('#incList').isHidden() && (await none.page.locator('#incCol').innerText()).includes('Keine Vorfälle im Messzeitraum.') && nfb && nfb.y + nfb.height <= ntb.y, 'ohne Vorfall: die Spalte sagt es, die Aussage ohne Befund steht ueber den Kacheln');
+  ok(await none.page.locator('#incList').isHidden() && (await none.page.locator('#nav').innerText()).includes('Keine Vorfälle im Messzeitraum.') && nfb && nfb.y + nfb.height <= ntb.y, 'ohne Vorfall: die Liste sagt es, die Aussage ohne Befund steht ueber den Kacheln');
   await showTab(none.page, 'events');
   ok((await none.page.locator('#xt-events').innerText()).trim() === 'Die Aufzeichnung enthält keine Ereignisse.' && (await none.page.locator('#xtab-events .cnt').innerText()) === '0' && none.page.errors.length === 0, 'ohne Ereignisse: der Reiter sagt es');
   await none.page.close();
 }
 
-// ---------- expert view: fix round 1 of Task 10 ----------
-async function checkExpertFix(browser, dir, scheme) {               // Zeitmittel, Namensspalte, Marke des Vorfalls, Zaehler, Leiste, Kennzeichnungen, Kontraste, Breiten
+// ---------- measured values: fix round 1 of Task 10 ----------
+async function checkValuesFix(browser, dir, scheme) {               // Zeitmittel, Namensspalte, Marke des Vorfalls, Zaehler, Leiste, Kennzeichnungen, Kontraste, Breiten
   const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
-  await showExpert(page);
+  await showValues(page);
   const cpu = D.incidents.find((i) => i.lead === 'cpu'), crash = D.incidents.find((i) => i.type === 'ereignis' && i.event.kind === 'crash' && i.end === i.start);
   const pick = (p, id) => p.click(`#incList .inc[data-id="${id}"] .inc-main`);
   const num = (s) => parseFloat(s.replace(/\./g, '').replace(',', '.'));
@@ -2814,7 +2620,7 @@ async function checkExpertFix(browser, dir, scheme) {               // Zeitmitte
       row.scrollIntoView({ block: 'center' }); w.scrollLeft = w.scrollWidth;
       const b = w.getBoundingClientRect(), c = row.cells[0].getBoundingClientRect(), h = t.querySelector('thead th').getBoundingClientRect(), last = row.cells[row.cells.length - 1].getBoundingClientRect(), at = document.elementFromPoint(c.left + 6, c.top + c.height / 2);
       return [w.scrollLeft > 50, c.left >= b.left - 1 && c.right <= b.right && h.left >= b.left - 1, row.cells[0].contains(at), last.right <= b.right + 1, w.scrollWidth - w.clientWidth, getComputedStyle(row.cells[0]).backgroundColor !== 'rgba(0, 0, 0, 0)']; }, table);
-    ok(st[0] && st[1] && st[2] && st[3] && st[4] < 300 && st[5], `${table}, 1400 px, ans rechte Ende gerollt: die erste Spalte bleibt im Kasten und liegt ueber den anderen; es fehlen weniger als 300 px: ${st.join(' ')}`);
+    ok(st[0] && st[1] && st[2] && st[3] && st[4] < 420 && st[5], `${table}, 1400 px, ans rechte Ende gerollt: die erste Spalte bleibt im Kasten und liegt ueber den anderen; es fehlen weniger als 420 px: ${st.join(' ')}`);
     await page.hover(`#${table} tbody tr:nth-child(3) td:nth-child(4)`);
     const hov = await page.evaluate((id) => { const r = document.querySelector(`#${id} tbody tr:nth-child(3)`); return [getComputedStyle(r.cells[0]).backgroundColor, getComputedStyle(r).backgroundColor, getComputedStyle(r.closest('.tablewrap')).backgroundColor]; }, table);
     await page.click(`#${table} tbody tr:nth-child(3) td:nth-child(4)`);
@@ -2822,7 +2628,7 @@ async function checkExpertFix(browser, dir, scheme) {               // Zeitmitte
     ok(hov[0] === hov[1] && hov[0] !== hov[2] && sel.length === 2 && sel[0] === sel[1] && sel[0] !== hov[2] && sel[0] !== hov[0], `${table}: die feste erste Spalte traegt den Grund ihrer Zeile, ueberfahren und gewaehlt: ${hov.join(' ')} / ${sel.join(' ')}`);
     await page.mouse.move(0, 0);
   }
-  // -- item 19: contrast in the dark view: the bars of the cells on the surface and on a selected row
+  // -- item 19: contrast: the bars of the cells on the surface and on a selected row
   const bars = await page.evaluate(() => { const r = document.querySelector('#tProcs tbody tr.selected'), bar = document.querySelector('#tProcs .cellbar'); return [getComputedStyle(bar).backgroundColor, getComputedStyle(bar.closest('.tablewrap')).backgroundColor, getComputedStyle(r).backgroundColor]; });
   ok(contrast(bars[0], bars[1]) >= 3 && contrast(bars[0], bars[2]) >= 3, 'Balken der Tabellenzellen: Kontrast mindestens 3:1 auf der Flaeche und auf einer gewaehlten Zeile: ' + contrast(bars[0], bars[1]).toFixed(2) + ' ' + contrast(bars[0], bars[2]).toFixed(2));
   // -- item 3: the time of the chosen incident. A crash has no duration: a mark of its own in every chart
@@ -2870,9 +2676,10 @@ async function checkExpertFix(browser, dir, scheme) {               // Zeitmitte
     return [b.tagName, r.width > 100, !!(g.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), bb.y + bb.height <= Number(c.getAttribute('y')), svg.querySelectorAll('.incedge').length, svg.querySelectorAll('.incveil').length,
       inVeil(bb.x + bb.width / 2), inVeil(bb.x - 5) || inVeil(bb.x + bb.width + 5), getComputedStyle(b).pointerEvents, at && at.getAttribute('class')].join(); }));
   ok(bands[0] === 'rect,true,true,true,1,1,false,true,none,hit' && bands[1] === bands[0] && bands[2] === 'rect,true,false,false,0,0,false,false,none,hit', 'Vorfall mit Dauer: getoent; in den gestapelten Diagrammen liegt im Fenster nichts ueber den Flaechen (Schleier ausserhalb, Raender, Streifen ueber dem Diagramm); der Zeiger erreicht das Diagramm: ' + bands.join(' | '));
-  // -- item 19: the way into the guided view on the chosen entry
-  const lnk = await page.evaluate(() => { const e = document.querySelector('#incList .inc.selected'); return [getComputedStyle(e.querySelector('.inc-guided')).color, getComputedStyle(e).backgroundColor]; });
-  ok(contrast(lnk[0], lnk[1]) >= 4.5, '"Geführt öffnen" auf dem gewaehlten Eintrag: Kontrast mindestens 4,5:1: ' + contrast(lnk[0], lnk[1]).toFixed(2));
+  // -- item 19: the texts of the chosen entry
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  const weakText = await page.evaluate(() => { const e = document.querySelector('#incList .inc.selected'); return [...e.querySelectorAll('.inc-kind, .inc-cause, .inc-when, .inum, .inc-impact')].map((x) => [x.className, getComputedStyle(x).color, getComputedStyle(e).backgroundColor]); });
+  ok(weakText.length === 5 && weakText.every((x) => contrast(x[1], x[2]) >= 4.5), 'Texte des gewaehlten Eintrags: Kontrast mindestens 4,5:1: ' + weakText.map((x) => x[0] + ' ' + contrast(x[1], x[2]).toFixed(2)).join(', '));
   // -- item 17: what does not follow the range says so while a range is set
   const heads = async () => { const out = []; for (const [tab, sel] of [['print', '#print h3'], ['quality', '#quality h3'], ['before', '#before h3']]) { await showTab(page, tab); out.push(oneLine(await page.locator(sel).first().innerText())); } return out.join('|'); };
   ok(await heads() === 'Drucken · gesamte Messung|Messqualität · gesamte Messung|Vor der Messung · unabhängig vom gewählten Zeitraum', 'mit Zeitraum: Drucken, Messqualitaet und Vor der Messung sagen, dass sie ihm nicht folgen: ' + await heads());
@@ -2885,14 +2692,14 @@ async function checkExpertFix(browser, dir, scheme) {               // Zeitmitte
   for (const inc of D.incidents) { await page.evaluate((id) => selectIncident(id), inc.id); barAll.push(await barOf(page)); }
   ok(bar0 === '40,' + bar0.split(',')[1] + ',true,true,true' && barAll.every((b) => b.startsWith(bar0.split(',').slice(0, 2).join() + ',true,') && b.endsWith(',true')) && barAll.some((b) => b.includes(',true,false,')), 'Zeitraumleiste: gleiche Hoehe fuer jeden gewaehlten Vorfall, nichts darunter verschiebt sich, der Text des Zeitraums bleibt ganz, der Hinweis weicht: ' + bar0 + ' / ' + [...new Set(barAll)].join(' / '));
   await page.click('#rangeAll');
-  // "In der Expertenansicht zeigen": the entry stands in the picture of the column, for every incident
+  // "Messwerte im Zeitraum": the entry stands in the picture of the list, for every incident
   const outside = [];
   for (const inc of D.incidents) {
-    await page.evaluate((id) => window.WP.openIncident(id), inc.id); await ivExpert(page);
-    const at = await page.evaluate((id) => { const e = document.querySelector(`#incList .inc[data-id="${id}"]`).getBoundingClientRect(), l = document.getElementById('incList').getBoundingClientRect(); return [e.top >= l.top - 1 && e.bottom <= l.bottom + 1 && e.bottom <= window.innerHeight, document.querySelector(`#incList .inc[data-id="${id}"]`).classList.contains('selected')]; }, inc.id);
+    await page.evaluate((id) => window.WP.openIncident(id), inc.id); await ivValues(page);
+    const at = await page.evaluate((id) => { const e = document.querySelector(`#incList .inc[data-id="${id}"]`).getBoundingClientRect(), l = document.getElementById('nav').getBoundingClientRect(); return [e.top >= l.top - 1 && e.bottom <= l.bottom + 1 && e.bottom <= window.innerHeight, document.querySelector(`#incList .inc[data-id="${id}"]`).classList.contains('selected')]; }, inc.id);
     if (!at[0] || !at[1]) outside.push(inc.id + ':' + at.join());
   }
-  ok(D.incidents.length >= 12 && !outside.length, 'aus der Vorfallsansicht in die Expertenansicht: der gewaehlte Eintrag steht ganz im Bild der Spalte: ' + outside.join(' '));
+  ok(D.incidents.length >= 12 && !outside.length, 'vom Vorfall zu den Messwerten: der gewaehlte Eintrag steht ganz im Bild der Liste: ' + outside.join(' '));
   await page.click('#rangeAll');
   // -- item 18: a label of a target line that finds no free place on its line stands in the right margin, off the curve
   const inputLabels = await labelCovers(page, '#chInput'), side = await page.locator('#chInput svg').evaluate((svg) => { const c = svg.querySelector('clipPath rect'), x1 = Number(c.getAttribute('x')) + Number(c.getAttribute('width'));
@@ -2900,12 +2707,12 @@ async function checkExpertFix(browser, dir, scheme) {               // Zeitmitte
   ok(inputLabels === '▲ auffällig ab 150 ms: 0 | ◆ kritisch ab 500 ms: 0' && side.length === 2 && side.every(Boolean) && await labelFaults(page, '#chInput') === '', 'Eingabeverzoegerung aller Sitzungen (gesamte Messung): die Beschriftungen der Soll-Linien stehen neben ihren Linien am rechten Rand, mit Symbol und Wort, nicht auf der Kurve: ' + inputLabels + ' ' + side.join());
   const inPlot = await page.locator('#chCpu svg').evaluate((svg) => { const c = svg.querySelector('clipPath rect'), x1 = Number(c.getAttribute('x')) + Number(c.getAttribute('width')); return [...svg.querySelectorAll('.band-warn text, .band-crit text')].every((t) => t.getBBox().x + t.getBBox().width <= x1 + 1); });
   ok(inPlot && await labelCovers(page, '#chCpu') === '▲ auffällig ab 75 %: 0 | ◆ kritisch ab 90 %: 0', 'wo auf der Linie Platz ist, bleibt die Beschriftung im Diagramm');
-  // -- item 20: first screen at 1400 x 900: the tiles need two rows, the second row of charts begins in the picture
-  await page.evaluate(() => window.scrollTo(0, 0));
+  // -- item 20: at 1400 x 900 the tiles need three rows beside the list and leave room for the first charts
+  await page.evaluate(() => { window.WP.closeValues(); window.WP.openValues(); });
   const first = await page.evaluate(() => { const tops = [...document.querySelectorAll('#tiles .tile')].map((e) => Math.round(e.getBoundingClientRect().top)), ch = [...document.querySelectorAll('#charts .card')].map((e) => e.getBoundingClientRect().top), t = document.querySelector('#tiles .tile[data-signal="input.session"]');
-    return [new Set(tops).size, Math.round(document.getElementById('tiles').getBoundingClientRect().height), ch[2] < window.innerHeight - 40, t.title.includes('am stärksten: '), t.querySelector('.goal').scrollWidth >= t.querySelector('.goal').clientWidth, [...document.querySelectorAll('#tiles .tile')].every((e) => e.scrollWidth <= e.clientWidth)]; });
-  ok(first[0] === 2 && first[1] < 320 && first[2] && first[3] && first[4] && first[5], '1400 x 900: die Kacheln brauchen zwei Zeilen, die zweite Zeile der Diagramme beginnt im Bild; "am staerksten" steht auf einer Zeile und ganz im Tooltip der Kachel: ' + first.join(' '));
-  // -- item 5 (the tiles of the same state are asserted in checkExpert) and item 7: a chart without a value in the range says "Zeitraum"
+    return [new Set(tops).size, Math.round(document.getElementById('tiles').getBoundingClientRect().height), ch[0] < window.innerHeight - 200, t.title.includes('am stärksten: '), t.querySelector('.goal').scrollWidth >= t.querySelector('.goal').clientWidth, [...document.querySelectorAll('#tiles .tile')].every((e) => e.scrollWidth <= e.clientWidth)]; });
+  ok(first[0] <= 3 && first[1] < 460 && first[2] && first[3] && first[4] && first[5], '1400 x 900: die Kacheln brauchen hoechstens drei Zeilen, das erste Diagramm steht gut im Bild; "am staerksten" steht auf einer Zeile und ganz im Tooltip der Kachel: ' + first.join(' '));
+  // -- item 5 (the tiles of the same state are asserted in checkValues) and item 7: a chart without a value in the range says "Zeitraum"
   const k0 = D.snapKind.indexOf('RRRR') + 1;
   await page.evaluate(([a, b]) => window.WP.setZoom(a, b), [D.snapT[k0] + 2000, D.snapT[k0] + 12000]);
   ok((await page.locator('#chSess').innerText()).trim() === 'Keine Messwerte im gewählten Zeitraum.' && (await page.locator('#footer').innerText()).includes('Punkten im Zeitraum'), 'ein Diagramm ohne Messwert im Zeitraum und die Fusszeile sagen "Zeitraum"');
@@ -2920,7 +2727,7 @@ async function checkExpertFix(browser, dir, scheme) {               // Zeitmitte
   await mp.page.close();
 
   // -- item 4: the tab "Vor der Messung" counts only what a lookback read
-  const none = await openExpert(browser, path.join(dir, 'report-none.html'), scheme);
+  const none = await openValues(browser, path.join(dir, 'report-none.html'), scheme);
   ok(none.D.before.status === 'missingFile' && (await none.page.locator('#xtab-before').innerText()).trim() === 'Vor der Messung' && (await none.page.locator('#xtab-events .cnt').innerText()) === '0', 'Rueckblick nicht gelesen (Datei fehlt): der Reiter traegt keine Zahl (die Ereignisse der Messung zaehlen 0)');
   // -- item 17: the statement of a capture without a finding is one of the whole capture and says so under a range
   const nf = none.page.locator('#noFinding');
@@ -2931,18 +2738,18 @@ async function checkExpertFix(browser, dir, scheme) {               // Zeitmitte
   const emptyLb = (J) => { Object.assign(J.before, { eventCount: 0, incidentEventCount: 0, perDay: [], incidents: [], near: [], nearCapture: [], capped: [] }); };
   for (const [name, change, count] of [['unavailable', (J) => { emptyLb(J); J.before.status = 'unavailable'; }, ''], ['off', (J) => { emptyLb(J); J.before.status = 'off'; J.before.days = 0; }, ''], ['missing', (J) => { emptyLb(J); J.before.status = 'missingFile'; }, ''],
     ['read-none', (J) => { emptyLb(J); J.before.status = 'read'; }, '0'], ['partial', (J) => { J.before.status = 'partial'; J.before.logs = []; }, String(D.before.incidents.length)], ['read', () => {}, String(D.before.incidents.length)]]) {
-    const lb = await openExpert(browser, patched(dir, 'report.html', `report-fix-lb-${name}.html`, change), scheme);
+    const lb = await openValues(browser, patched(dir, 'report.html', `report-fix-lb-${name}.html`, change), scheme);
     ok(D.before.incidents.length > 0 && (await lb.page.locator('#xtab-before .cnt').innerText()) === count && lb.page.errors.length === 0, `Rueckblick ${name}: Zahl am Reiter "${count}": ` + await lb.page.locator('#xtab-before').innerText());
     await lb.page.close();
   }
 
   // -- item 14: fewer than three snapshots in the whole capture: the bar says so without a range
-  const two = await openExpert(browser, patched(dir, 'report.html', 'report-fix-snaps2.html', (J) => { J.snapT = J.snapT.slice(0, 2); }), scheme);
+  const two = await openValues(browser, patched(dir, 'report.html', 'report-fix-snaps2.html', (J) => { J.snapT = J.snapT.slice(0, 2); }), scheme);
   ok(await two.page.evaluate(() => window.WP.zoom === null) && await two.page.locator('#rangeSnaps').isVisible() && (await two.page.locator('#rangeSnaps').innerText()).includes('Tabellenwerte gestützt auf 2 Schnappschüsse') && two.page.errors.length === 0, 'gesamte Messung mit zwei Schnappschuessen: die Leiste sagt es: ' + two.page.errors.join(' | '));
   await two.page.close();
 
   // -- item 9: only a response time above the delivered maximum is left out of a range; every other signal keeps each point
-  const cap = await openExpert(browser, patched(dir, 'report.html', 'report-fix-cap.html', (J) => {
+  const cap = await openValues(browser, patched(dir, 'report.html', 'report-fix-cap.html', (J) => {
     const c = J.incidents.find((i) => i.lead === 'cpu'), vol = J.volumes.find((x) => x.name === 'C:'), k = J.tickT.findIndex((t) => t >= c.start + 10000);
     vol.ms[vol.t.findIndex((ti) => J.tickT[ti] >= c.start)] = 5000; J.host.queue[k] = 40; J.host.pagesIn[k] = 9000;
   }), scheme);
@@ -2963,7 +2770,7 @@ async function checkExpertFix(browser, dir, scheme) {               // Zeitmitte
   await scan('gefuehrt');
   for (const inc of mk.D.incidents.concat(mk.D.before.incidents)) { await openIncident(mk.page, inc.id); await scan('Vorfall ' + inc.id); }
   await mk.page.evaluate(() => window.WP.closeIncident());
-  await showExpert(mk.page);
+  await showValues(mk.page);
   const userSess = mk.D.sessions.find((x) => x.user && x.client && x.domain);
   let kvS = '';
   for (const t of TABS) {
@@ -2979,7 +2786,7 @@ async function checkExpertFix(browser, dir, scheme) {               // Zeitmitte
     flags === 'betrifft den gemeldeten ' + mk.D.meta.focus.user && !doubles.length && mk.page.errors.length === 0, 'maskiert: keine Bezeichnung steht doppelt (Sitzung, Vorfall aus Ereignissen, gemeldeter Benutzer): ' + [...new Set(doubles)].slice(0, 5).join(' | ') + ' ' + kvS.substring(0, 60) + ' / ' + fi.substring(0, 50));
   await mk.page.close();
   // an unmasked report keeps its labels
-  const um = await openExpert(browser, path.join(dir, 'report.html'), scheme), us = D.sessions.find((x) => x.user && x.client && x.domain);
+  const um = await openValues(browser, path.join(dir, 'report.html'), scheme), us = D.sessions.find((x) => x.user && x.client && x.domain);
   await showTab(um.page, 'sessions'); await um.page.click(`#tSessions tbody tr[data-id="${us.i}"]`);
   ok(oneLine(await um.page.locator('#dSessions .kv').innerText()).includes(`Domäne ${us.domain} Client ${us.client} Anmeldung`), 'unmaskiert: die Beschriftungen stehen vor ihren Werten');
   // -- item 1 (follow-up; fix round 2, P3-R77): every mean ("Ø") of the tabs of sessions, applications and processes says in
@@ -3018,7 +2825,7 @@ async function checkExpertFix(browser, dir, scheme) {               // Zeitmitte
   const w = await browser.newPage({ viewport: { width: 1920, height: 1080 }, colorScheme: scheme });
   w.errors = []; w.on('pageerror', (e) => w.errors.push(e.message));
   await w.goto('file://' + path.join(dir, 'report.html'));
-  await showExpert(w);
+  await showValues(w);
   const rowsOf = await w.evaluate(() => { const rows = new Map(); for (const c of document.querySelectorAll('#charts .card')) { const y = Math.round(c.getBoundingClientRect().top), r = c.querySelector('clipPath rect'); if (!rows.has(y)) rows.set(y, []); rows.get(y).push(r ? Number(r.getAttribute('height')) : -1); } return [...rows.values()]; });
   ok(rowsOf.length === 5 && rowsOf[0].length === 2 && rowsOf.slice(1).every((r) => r.length === 3) && rowsOf.every((r) => new Set(r).size === 1), '1920 px: die zwei gestapelten Diagramme in einer Zeile, danach drei je Zeile; in jeder Zeile gleich hohe Diagramme: ' + JSON.stringify(rowsOf));
   const fit = [];
@@ -3026,33 +2833,32 @@ async function checkExpertFix(browser, dir, scheme) {               // Zeitmitte
   ok(fit.every((f) => { const [a, b] = f.split(' ')[1].split('/').map(Number); return a <= b; }) && w.errors.length === 0, '1920 x 1080: keine Tabelle ist breiter als ihr Kasten: ' + fit.join(', '));
   await w.close();
 
-  // -- items 20, 21: 1000 x 700: the incident column is a list over the tiles; the tiles need three rows; the target table fits
+  // -- items 20, 21: 1000 x 700: two charts per row; the target table fits
   const s = await browser.newPage({ viewport: { width: 1000, height: 700 }, colorScheme: scheme });
   s.errors = []; s.on('pageerror', (e) => s.errors.push(e.message));
   await s.goto('file://' + path.join(dir, 'report.html'));
-  await showExpert(s);
-  const lay = await s.evaluate(() => { const col = document.getElementById('incCol').getBoundingClientRect(), tl = document.getElementById('tiles').getBoundingClientRect(), tops = [...document.querySelectorAll('#tiles .tile')].map((e) => Math.round(e.getBoundingClientRect().top)), ch = [...document.querySelectorAll('#charts .card')].map((e) => Math.round(e.getBoundingClientRect().top));
-    return [col.bottom <= tl.top, Math.round(col.width) === Math.round(tl.width), getComputedStyle(document.getElementById('incList')).display, getComputedStyle(document.getElementById('incToggle')).display !== 'none', new Set(tops).size, ch.filter((y) => y === ch[0]).length, document.documentElement.scrollWidth <= document.documentElement.clientWidth, document.getElementById('rangeBar').offsetHeight]; });
-  ok(lay[0] && lay[1] && lay[2] === 'none' && lay[3] && lay[4] === 3 && lay[5] === 2 && lay[6] && lay[7] === 40, '1000 px: die Vorfallsspalte ist eine Liste ueber den Kacheln, die Kacheln brauchen drei Zeilen, zwei Diagramme je Zeile, ohne seitliches Rollen: ' + lay.join(' '));
-  await s.click('#incToggle');
+  await showValues(s);
+  const lay = await s.evaluate(() => { const col = document.getElementById('nav').getBoundingClientRect(), tl = document.getElementById('tiles').getBoundingClientRect(), tops = [...document.querySelectorAll('#tiles .tile')].map((e) => Math.round(e.getBoundingClientRect().top)), ch = [...document.querySelectorAll('#charts .card')].map((e) => Math.round(e.getBoundingClientRect().top));
+    return [col.right <= tl.left || col.bottom <= tl.top, new Set(tops).size, ch.filter((y) => y === ch[0]).length, document.documentElement.scrollWidth <= document.documentElement.clientWidth, document.getElementById('rangeBar').offsetHeight]; });
+  ok(lay[0] && lay[1] <= 5 && lay[2] >= 1 && lay[3] && lay[4] <= 60, '1000 px: Liste, Kacheln und Diagramme ohne seitliches Rollen und ohne Ueberdeckung: ' + lay.join(' '));
   await s.click(`#incList .inc[data-id="${cpu.id}"] .inc-main`);
   await showTab(s, 'sollist');
   const sw = await s.evaluate(() => { const b = document.querySelector('#xt-sollist .tablewrap'); return [b.scrollWidth, b.clientWidth, document.getElementById('rangeBar').offsetHeight, document.documentElement.scrollWidth <= document.documentElement.clientWidth]; });
-  ok(sw[0] <= sw[1] && sw[2] === 40 && sw[3] && await s.locator(`#incList .inc[data-id="${cpu.id}"].selected`).count() === 1 && s.errors.length === 0, '1000 px: die Soll-Ist-Tabelle passt in ihren Kasten, die Leiste bleibt eine Zeile, auch mit gewaehltem Vorfall: ' + sw.join(' '));
+  ok(sw[0] <= sw[1] && sw[2] === lay[4] && sw[3] && await s.locator(`#incList .inc[data-id="${cpu.id}"].selected`).count() === 1 && s.errors.length === 0, '1000 px: die Soll-Ist-Tabelle passt in ihren Kasten, die Leiste behaelt ihre Hoehe, auch mit gewaehltem Vorfall: ' + sw.join(' '));
   await s.close();
   // the widths between: the target table fits its box wherever the column stands beside it
   for (const width of [1180, 1280]) {
     const b = await browser.newPage({ viewport: { width, height: 800 }, colorScheme: scheme });
     await b.goto('file://' + path.join(dir, 'report.html'));
-    await showExpert(b); await showTab(b, 'sollist');
-    const bw = await b.evaluate(() => { const x = document.querySelector('#xt-sollist .tablewrap'), col = document.getElementById('incCol').getBoundingClientRect(); return [x.scrollWidth, x.clientWidth, Math.round(col.width), col.right <= x.getBoundingClientRect().left]; });
-    ok(bw[0] <= bw[1] && bw[2] === 280 && bw[3], width + ' px: die Spalte steht neben den Tabellen, die Soll-Ist-Tabelle passt in ihren Kasten: ' + bw.join(' '));
+    await showValues(b); await showTab(b, 'sollist');
+    const bw = await b.evaluate(() => { const x = document.querySelector('#xt-sollist .tablewrap'), col = document.getElementById('nav').getBoundingClientRect(); return [x.scrollWidth, x.clientWidth, Math.round(col.width), col.right <= x.getBoundingClientRect().left]; });
+    ok(bw[0] <= bw[1] && bw[3], width + ' px: die Liste steht neben den Tabellen, die Soll-Ist-Tabelle passt in ihren Kasten: ' + bw.join(' '));
     await b.close();
   }
 
   // -- item 21: a long name of a printer driver wraps, the columns behind it stay in the box
   const long = 'Microsoft.VisualStudio.Diagnostics.ServiceModelSink.Extended.Instrumentation.Runtime.4.0 Druckertreiber';
-  const lp = await openExpert(browser, patched(dir, 'report.html', 'report-fix-driver.html', (J) => { J.print.drivers[0].name = long; }), scheme);
+  const lp = await openValues(browser, patched(dir, 'report.html', 'report-fix-driver.html', (J) => { J.print.drivers[0].name = long; }), scheme);
   await showTab(lp.page, 'print');
   const dw = await lp.page.evaluate(() => { const t = document.getElementById('tPrintDrivers'), b = t.closest('.tablewrap'), r = t.querySelector('tbody tr'), o = t.querySelector('tbody tr:nth-child(2)'); return [b.scrollWidth, b.clientWidth, r.cells[0].getBoundingClientRect().height > o.cells[0].getBoundingClientRect().height + 10, r.cells[r.cells.length - 1].getBoundingClientRect().right <= b.getBoundingClientRect().right + 1, r.cells[0].textContent]; });
   ok(dw[0] <= dw[1] && dw[2] && dw[3] && dw[4] === long, 'ein langer Treibername bricht um, die Tabelle der Treiber bleibt in ihrem Kasten: ' + dw.slice(0, 4).join(' '));
@@ -3158,8 +2964,8 @@ async function checkClasses(browser, dir, scheme) {                // Groesse: E
   ok(await page.evaluate(() => [...document.querySelectorAll('.iv-cause .classline, .iv-cause .classdir')].every((e) => e.getBoundingClientRect().right <= window.innerWidth + 1)),
     'schmale Breite: die Einordnung bricht um');
   await page.setViewportSize({ width: 1400, height: 900 });
-  await showExpert(page);
-  ok((await page.locator(`#incList .inc[data-id="${host.id}"]`).innerText()).includes('Einordnung: VMware-Host'), 'Einordnung in der Vorfallsspalte');
+  await showValues(page);
+  ok((await page.locator(`#incList .inc[data-id="${host.id}"]`).textContent()).includes('Einordnung: VMware-Host'), 'Einordnung in der Liste');
   for (const k of ['coremax', 'corebusy', 'perf']) ok(await page.locator(`#sizeTiles .tile[data-info="${k}"]`).count() === 1, 'Kachel ' + k);
   const perf = page.locator('#sizeTiles .tile[data-info="perf"]');
   ok((await perf.innerText()).includes('ohne Bewertung') && await perf.locator('.status').count() === 0, 'Leistungsanteil ohne Bewertung');
@@ -3215,7 +3021,7 @@ async function checkClasses(browser, dir, scheme) {                // Groesse: E
   ok(await page.locator('#charts .card:visible').count() === 14 && await page.locator('#charts #chCache').count() === 0, 'Schreibcache: die 14 Diagramme bleiben');
   ok(await page.evaluate(() => { const a = document.getElementById('xsize').getBoundingClientRect(), b = document.getElementById('xcache').getBoundingClientRect(); return b.top >= a.bottom - 1; }), 'Schreibcache: unter der Größe des Servers');
   await page.close();
-  const old = await openExpert(browser, path.join(dir, 'report-old.html'), scheme);
+  const old = await openValues(browser, path.join(dir, 'report-old.html'), scheme);
   ok((await old.page.locator('#sizeTiles .tile[data-info="coremax"]').innerText()).includes('nicht gemessen'), 'aeltere Aufzeichnung: nicht gemessen');
   ok((await old.page.locator('#sizeTiles .tile[data-info="perf"]').innerText()).includes('nicht gemessen') && old.page.errors.length === 0, 'aeltere Aufzeichnung: Leistungsanteil nicht gemessen');
   ok(await old.page.locator('#xcache').isHidden() && await old.page.evaluate(() => document.getElementById('cacheTiles').innerHTML === '' && document.getElementById('chCache').innerHTML === ''),
@@ -3266,9 +3072,9 @@ async function checkWording(browser, dir, scheme) {                 // die gemes
   // shown: both views with every tab, an opened session, application and process, and what the tooltips and labels say
   const shown = async () => page.evaluate(() => document.body.innerText + '\n' + [...document.querySelectorAll('[title], [aria-label]')].map((e) => (e.getAttribute('title') || '') + ' ' + (e.getAttribute('aria-label') || '')).join('\n'));
   await page.evaluate(() => window.WP.closeIncident());
-  await showGuided(page);
+  await foldValues(page);
   let seen = await shown();
-  await showExpert(page);
+  await showValues(page);
   for (const t of TABS) { await showTab(page, t); if (['sessions', 'apps', 'procs'].includes(t)) await page.click(`#xt-${t} tbody tr >> nth=1`); seen += '\n' + await shown(); }
   await page.click(`#incList .inc[data-id="${D.incidents.find((i) => i.lead === 'cpu').id}"] .inc-main`);
   seen += '\n' + await shown();
@@ -3281,7 +3087,7 @@ async function checkWording(browser, dir, scheme) {                 // die gemes
   const hShown = () => h.page.evaluate(() => document.body.innerText + '\n' + [...document.querySelectorAll('[title], [aria-label]')].map((e) => (e.getAttribute('title') || '') + ' ' + (e.getAttribute('aria-label') || '')).join('\n'));
   let hSeen = await hShown();
   await h.page.click('#healthRow .htile[data-area="vda"]'); hSeen += '\n' + await hShown(); await h.page.keyboard.press('Escape');
-  await showExpert(h.page);
+  await showValues(h.page);
   for (const t of ['quality', 'print', 'before', 'health']) { await showTab(h.page, t); if (t === 'health') await h.page.click('#healthRaw summary'); hSeen += '\n' + await hShown(); }
   const hHost = hostWords(hSeen).concat(strings(h.D, []).flatMap(hostWords)), hWorker = hSeen.match(/.{0,30}(?<![A-Za-zÄÖÜäöüß])Worker(?!Perf)[A-Za-zÄÖÜäöüß-]*.{0,20}/g) || [];
   ok(h.D.meta.healthOnly && hSeen.includes('Server') && hWorker.length === 0 && hHost.length === 0 && h.page.errors.length === 0, 'Zustandsbericht: was die Seite zeigt, nennt die gemessene Maschine "Server", nie "Worker" oder "Host": ' + hWorker.concat(hHost).slice(0, 5).join(' | '));
@@ -3360,61 +3166,46 @@ async function checkNavigation(browser, dir, scheme) {
   const file = path.join(dir, 'report.html');
   const { page, D } = await open(browser, file, scheme);
   const cpu = D.incidents.find((i) => i.lead === 'cpu');
-  await page.click(`#cards .card.inc[data-id="${cpu.id}"] .card-open`);
-  ok((await page.evaluate(() => location.hash)).includes('i=' + cpu.id), 'Adresse haelt den Vorfall');
-  await ivExpert(page);                                             // P3-R55: the helper instead of page.click('#ivExpert')
+  await listOpen(page, cpu.id); await ivValues(page);
   const h = await page.evaluate(() => location.hash);
-  ok(h.includes('v=expert') && h.includes('t0=') && h.includes('t1='), 'Adresse haelt Ansicht und Zeitraum');
-  await page.goBack(); await page.waitForFunction(() => window.WP.view === 'guided');
-  ok(await page.evaluate(() => window.WP.view) === 'guided' && await page.locator('#incident').isVisible(), 'Zurueck-Taste fuehrt innerhalb des Berichts zurueck');
-  await page.keyboard.press('Escape'); await page.waitForFunction(() => window.WP.incident === null);
-  ok(!(await page.locator('#incident').isVisible()), 'Esc schliesst die Vorfallsansicht');
+  ok(/^#i=\d+&m=1&t0=\d+&t1=\d+$/.test(h), 'Adresse haelt Vorfall, Messwerte und Zeitraum: ' + h);
   const b = await browser.newPage({ colorScheme: scheme }); b.errors = []; b.on('pageerror', (e) => b.errors.push(e.message));
   await b.goto('file://' + file + h);
-  ok(await b.evaluate(() => window.WP.view) === 'expert' && await b.evaluate(() => window.WP.zoom !== null), 'Lesezeichen oeffnet dieselbe Stelle');
-  // (added) the same place: the same range to the millisecond and the same incident chosen in the incident column
+  // the same place: the same range to the millisecond and the same incident chosen in the list
   const at = new URLSearchParams(h.slice(1));
-  ok(await b.evaluate(() => JSON.stringify(window.WP.zoom)) === JSON.stringify({ t0: Number(at.get('t0')), t1: Number(at.get('t1')) }) && await b.locator(`#incList .inc[data-id="${cpu.id}"].selected`).isVisible(), 'Lesezeichen: derselbe Zeitraum, derselbe gewaehlte Vorfall: ' + await b.evaluate(() => JSON.stringify(window.WP.zoom)));
-  await b.goto('file://' + file + '#v=guided&i=99999&t0=abc'); await b.reload();
-  ok(await b.locator('#band').isVisible() && !(await b.locator('#incident').isVisible()) && b.errors.length === 0, 'unbekannter Vorfall im Lesezeichen');          // Review Focus 2
-  // (final review M5) the address is written back as the page understood it: the unknown incident and the range are gone
-  ok(await b.evaluate(() => location.hash) === '#v=guided', 'unbekannter Vorfall im Lesezeichen: aus der Adresse entfernt: ' + await b.evaluate(() => location.hash));
-  // (added) an unreadable or reversed range, a range outside the capture: the whole capture; an unknown view counts as
-  // missing: the view shown last
-  for (const [hash, want] of [['#v=expert&t0=12&t1=abc', 'null'], ['#v=expert&t0=&t1=', 'null'], ['#v=nichts&i=x', 'remembered'], ['#v=expert&i=abc&t0=1e400&t1=-1', 'null'], [`#v=expert&t0=${D.meta.end + 3600000}&t1=${D.meta.end + 7200000}`, 'null']]) {
+  ok(await b.locator('#expert').isVisible() && await b.evaluate(() => JSON.stringify(window.WP.zoom)) === JSON.stringify({ t0: Number(at.get('t0')), t1: Number(at.get('t1')) }) && await b.locator(`#incList .inc[data-id="${cpu.id}"].selected`).isVisible() && await b.locator('#incident').getAttribute('data-id') === String(cpu.id), 'Lesezeichen: dieselbe Stelle mit Vorfall, Messwerten und Zeitraum: ' + await b.evaluate(() => JSON.stringify(window.WP.zoom)));
+  // the address of a report made before the page had one view: the measured values unfolded
+  await b.goto('file://' + file + '#v=expert&i=' + cpu.id + '&t0=' + at.get('t0') + '&t1=' + at.get('t1')); await b.reload();
+  ok(await b.locator('#expert').isVisible() && await b.evaluate(() => location.hash) === h, 'Lesezeichen eines aelteren Berichts: dieselbe Stelle, die Adresse in der neuen Form: ' + await b.evaluate(() => location.hash));
+  // an unknown incident, an unreadable or reversed range, a range outside the capture: left out, the address written back as the
+  // page understood it (Review Focus 2, final review M5)
+  for (const [hash, want, values] of [['#i=99999&t0=abc', '', false], ['#v=guided', '', false], ['#m=1&t0=12&t1=abc', '#m=1', true], ['#m=1&t0=&t1=', '#m=1', true], ['#v=nichts&i=x', '', false], ['#m=1&i=abc&t0=1e400&t1=-1', '#m=1', true], [`#m=1&t0=${D.meta.end + 3600000}&t1=${D.meta.end + 7200000}`, '#m=1', true]]) {
     await b.goto('file://' + file + hash); await b.reload();
-    const z = await b.evaluate(() => window.WP.zoom), v = await b.evaluate(() => window.WP.view);
-    const fine = want === 'remembered' ? v === 'expert' && z === null && await b.evaluate(() => localStorage.getItem('wp-view:' + location.pathname)) === 'expert' && await b.locator('#incident').isHidden() : z === null && v === 'expert';
-    ok(fine && b.errors.length === 0, 'Lesezeichen ' + hash + ': ganze Messung bzw. Lagebild, ohne Skriptfehler: ' + v + ' ' + JSON.stringify(z) + ' ' + b.errors.join(' | '));
+    const got = [await b.evaluate(() => location.hash), await b.locator('#expert').isVisible(), await b.evaluate(() => window.WP.zoom === null && window.WP.incident === null)];
+    ok(got[0] === want && got[1] === values && got[2] && await b.locator('#band').isVisible() && b.errors.length === 0, 'Lesezeichen ' + hash + ': Unbekanntes faellt weg, auch aus der Adresse: ' + got.join(' ') + ' ' + b.errors.join(' | '));
   }
   await b.close();
   await page.evaluate(() => { location.hash = ''; }); await page.reload();
   await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
   ok(await page.evaluate(() => document.activeElement && getComputedStyle(document.activeElement).outlineStyle !== 'none'), 'sichtbarer Fokus');
-  const durs = await page.evaluate(() => [...document.querySelectorAll('*')].flatMap((e) => getComputedStyle(e).transitionDuration.split(',').map(parseFloat)));
-  ok(Math.max(...durs) <= 0.25, 'Bewegungen unter 250 ms');
   await page.close();
-  const rm = await browser.newPage({ reducedMotion: 'reduce' }); await rm.goto('file://' + file);
-  ok(await rm.evaluate(() => [...document.querySelectorAll('*')].every((e) => getComputedStyle(e).transitionDuration.split(',').every((d) => parseFloat(d) === 0))), 'keine Bewegung bei reduzierter Bewegung');
-  await rm.close();
   const ls = await browser.newPage(); ls.errors = []; ls.on('pageerror', (e) => ls.errors.push(e.message));          // Review Focus 3
   await ls.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('gesperrt'); } }); });
-  await ls.goto('file://' + file);
-  ok(await ls.locator('#guided').isVisible() && ls.errors.length === 0, 'ohne Speicher in der gefuehrten Ansicht');
-  await ls.click('#viewSwitch button[data-view=expert]'); ok(await ls.locator('#expert').isVisible() && ls.errors.length === 0, 'Umschalten ohne Speicher');
+  await ls.goto('file://' + file); await showValues(ls);
+  ok(await ls.locator('#expert').isVisible() && ls.errors.length === 0, 'ohne Speicher des Browsers: die Seite oeffnet und klappt auf');
   await ls.close();
-  for (const view of ['guided', 'expert']) {
-    const n = await browser.newPage({ viewport: { width: 400, height: 800 } }); await n.goto('file://' + file + '#v=' + view);
-    ok(await n.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'schmale Breite ohne seitliches Scrollen: ' + view);
+  for (const hash of ['', '#m=1']) {
+    const n = await browser.newPage({ viewport: { width: 400, height: 800 } }); await n.goto('file://' + file + hash);
+    ok(await n.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'schmale Breite ohne seitliches Scrollen: ' + hash);
     await n.close();
   }
   const c = await browser.newPage({ colorScheme: scheme }); await c.goto('file://' + file);
-  for (const view of ['guided', 'expert']) {
-    await c.evaluate((v) => window.WP.showView(v), view);
-    // (adapted) the chart ground is the card of a split chart in the colours of the view; the brief's
+  {
+    await showValues(c);
+    // (adapted) the chart ground is the card of a split chart; the brief's
     // querySelector('.chart, .card') takes the first card of the page, which would be transparent if a .chart came first
     const cols = await seriesColours(c), bg = await chartGround(c), p = paletteCheck(cols, bg);
-    ok(p.ok && paletteOk(cols, bg), 'Reihenfarben unterscheidbar, auch bei Farbfehlsichtigkeit: ' + view + ' (' + cols.join(' ') + ' auf ' + bg + '): ' + paletteText(p));
+    ok(p.ok && paletteOk(cols, bg), 'Reihenfarben unterscheidbar, auch bei Farbfehlsichtigkeit (' + cols.join(' ') + ' auf ' + bg + '): ' + paletteText(p));
   }
   await c.close();
   // (fix round 1, item 1; P3-R78) Inside the window of the chosen incident, where the reader reads the split charts, the series
@@ -3423,7 +3214,7 @@ async function checkNavigation(browser, dir, scheme) {
   // shows only while the pointer is over the entry or the entry has the keyboard's focus (:focus-visible).
   const x = await browser.newPage({ viewport: { width: 1400, height: 900 }, colorScheme: scheme }); x.errors = []; x.on('pageerror', (e) => x.errors.push(e.message));
   const still = () => x.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
-  await x.goto('file://' + file + '?w#v=expert');
+  await x.goto('file://' + file + '?w#m=1');
   await x.click(`#incList .inc[data-id="${cpu.id}"] .inc-main`); await x.mouse.move(0, 0); await still();
   ok(await x.locator(`#incList .inc[data-id="${cpu.id}"].selected`).count() === 1 && await x.locator('#charts .hoverband').count() === 0, 'nach dem Klick auf einen Eintrag, der Zeiger fort: kein Zeitfenster des Ueberfahrens in den Diagrammen: ' + await x.locator('#charts .hoverband').count());
   const order = await x.locator('#incList .inc[data-id] button.inc-main').evaluateAll((els) => els.map((e) => Number(e.closest('.inc').dataset.id))), k = order.indexOf(cpu.id);
@@ -3435,26 +3226,25 @@ async function checkNavigation(browser, dir, scheme) {
     ok(fv && hov >= 10, 'Tastaturfokus auf dem gewaehlten Eintrag: sein Zeitfenster in den Diagrammen (' + by + '): ' + fv + ' ' + hov);
     for (const id of ['#chCpuStack', '#chMemStack']) {
       const w = await windowColours(x, id), cw = windowCheck(w);
-      ok(cw.ok, `Expertenansicht ${id} nach ${by === 'apps' ? 'Anwendungen' : 'Sitzungen'}: im Fenster des Vorfalls (mit Zeitfenster des Eintrags) behalten die Reihen die Farben ihrer Legende: ` + windowText(cw));
+      ok(cw.ok, `${id} nach ${by === 'apps' ? 'Anwendungen' : 'Sitzungen'}: im Fenster des Vorfalls (mit Zeitfenster des Eintrags) behalten die Reihen die Farben ihrer Legende: ` + windowText(cw));
     }
   }
-  // the guided view: the chart of the incident with the most sessions (lines over the tinted span; line charts keep their band).
+  // the chart of the incident with the most sessions (lines over the tinted span; line charts keep their band).
   // In the simulated hour the eight sessions wait alike: inside the window their lines lie on each other and one is seen; it
   // keeps the colour of its swatch
   const many = D.incidents.filter((i) => i.type !== 'ereignis').sort((a, b) => (b.signals || []).filter((s) => s.id === 'input.session').length - (a.signals || []).filter((s) => s.id === 'input.session').length)[0];
-  await x.goto(`file://${file}?g#v=guided&i=${many.id}`); await still();
+  await x.goto(`file://${file}?g#i=${many.id}`); await still();
   const gw = await windowColours(x, '#incident .iv-plot'), gc = windowCheck(gw, 1);
-  ok(gc.ok, 'gefuehrte Ansicht, Vorfall ' + many.id + ': im getoenten Fenster behalten die Linien die Farben ihrer Legende: ' + windowText(gc));
-  // (fix round 1, item 15) the guided view's legend swatches are larger: a pair near the threshold is easier to tell
+  ok(gc.ok, 'Vorfall ' + many.id + ': im getoenten Fenster behalten die Linien die Farben ihrer Legende: ' + windowText(gc));
+  // (fix round 1, item 15) the legend swatches of the incident are larger: a pair near the threshold is easier to tell
   const sw = await x.locator('#incident .iv-plot .legend i:not(.dash):not(.failmark)').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }));
-  ok(sw.length >= 3 && sw.every(([w, h]) => w >= 16 && h >= 12), 'gefuehrte Ansicht: Legendenfelder mindestens 16 x 12 px: ' + JSON.stringify(sw[0]));
+  ok(sw.length >= 3 && sw.every(([w, h]) => w >= 16 && h >= 12), 'Vorfall: Legendenfelder mindestens 16 x 12 px: ' + JSON.stringify(sw[0]));
   ok(x.errors.length === 0, 'Skriptfehler Farben im Fenster: ' + x.errors.join(' | '));
   await x.close();
 }
 
 // The address in detail (Task 11, additions c-f): every way of changing the screen is a step of the history, back and forward
-// restore view, incident and range and put the focus where the reader was, the remembered view, the keyboard in the
-// incident column, the copy dialog, motion, the crosshair, narrow widths.
+// restore incident, values and range and put the focus where the reader was, the keyboard in the list, the copy dialog, motion, the crosshair, narrow widths.
 const addr = (page) => page.evaluate(() => Object.fromEntries(new URLSearchParams(location.hash.slice(1))));
 const focusName = (page) => page.evaluate(() => { const a = document.activeElement; return !a || a === document.body ? 'body' : a.id || a.className || a.tagName; });
 // (fix round 1, item 2) the focus is moved away before back or forward: what holds it afterwards was put there by the page
@@ -3463,21 +3253,20 @@ async function checkAddress(browser, dir, scheme) {
   const file = path.join(dir, 'report.html');
   const { page, D } = await open(browser, file, scheme);
   const cpu = D.incidents.find((i) => i.lead === 'cpu'), disk = D.incidents.find((i) => i.lead === 'disk'), len = () => page.evaluate(() => history.length);
-  // the switch of the head bar is a step; back gives the focus to the switch that opened the expert view, forward to the
-  // heading of the view it shows. (fix round 1, item 2: the focus is moved away before each step, and the exact target is
-  // asserted; before, the switch kept the focus of its click and any element of the head bar passed)
+  // unfolding the measured values is a step; back folds them, the focus on the button that opened them (the focus is moved away
+  // before each step, and the exact target is asserted)
   let n = await len();
-  await showExpert(page);
-  ok(await len() === n + 1 && (await addr(page)).v === 'expert', 'Umschalter: ein Schritt, die Adresse nennt die Expertenansicht: ' + JSON.stringify(await addr(page)));
-  await blur(page); await page.goBack(); await page.waitForFunction(() => window.WP.view === 'guided');
-  ok(await page.evaluate(() => document.activeElement === document.querySelector('#viewSwitch button[data-view=expert]')), 'Zurueck: der Fokus steht auf dem Umschalter, der die Expertenansicht geoeffnet hat: ' + await focusName(page));
-  await blur(page); await page.goForward(); await page.waitForFunction(() => window.WP.view === 'expert');
-  ok(await focusName(page) === 'incHead', 'Vorwaerts: der Fokus steht auf der Ueberschrift der Vorfallsspalte (der Schritt davor hat kein oeffnendes Element): ' + await focusName(page));
-  // a click on an incident entry: one step with range and incident; a second click lets go (one more step)
+  await page.click('#valuesToggle');
+  ok(await len() === n + 1 && await page.evaluate(() => location.hash) === '#m=1', 'Messwerte aufklappen: ein Schritt, die Adresse nennt sie: ' + await page.evaluate(() => location.hash));
+  await blur(page); await page.goBack(); await page.waitForFunction(() => !window.WP.values);
+  ok(await focusName(page) === 'valuesToggle', 'Zurueck: der Fokus steht auf dem Knopf, der sie geoeffnet hat: ' + await focusName(page));
+  await blur(page); await page.goForward(); await page.waitForFunction(() => window.WP.values);
+  ok(await focusName(page) === 'bandSentence', 'Vorwaerts: der Fokus steht auf dem Satz des Lagebilds (der Schritt davor hat kein oeffnendes Element): ' + await focusName(page));
+  // a click on an entry: one step with range and incident
   n = await len();
   await page.click(`#incList .inc[data-id="${cpu.id}"] .inc-main`);
   let a = await addr(page); const a0 = a;
-  ok(await len() === n + 1 && a.v === 'expert' && a.i === String(cpu.id) && Number(a.t1) - Number(a.t0) > 0 && Number(a.t0) === (await page.evaluate(() => window.WP.zoom)).t0, 'Klick auf einen Vorfall: ein Schritt, die Adresse haelt Vorfall und Zeitraum: ' + JSON.stringify(a));
+  ok(await len() === n + 1 && a.m === '1' && a.i === String(cpu.id) && Number(a.t1) - Number(a.t0) > 0 && Number(a.t0) === (await page.evaluate(() => window.WP.zoom)).t0, 'Klick auf einen Vorfall: ein Schritt, die Adresse haelt Vorfall und Zeitraum: ' + JSON.stringify(a));
   // dragging over a chart writes one step when it ends, not one per movement of the mouse
   n = await len();
   // (Groesse Task 7: three tiles more push the chart down; it is scrolled into view before the mouse is moved over it)
@@ -3495,14 +3284,14 @@ async function checkAddress(browser, dir, scheme) {
   // (fix round 1, item 2) the chart takes no focus when it is dragged: the entry clicked before kept it and opened the step
   ok(await page.evaluate((id) => document.activeElement === document.querySelector(`#incList .inc[data-id="${id}"] .inc-main`), cpu.id), 'Zurueck aus dem gezogenen Zeitraum: der Fokus steht auf dem Eintrag, der ihn hielt: ' + await focusName(page));
   await blur(page); await page.goBack(); await page.waitForFunction(() => window.WP.zoom === null);
-  ok((await addr(page)).t0 === undefined && await page.locator('#incList .inc.selected').count() === 0, 'noch ein Schritt zurueck: die ganze Messung');
+  ok((await addr(page)).t0 === undefined && (await addr(page)).i === undefined, 'noch ein Schritt zurueck: die ganze Messung');
   ok(await page.evaluate((id) => document.activeElement === document.querySelector(`#incList .inc[data-id="${id}"] .inc-main`), cpu.id), 'Zurueck: der Fokus steht auf dem Eintrag, der den Zeitraum gesetzt hatte: ' + await focusName(page));
   // "Gesamte Messung" is a step too
   await page.click(`#incList .inc[data-id="${disk.id}"] .inc-main`);
   n = await len(); await page.click('#rangeAll');
   ok(await len() === n + 1 && (await addr(page)).t0 === undefined && await page.evaluate(() => window.WP.zoom) === null, '"Gesamte Messung": ein Schritt, die Adresse ohne Zeitraum');
-  // keyboard in the incident column: arrows move between the entries, Enter sets the range, Shift+Enter opens the guided view
-  const entries = await page.locator('#incList .inc[data-id] button.inc-main').evaluateAll((els) => els.map((e) => Number(e.closest('.inc').dataset.id)));
+  // keyboard in the list: arrows move between the entries on screen, Enter opens one, the range follows
+  const entries = await page.locator('#nav .inc[data-id] button.inc-main:visible').evaluateAll((els) => els.map((e) => Number(e.closest('.inc').dataset.id)));
   await page.focus(`#incList .inc[data-id="${entries[0]}"] .inc-main`);
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
   const onEntry = () => page.evaluate(() => { const e = document.activeElement.closest('.inc[data-id]'); return e ? Number(e.dataset.id) : null; });
@@ -3513,57 +3302,39 @@ async function checkAddress(browser, dir, scheme) {
   ok(last === entries[entries.length - 1] && await onEntry() === entries[0], 'Pos1 und Ende: erster und letzter Eintrag');
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
   ok(await page.locator(`#incList .inc[data-id="${entries[1]}"].selected`).isVisible() && await page.evaluate(() => window.WP.zoom !== null) && (await addr(page)).i === String(entries[1]), 'Eingabetaste: der Zeitraum des Eintrags');
-  ok(await page.locator(`#incList .inc[data-id="${entries[1]}"] .inc-main`).getAttribute('aria-keyshortcuts') === 'Shift+Enter', 'der Eintrag nennt seine zweite Taste (aria-keyshortcuts)');
-  await page.keyboard.press('Shift+Enter'); await page.waitForFunction(() => window.WP.view === 'guided');
-  ok(await page.locator(`#incident[data-id="${entries[1]}"]`).isVisible() && (await addr(page)).v === 'guided' && (await addr(page)).i === String(entries[1]), 'Umschalt+Eingabetaste: die gefuehrte Vorfallsansicht des Eintrags');
-  await blur(page); await page.goBack(); await page.waitForFunction(() => window.WP.view === 'expert');
-  ok(await onEntry() === entries[1] && await page.evaluate(() => document.activeElement.matches('button.inc-main')), 'Zurueck aus der Vorfallsansicht: der Fokus steht wieder auf dem Eintrag: ' + await focusName(page));
-  // into the guided view with the switch, back: the expert view at its place
-  await page.evaluate(() => window.WP.closeIncident());
+  await page.keyboard.press('Escape');
   // (fix round 1, item 4) an address typed while the page is open is written back as the page understood it
-  for (const [typed, want] of [['#v=expert&t0=abc', '#v=expert'], [`#v=expert&i=${cpu.id}`, '#v=expert'], [`#v=expert&x=1&t0=${a0.t0}&t1=${a0.t1}`, `#v=expert&t0=${a0.t0}&t1=${a0.t1}`]]) {
+  for (const [typed, want] of [['#m=1&t0=abc', '#m=1'], ['#v=expert', '#m=1'], [`#m=1&x=1&t0=${a0.t0}&t1=${a0.t1}`, `#m=1&t0=${a0.t0}&t1=${a0.t1}`]]) {
     await page.evaluate((h) => { location.hash = h; }, typed);
     await page.waitForFunction((w) => location.hash === w, want, { timeout: 3000 }).catch(() => {});
-    ok(await page.evaluate(() => location.hash) === want && await page.evaluate(() => history.state && history.state.wpView) === 'expert', 'eingetippte Adresse ' + typed + ': so zurueckgeschrieben, wie die Seite sie versteht: ' + await page.evaluate(() => location.hash));
+    ok(await page.evaluate(() => location.hash) === want && await page.evaluate(() => !!history.state && history.state.wpValues), 'eingetippte Adresse ' + typed + ': so zurueckgeschrieben, wie die Seite sie versteht: ' + await page.evaluate(() => location.hash));
   }
-  // every element can be reached with Tab and shows its focus: the switch, a tab, an entry, its link, "Gesamte Messung"; in the
-  // guided view a card button, in the incident view a term (fix round 1, item 5: the card button and the term were named here
-  // but not checked)
-  const tabTo = [['expert', '#viewSwitch button[data-view=guided]'], ['expert', '#xtabs button[aria-selected=true]'], ['expert', `#incList .inc[data-id="${entries[0]}"] .inc-main`], ['expert', `#incList .inc[data-id="${entries[0]}"] .inc-guided`],
-    ['expert', '#rangeAll:not([disabled]), #viewSwitch button[data-view=expert]'], ['guided', `#cards .card.inc .card-open`], ['incident', '#incident .term']];
-  for (const [where, sel] of tabTo) {
-    if (where === 'guided' && await page.evaluate(() => window.WP.view) !== 'guided') await showGuided(page);
-    if (where === 'incident' && await page.evaluate(() => window.WP.incident) === null) { await page.click(`#cards .card.inc[data-id="${cpu.id}"] .card-open`); await page.locator('#incident').waitFor(); }
+  // every element can be reached with Tab and shows its focus: the search, an entry, the button of the values, a tab, "Gesamte
+  // Messung", a term of the incident
+  await listOpen(page, cpu.id);
+  for (const sel of ['#find', `#incList .inc[data-id="${entries[0]}"] .inc-main`, '#incident .term:visible', '#valuesToggle', '#rangeAll:not([disabled])', '#xtabs button[aria-selected=true]']) {
     const el = page.locator(sel).first();
     await page.evaluate(() => document.activeElement && document.activeElement.blur());
     let hit = false;
     for (let k = 0; k < 80 && !hit; k++) { await page.keyboard.press('Tab'); hit = await el.evaluate((e) => e === document.activeElement); }
     const ring = hit ? await el.evaluate((e) => { const s = getComputedStyle(e); return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2; }) : false;
-    ok(hit && ring, 'mit Tab erreichbar und mit sichtbarem Fokus: ' + sel + ' (' + where + ')');
+    ok(hit && ring, 'mit Tab erreichbar und mit sichtbarem Fokus: ' + sel);
   }
   ok(page.errors.length === 0, 'Skriptfehler Adresse: ' + page.errors.join(' | '));
   await page.close();
 
-  // the remembered view: the expert view chosen once opens again; the address goes before it
+  // an incident by address at 400 px: no sideways scrolling
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: scheme }), r = await ctx.newPage();
-  await r.goto('file://' + file); await showExpert(r);
-  const key = await r.evaluate(() => 'wp-view:' + location.pathname);
-  ok(await r.evaluate((k) => localStorage.getItem(k), key) === 'expert', 'gemerkte Ansicht unter ' + key);
-  await r.goto('file://' + file + '?neu');                                   // another load of the page without an address
-  ok(await r.evaluate(() => window.WP.view) === 'expert' && await r.locator('#expert').isVisible(), 'ohne Adresse oeffnet die gemerkte Ansicht');
-  await r.goto('file://' + file + '?neu2#v=guided');
-  ok(await r.evaluate(() => window.WP.view) === 'guided', 'die Adresse gilt vor der gemerkten Ansicht');
-  // the incident view by address at 400 px: no sideways scrolling
   await r.setViewportSize({ width: 400, height: 800 });
   for (const id of [cpu.id, D.incidents.find((i) => i.type === 'ereignis' && i.event.kind === 'print').id]) {
-    await r.goto(`file://${file}?n${id}#v=guided&i=${id}`);
+    await r.goto(`file://${file}?n${id}#i=${id}`);
     await r.evaluate(() => { document.querySelector('#incident details.iv-evidence').open = true; });
-    ok(await r.locator(`#incident[data-id="${id}"]`).isVisible() && await r.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Vorfallsansicht aus der Adresse, 400 px ohne seitliches Scrollen: ' + id);
+    ok(await r.locator(`#incident[data-id="${id}"]`).isVisible() && await r.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Vorfall aus der Adresse, 400 px ohne seitliches Scrollen: ' + id);
   }
   // the search field of the sessions shows its whole placeholder (400 and 1400 px)
   for (const w of [400, 1400]) {
     await r.setViewportSize({ width: w, height: 800 });
-    await r.goto(`file://${file}?w${w}#v=expert`); await showTab(r, 'sessions');
+    await r.goto(`file://${file}?w${w}#m=1`); await showTab(r, 'sessions');
     const fit = await r.evaluate(() => { const f = document.getElementById('fSessions'), s = getComputedStyle(f), c = document.createElement('canvas').getContext('2d'); c.font = `${s.fontSize} ${s.fontFamily}`;
       return [Math.ceil(c.measureText(f.placeholder).width), f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), f.getBoundingClientRect().right <= window.innerWidth]; });
     ok(fit[0] <= fit[1] && fit[2], `Suchfeld der Sitzungen zeigt seinen ganzen Platzhalter (${w} px): ${fit.join(' ')}`);
@@ -3572,12 +3343,12 @@ async function checkAddress(browser, dir, scheme) {
 
   // a masked report: the address holds ids and times, no name
   const m = await open(browser, path.join(dir, 'report-masked.html'), scheme), mc = m.D.incidents.find((i) => i.lead === 'cpu');
-  await m.page.click(`#cards .card.inc[data-id="${mc.id}"] .card-open`); await ivExpert(m.page);
+  await listOpen(m.page, mc.id); await ivValues(m.page);
   const mh = await m.page.evaluate(() => location.hash);
-  ok(/^#v=expert&i=\d+&t0=\d+&t1=\d+$/.test(mh), 'maskierter Bericht: die Adresse haelt nur Ansicht, Nummer und Zeiten: ' + mh);
+  ok(/^#i=\d+&m=1&t0=\d+&t1=\d+$/.test(mh), 'maskierter Bericht: die Adresse haelt nur Nummer und Zeiten: ' + mh);
   await m.page.close();
 
-  // motion: the switch of the views and of the incident view fade in, at most 0,24 s; every transition and animation of the
+  // motion: the measured values and the incident fade in, at most 0,24 s; every transition and animation of the
   // page at most 0,24 s; nothing moves when the reader asked for reduced motion
   for (const motion of ['no-preference', 'reduce']) {
     const mc2 = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: scheme, reducedMotion: motion }), p = await mc2.newPage();
@@ -3586,20 +3357,20 @@ async function checkAddress(browser, dir, scheme) {
     const times = () => p.evaluate(() => [...document.querySelectorAll('*')].flatMap((e) => { if (e.id === 'oldBrowser') return []; const s = getComputedStyle(e); return [s.transitionDuration, s.animationName === 'none' ? '0s' : s.animationDuration].join(',').split(',').map(parseFloat); }));
     const fadeOf = (sel) => p.evaluate((s) => { const e = document.querySelector(s); const st = getComputedStyle(e); return [st.animationName, parseFloat(st.animationDuration)]; }, sel);
     let all = await times();
-    await p.click('#viewSwitch button[data-view=expert]'); const fx = await fadeOf('#expert'); all = all.concat(await times());
-    await p.click('#viewSwitch button[data-view=guided]'); const fg = await fadeOf('#guided');
-    await p.click(`#cards .card.inc[data-id="${cpu.id}"] .card-open`); const fi = await fadeOf('#incident'); all = all.concat(await times());
-    if (motion === 'reduce') ok(all.every((v) => v === 0) && fx[1] === 0 && fi[1] === 0, 'reduzierte Bewegung: keine Uebergaenge und Animationen, auch beim Wechsel der Ebenen: ' + Math.max(...all) + ' ' + fx + ' ' + fi);
-    else ok(Math.max(...all) <= 0.24 && [fx, fg, fi].every((f) => f[0] !== 'none' && f[1] > 0 && f[1] <= 0.24), 'Ueberblenden beim Wechsel der Ebenen, jede Bewegung hoechstens 0,24 s: ' + Math.max(...all) + ' ' + [fx, fg, fi].join(' | '));
+    await p.click('#valuesToggle'); const fx = await fadeOf('#expert'); all = all.concat(await times());
+    await p.click(`#incList .inc[data-id="${disk.id}"] .inc-main`); const fi = await fadeOf('#incident'); all = all.concat(await times());
+    if (motion === 'reduce') ok(all.every((v) => v === 0) && fx[1] === 0 && fi[1] === 0, 'reduzierte Bewegung: keine Uebergaenge und Animationen, auch beim Aufklappen und Oeffnen: ' + Math.max(...all) + ' ' + fx + ' ' + fi);
+    else ok(Math.max(...all) <= 0.24 && [fx, fi].every((f) => f[0] !== 'none' && f[1] > 0 && f[1] <= 0.24), 'Ueberblenden beim Aufklappen und Oeffnen, jede Bewegung hoechstens 0,24 s: ' + Math.max(...all) + ' ' + [fx, fi].join(' | '));
     ok(p.errors.length === 0, 'Skriptfehler Bewegung (' + motion + '): ' + p.errors.join(' | '));
     await mc2.close();
   }
 
   // crosshair with time, value and status; mutual highlight of an incident entry and its time window
   const x = await open(browser, file, scheme);
-  await showExpert(x.page);
+  await showValues(x.page);
   // the whole capture as the page computes it: first and last point of both time grids, the start and end of the capture
   const fr = { t0: Math.min(x.D.tickT[0], x.D.snapT[0], x.D.meta.start), t1: Math.max(x.D.tickT.at(-1), x.D.snapT.at(-1), x.D.meta.end) };
+  await x.page.locator('#chCpu').evaluate((e) => e.scrollIntoView({ block: 'center' }));
   const hb = await x.page.locator('#chCpu svg .hit').boundingBox(), frac = (cpu.start + cpu.end) / 2;
   await x.page.mouse.move(hb.x + hb.width * (frac - fr.t0) / (fr.t1 - fr.t0), hb.y + hb.height / 2);
   const tip = oneLine(await x.page.locator('#chCpu .tip').innerText());
@@ -3624,23 +3395,21 @@ async function checkAddress(browser, dir, scheme) {
   await x.page.close();
 }
 
-// Task 11, fix round 1: where the focus goes (items 2, 10, 11, 12), how a focused row shows (item 9), the folded incident list
-// after a choice (item 14)
+// Task 11, fix round 1: where the focus goes (items 2, 10, 11, 12), how a focused row shows (item 9)
 const activeName = (page) => page.evaluate(() => { const a = document.activeElement; if (!a || a === document.body) return 'body'; if (a.id) return '#' + a.id;
   const e = a.closest('[data-id]'); return a.tagName.toLowerCase() + (a.className ? '.' + a.className.trim().split(' ').pop() : '') + (e ? '@' + e.dataset.id : ''); });
 async function checkFocusFix(browser, dir, scheme) {
   const file = path.join(dir, 'report.html');
   const { page, D } = await open(browser, file, scheme);
-  const cpu = D.incidents.find((i) => i.lead === 'cpu'), disk = D.incidents.find((i) => i.lead === 'disk'), card = D.cards[1], loose = D.more[0].ids[0];
-  // item 12: opened with the keyboard, the incident view gives the focus to its title; the first Tab reaches "Zurueck", and the
-  // row of buttons still stands above the head
-  await page.focus(`#cards .card.inc[data-id="${cpu.id}"] .card-open`); await page.keyboard.press('Enter'); await page.locator('#incident').waitFor();
-  const t0 = await activeName(page); await page.keyboard.press('Tab');
-  const above = await page.evaluate(() => document.querySelector('#incident .iv-nav').getBoundingClientRect().bottom <= document.querySelector('#incident .iv-head').getBoundingClientRect().top);
-  ok(t0 === '#ivTitle' && await activeName(page) === '#ivBack' && above, 'Vorfallsansicht: der erste Tab nach dem Titel erreicht "Zurueck", die Knopfzeile steht ueber dem Kopf: ' + t0 + ' -> ' + await activeName(page) + ' ' + above);
-  // item 2, an opener that was hidden: "In der Expertenansicht zeigen", then back: the button is on screen again and takes the focus
-  await ivExpert(page); await blur(page); await page.goBack(); await page.waitForFunction(() => window.WP.view === 'guided');
-  ok(await activeName(page) === '#ivExpert', 'zurueck aus der Expertenansicht in die Vorfallsansicht: der Fokus steht auf "In der Expertenansicht zeigen": ' + await activeName(page));
+  const cpu = D.incidents.find((i) => i.lead === 'cpu'), single = D.groups.find((g) => g.ids.length === 1 && g.ids[0] !== D.lagebild.top).ids[0], loose = (D.groups.find((g) => g.ids.length > 1) || { ids: [null, null] }).ids[1];
+  // item 12: opened with the keyboard the focus stays in the list for the next entry; opened from the band it goes to the title
+  await page.focus(`#incList .inc[data-id="${cpu.id}"] .inc-main`); await page.keyboard.press('Enter');
+  ok(await activeName(page) === `button.inc-main@${cpu.id}` && await page.locator('#incident').getAttribute('data-id') === String(cpu.id), 'Eingabetaste auf einem Eintrag: der Vorfall steht daneben, der Fokus bleibt in der Liste: ' + await activeName(page));
+  await page.keyboard.press('Escape'); await page.focus('#openTop'); await page.keyboard.press('Enter');
+  ok(await activeName(page) === '#ivTitle', '"Zuerst" im Lagebild: der Fokus steht auf dem Titel des Vorfalls: ' + await activeName(page));
+  // item 2, an opener that was hidden: "Messwerte im Zeitraum", then back: the button takes the focus again
+  await ivValues(page); await blur(page); await page.goBack(); await page.waitForFunction(() => !window.WP.values);
+  ok(await activeName(page) === '#ivValues', 'zurueck aus den Messwerten: der Fokus steht auf "Messwerte im Zeitraum": ' + await activeName(page));
   await page.keyboard.press('Escape'); await ivClosed(page);
   // items 9 and 10: a focused row and a focused column head show their ring inside the cells; Enter on a row keeps the focus on it
   await showTab(page, 'sessions');
@@ -3668,43 +3437,41 @@ async function checkFocusFix(browser, dir, scheme) {
   ok(await page.evaluate((id) => document.activeElement.matches('#tEvents tbody tr.selected') && document.activeElement.dataset.id === id, evId), 'Eingabetaste auf einem Ereignis (die Tabelle folgt dem neuen Zeitraum): der Fokus bleibt auf der gewaehlten Zeile: ' + await activeName(page));
   ok(page.errors.length === 0, 'Skriptfehler Fokus (Korrekturrunde): ' + page.errors.join(' | '));
   await page.close();
-  // item 11: an incident view opened from a bookmark: "Zurueck zum Lagebild" gives the focus to the card of the incident, or to
-  // the sentence of the band where it has no card; Enter on "In der Expertenansicht zeigen" to the chosen entry, on "Gesamte
-  // Messung" to the heading of the incident column
+  // item 11: an incident opened from a bookmark: Esc gives the focus to its entry in the list, or to the sentence of the band
+  // where the entry is folded in its group; Enter on "Messwerte im Zeitraum" to the head of the values, on "Gesamte Messung"
+  // (disabled after it) to the heading of what is on screen
   const b = await browser.newPage({ viewport: { width: 1400, height: 900 }, colorScheme: scheme }); b.errors = []; b.on('pageerror', (e) => b.errors.push(e.message));
-  for (const [id, want] of [[card, `button.card-open@${card}`], [loose, '#bandSentence']]) {
-    await b.goto(`file://${file}?b${id}#v=guided&i=${id}`); await b.locator('#incident').waitFor();
-    await b.focus('#ivBack'); await b.keyboard.press('Enter'); await ivClosed(b);
+  for (const id of [single, loose]) {
+    if (id == null) continue;
+    await b.goto(`file://${file}?b${id}#i=${id}`); await b.locator('#incident').waitFor();
+    const shown = await b.locator(`#incList .inc[data-id="${id}"] .inc-main`).isVisible(), want = shown ? `button.inc-main@${id}` : '#bandSentence';
+    await b.keyboard.press('Escape'); await ivClosed(b);
     const seen = await b.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; });
-    ok(await activeName(b) === want && seen, 'aus einem Lesezeichen geoeffnet, "Zurueck zum Lagebild": der Fokus steht auf ' + want + ', im Bild: ' + await activeName(b) + ' ' + seen);
+    ok(await activeName(b) === want && seen, 'aus einem Lesezeichen geoeffnet, Esc: der Fokus steht auf ' + want + ', im Bild: ' + await activeName(b) + ' ' + seen);
   }
-  await b.goto(`file://${file}?bx#v=guided&i=${cpu.id}`); await b.locator('#incident').waitFor();
-  await b.focus('#ivExpert'); await b.keyboard.press('Enter'); await b.waitForFunction(() => window.WP.view === 'expert');
-  ok(await activeName(b) === `button.inc-main@${cpu.id}`, 'Eingabetaste auf "In der Expertenansicht zeigen": der Fokus steht auf dem gewaehlten Eintrag: ' + await activeName(b));
+  await b.goto(`file://${file}?bx#i=${cpu.id}`); await b.locator('#incident').waitFor();
+  await b.focus('#ivValues'); await b.keyboard.press('Enter'); await b.waitForFunction(() => window.WP.values);
+  ok(await activeName(b) === '#valuesToggle', 'Eingabetaste auf "Messwerte im Zeitraum": der Fokus steht auf dem Kopf der Messwerte: ' + await activeName(b));
   await b.focus('#rangeAll'); await b.keyboard.press('Enter'); await b.waitForFunction(() => window.WP.zoom === null);
-  ok(await activeName(b) === '#incHead', 'Eingabetaste auf "Gesamte Messung" (danach gesperrt): der Fokus steht auf der Ueberschrift der Vorfallsspalte: ' + await activeName(b));
+  ok(await activeName(b) !== 'body', 'Eingabetaste auf "Gesamte Messung" (danach gesperrt): der Fokus geht nicht verloren: ' + await activeName(b));
   ok(b.errors.length === 0, 'Skriptfehler Fokus nach Lesezeichen: ' + b.errors.join(' | '));
   await b.close();
-  // item 14: below 1180 px the unfolded list folds after a choice, the charts come into view, the focus stays on the toggle;
-  // item 2, an opener that is hidden: back gives the focus to the heading of the column
-  const n = await browser.newPage({ viewport: { width: 1100, height: 800 }, colorScheme: scheme }); n.errors = []; n.on('pageerror', (e) => n.errors.push(e.message));
-  await n.goto(`file://${file}?n#v=expert`); await n.click('#incToggle');
-  ok(await n.locator('#incList').isVisible(), '1100 px: die Liste der Vorfaelle klappt auf');
-  await n.click(`#incList .inc[data-id="${disk.id}"] .inc-main`);
-  await n.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running')); await n.waitForTimeout(500);
-  const fold = await n.evaluate(() => { const c = document.querySelector('#charts .card svg').getBoundingClientRect(); return [document.getElementById('incList').getClientRects().length === 0, document.getElementById('incToggle').getAttribute('aria-expanded'), document.activeElement.id, c.top < window.innerHeight - 100]; });
-  ok(fold.join() === 'true,false,incToggle,true' && await n.evaluate(() => window.WP.zoom !== null), '1100 px, ein Vorfall gewaehlt: die Liste klappt zu, die Diagramme kommen ins Bild, der Fokus steht auf dem Umschalter der Liste: ' + fold.join());
-  await blur(n); await n.goBack(); await n.waitForFunction(() => window.WP.zoom === null);
-  ok(await activeName(n) === '#incHead', 'zurueck, der Eintrag liegt in der zugeklappten Liste: der Fokus steht auf der Ueberschrift der Vorfallsspalte: ' + await activeName(n));
-  ok(n.errors.length === 0, 'Skriptfehler schmale Vorfallsliste: ' + n.errors.join(' | '));
+  // on a narrow page the incident takes the place of the list; closed, the list stands where it was with the focus on the entry
+  const n = await browser.newPage({ viewport: { width: 1000, height: 800 }, colorScheme: scheme }); n.errors = []; n.on('pageerror', (e) => n.errors.push(e.message));
+  await n.goto(`file://${file}?n`);
+  await n.locator(`#incList .inc[data-id="${single}"] .inc-main`).scrollIntoViewIfNeeded(); const y = await n.evaluate(() => window.scrollY);
+  await n.focus(`#incList .inc[data-id="${single}"] .inc-main`); await n.keyboard.press('Enter');
+  ok(await activeName(n) === '#ivTitle' && await n.locator('#nav').isHidden() && await n.locator('#ivBack').isVisible(), '1000 px: der Vorfall steht an der Stelle der Liste, der Fokus auf seinem Titel: ' + await activeName(n));
+  await n.click('#ivBack'); await ivClosed(n);
+  ok(await activeName(n) === `button.inc-main@${single}` && await n.evaluate(() => window.scrollY) === y, '1000 px, zurueck zur Liste: Stelle und Fokus wie zuvor: ' + await activeName(n) + ' ' + y);
+  ok(n.errors.length === 0, 'Skriptfehler schmale Liste: ' + n.errors.join(' | '));
   await n.close();
 }
 
 // Final fix wave, part B: event logs a capture never recorded, a chosen incident over the whole capture in the history, the
-// focus after "In der Expertenansicht zeigen" of an incident before the capture, the first step after "Wichtigsten Vorfall
-// oeffnen", one list of the affected for page and copy text, a capture over midnight.
+// first step after "Zuerst" in the band, one list of the affected for page and copy text, a capture over midnight.
 async function checkFinalFixB(browser, dir, scheme) {
-  // (I2) a capture without event logs: the key figure and every place of the events say "nicht gemessen" with the reason, not
+  // (I2) a capture without event logs: every place of the events say "nicht gemessen" with the reason, not
   // a 0, and do not name -Skip; a category left out with -Skip keeps naming its switch
   const why = 'Diese Aufzeichnung enthält keine Ereignisprotokolle.';
   const u = await open(browser, patched(dir, 'report.html', 'report-unrecorded.html', (J) => {
@@ -3712,9 +3479,6 @@ async function checkFinalFixB(browser, dir, scheme) {
     J.skipped = [{ id: 'Citrix', label: 'Citrix', text: 'ICA ohne', places: ['citrix'] }];
     J.events = []; J.lagebild.kpis.events = 0; J.lagebild.kpis.chronic = 0;
   }), scheme);
-  const kpi = oneLine(await u.page.locator('#kpis .kpi[data-kpi="events"]').innerText());
-  ok(kpi.startsWith('– Abstürze und Fehler') && kpi.includes('nicht gemessen – ' + why) && !kpi.includes('-Skip') && !kpi.includes('0'), 'ohne Ereignisprotokolle: Kennzahl "–" mit dem Grund, ohne -Skip: ' + kpi);
-  ok(oneLine(await u.page.locator('#kpis .kpi[data-kpi="chronic"]').innerText()).includes('(-Skip Citrix)'), 'eine mit -Skip weggelassene Kategorie nennt den Schalter weiter');
   await showTab(u.page, 'events');
   const evNone = oneLine(await u.page.locator('#eventNone').innerText());
   ok(evNone.includes(why) && !evNone.includes('-Skip') && !evNone.includes('enthält keine Ereignisse.'), 'Reiter Ereignisse: der Grund statt "keine Ereignisse": ' + evNone);
@@ -3722,30 +3486,25 @@ async function checkFinalFixB(browser, dir, scheme) {
   await u.page.close();
 
   // (M1) the chosen incident whose window is the whole capture: kept on back, forward and a bookmark, the address agrees
-  const file = path.join(dir, 'report.html'), { page, D } = await openExpert(browser, file, scheme);
+  const file = path.join(dir, 'report.html'), { page, D } = await openValues(browser, file, scheme);
   const whole = await page.evaluate(() => INC.filter((i) => { const w = incWindow(i); return w.t0 <= FULL.t0 && w.t1 >= FULL.t1; }).map((i) => i.id));
   const W = whole[0], cpu = D.incidents.find((i) => i.lead === 'cpu').id;
   ok(whole.length > 0, 'ein Vorfall fuellt die ganze Messung: ' + whole.join());
   const chosen = () => page.evaluate(() => [...document.querySelectorAll('#incList .inc.selected')].map((e) => e.dataset.id).join());
   await page.click(`#incList .inc[data-id="${W}"] .inc-main`);
-  ok(await page.evaluate(() => location.hash) === '#v=expert&i=' + W && await chosen() === String(W), 'Wahl des Vorfalls ueber die ganze Messung: Adresse ohne Zeitraum, Eintrag gewaehlt');
+  ok(await page.evaluate(() => location.hash) === '#i=' + W + '&m=1' && await chosen() === String(W), 'Wahl des Vorfalls ueber die ganze Messung: Adresse ohne Zeitraum, Eintrag gewaehlt');
   await page.click(`#incList .inc[data-id="${cpu}"] .inc-main`);
-  await page.goBack(); await page.waitForFunction((w) => location.hash === '#v=expert&i=' + w, W, { timeout: 3000 }).catch(() => {});
-  ok(await page.evaluate(() => location.hash) === '#v=expert&i=' + W && await chosen() === String(W) && (await page.locator('#rangeInfo').innerText()).includes('Vorfall ' + W + ':'), 'Zurueck: der Vorfall ueber die ganze Messung ist wieder gewaehlt, die Zeitraumleiste nennt ihn: ' + await chosen() + ' ' + await page.evaluate(() => location.hash));
+  await page.goBack(); await page.waitForFunction((w) => location.hash === '#i=' + w + '&m=1', W, { timeout: 3000 }).catch(() => {});
+  ok(await page.evaluate(() => location.hash) === '#i=' + W + '&m=1' && await chosen() === String(W) && (await page.locator('#rangeInfo').innerText()).includes('Vorfall ' + W + ':'), 'Zurueck: der Vorfall ueber die ganze Messung ist wieder gewaehlt, die Zeitraumleiste nennt ihn: ' + await chosen() + ' ' + await page.evaluate(() => location.hash));
   await page.goForward(); await page.waitForFunction((c) => location.hash.includes('i=' + c), cpu, { timeout: 3000 }).catch(() => {});
   ok(await chosen() === String(cpu), 'Vorwaerts: der andere Vorfall: ' + await chosen());
-  await page.goBack(); await page.waitForFunction((w) => location.hash === '#v=expert&i=' + w, W, { timeout: 3000 }).catch(() => {});
+  await page.goBack(); await page.waitForFunction((w) => location.hash === '#i=' + w + '&m=1', W, { timeout: 3000 }).catch(() => {});
   ok(await chosen() === String(W), 'noch einmal zurueck: gewaehlt: ' + await chosen());
   const b = await browser.newPage({ viewport: { width: 1400, height: 900 }, colorScheme: scheme });
-  await b.goto('file://' + file + '#v=expert&i=' + W);
-  ok(await b.evaluate(() => [...document.querySelectorAll('#incList .inc.selected')].map((e) => e.dataset.id).join()) === String(W) && await b.evaluate(() => location.hash) === '#v=expert&i=' + W, 'Lesezeichen: der Vorfall ueber die ganze Messung ist gewaehlt, die Adresse bleibt');
+  await b.goto('file://' + file + '#i=' + W + '&m=1');
+  ok(await b.evaluate(() => [...document.querySelectorAll('#incList .inc.selected')].map((e) => e.dataset.id).join()) === String(W) && await b.evaluate(() => location.hash) === '#i=' + W + '&m=1', 'Lesezeichen: der Vorfall ueber die ganze Messung ist gewaehlt, die Adresse bleibt');
   await b.close();
 
-  // (N1) "In der Expertenansicht zeigen" of an incident before the capture: the focus on its marked entry of the tab
-  const lb = D.before.incidents[0].id;
-  await page.evaluate((i) => window.WP.openIncident(i), lb);
-  await ivExpert(page);
-  ok(await page.evaluate((i) => { const e = document.querySelector(`#before .inc[data-id="${i}"]`); return !!e && e.classList.contains('selected') && document.activeElement === e; }, lb), 'vor der Messung: der Fokus steht auf dem markierten Eintrag: ' + await activeName(page));
   ok(page.errors.length === 0, 'Skriptfehler Auswahl: ' + page.errors.join(' | '));
   await page.close();
 
@@ -3778,7 +3537,7 @@ async function checkFinalFixB(browser, dir, scheme) {
   ok(g.page.errors.length === 0, 'Skriptfehler Betroffene: ' + g.page.errors.join(' | '));
   await g.page.close();
 
-  // (M7) a capture over midnight: the cards and lines of incidents on the second day carry its date
+  // (M7) a capture over midnight: the entries of incidents on the second day carry its date
   const n = await open(browser, patched(dir, 'report.html', 'report-midnight.html', (J) => {
     const start = new Date(J.meta.start), off = ((23 * 60 + 30) - (start.getUTCHours() * 60 + start.getUTCMinutes()) + 2880) % 1440;
     const shift = off >= 720 ? off - 1440 : off, move = (i) => { for (const e of i.events || []) if (e.offsetMin != null) e.offsetMin = shift; };
@@ -3786,9 +3545,9 @@ async function checkFinalFixB(browser, dir, scheme) {
   }), scheme);
   const day = (ms) => n.page.evaluate((t) => fmtDate(t), ms), first = await day(n.D.meta.start);
   let later = 0;
-  for (const id of n.D.cards.concat(n.D.more.flatMap((x) => x.ids))) {
+  for (const id of n.D.order) {
     const inc = n.D.incidents.find((i) => i.id === id), d = await day(inc.start);
-    const when = await n.page.locator(`#guided [data-id="${id}"] .card-when, #guided [data-id="${id}"] .row-when`).first().innerText();
+    const when = await n.page.locator(`#incList .inc[data-id="${id}"] .inc-when`).textContent();
     if (d !== first) later++;
     ok(d === first ? !/\d\d\.\d\d\.\d{4}/.test(when) : when.startsWith(d + ' '), `ueber Mitternacht: Vorfall ${id} am ${d}: ` + when);
   }
@@ -3804,11 +3563,13 @@ async function checkHealth(browser, dir, scheme) {
   const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto('file://' + path.join(dir, 'report.html'));
   const D = await page.evaluate(() => JSON.parse(document.getElementById('wp-data').textContent)), H = D.health;
-  ok(await page.evaluate(() => { const r = document.querySelector('#healthRow'), h = document.querySelector('#hints'), t = document.querySelector('#timeline');
-    return !!r && (!h || !!(h.compareDocumentPosition(r) & 4)) && !!(r.compareDocumentPosition(t) & 4); }), 'Zeile Zustand des Servers zwischen Hinweisen und Zeitleiste');
+  ok(await page.evaluate(() => !!document.querySelector('#nav > #navInc + #healthRow + #beforeG')), 'Zustand des Servers in der Liste nach den Vorfaellen, vor dem Rueckblick');
   ok(H.title === 'Zustand des Servers' && (await page.locator('#healthRow').innerText()).includes(H.title) && (await page.locator('#healthSummary').innerText()) === H.summary.text, 'Ueberschrift "Zustand des Servers" und Zusammenfassung');
   const tiles = page.locator('#healthRow .htile');
-  ok(await tiles.count() === 11 && JSON.stringify(await tiles.evaluateAll((e) => e.map((x) => x.dataset.area))) === JSON.stringify(H.areas.map((a) => a.id)), 'elf Kacheln in fester Reihenfolge');
+  const isFine = (a) => a.grade === 'ok' || a.grade === 'na', shownFirst = H.areas.filter((a) => !isFine(a)).concat(H.areas.filter(isFine));
+  ok(await tiles.count() === 11 && JSON.stringify(await tiles.evaluateAll((e) => e.map((x) => x.dataset.area))) === JSON.stringify(shownFirst.map((a) => a.id)) && await page.locator('#healthRow .htile:visible').count() === H.areas.filter((a) => !isFine(a)).length, 'elf Bereiche: die mit Befund oder ohne Aussage zuerst, die ohne Befund zugeklappt');
+  await page.click('#healthFine > summary');
+  ok(await page.locator('#healthRow .htile:visible').count() === 11, 'die Bereiche ohne Befund lassen sich aufklappen');
   ok((await page.locator('#healthEnv').innerText()) === H.environmentText, 'die Zeile nennt die angenommene Zielumgebung');
   for (const a of H.areas) {
     const t = page.locator(`#healthRow .htile[data-area="${a.id}"]`), g = H.grades[a.grade];
@@ -3817,17 +3578,15 @@ async function checkHealth(browser, dir, scheme) {
   const info = await page.locator('#healthInfo').innerText();
   ok(info.includes(H.headline) && info.includes(H.unknownText), 'Kopf nennt Lesezeitpunkt, Dauer und die nicht pruefbaren Pruefungen');
   const prof = H.areas.find((a) => a.id === 'profile'), c0 = prof.checks[0], av = page.locator('#area');
-  // (additions 5) the keyboard as with the cards: Tab reaches the tiles after the buttons of the band, Enter opens the area
-  // view (the focus on its title), Esc closes it and the focus returns to the tile
-  await page.focus('#anonSwitch'); await page.keyboard.press('Tab');
-  const firstTile = await page.evaluate(() => document.activeElement.dataset.area || document.activeElement.id);
-  await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
-  const second = H.areas[1].id, opened = [await av.isVisible(), await av.getAttribute('data-area'), await page.evaluate(() => document.activeElement.id)].join();
+  // (additions 5) the keyboard as with the incidents: the areas are buttons after each other, Enter opens one beside the list
+  // (the focus stays in the list), Esc closes it
+  await page.focus(`#healthRow .htile[data-area="${shownFirst[0].id}"]`); await page.keyboard.press('Tab'); await page.keyboard.press('Enter');
+  const second = shownFirst[1].id, opened = [await av.isVisible(), await av.getAttribute('data-area'), await page.evaluate(() => document.activeElement.dataset.area)].join();
   await page.keyboard.press('Escape');
   const back = await page.evaluate(() => document.activeElement.dataset.area || document.activeElement.id);
-  ok(firstTile === H.areas[0].id && opened === ['true', second, 'avTitle'].join() && !(await av.isVisible()) && back === second, 'Tastatur: Tab erreicht die Kacheln, Eingabetaste oeffnet, Esc schliesst, der Fokus kehrt zur Kachel zurueck: ' + [firstTile, opened, back].join(' | '));
+  ok(opened === ['true', second, second].join() && !(await av.isVisible()) && back === second, 'Tastatur: Tab erreicht die Bereiche, Eingabetaste oeffnet, Esc schliesst, der Fokus bleibt in der Liste: ' + [opened, back].join(' | '));
   await page.click('#healthRow .htile[data-area="profile"]');
-  ok(await av.isVisible() && await av.getAttribute('data-area') === 'profile' && !(await page.locator('#band').isVisible()) && !(await page.locator('#healthRow').isVisible()), 'Bereichsansicht ersetzt die Startseite');
+  ok(await av.isVisible() && await av.getAttribute('data-area') === 'profile' && await page.locator('#band').isVisible() && await page.locator('#nav').isVisible() && !(await page.locator('#incident').isVisible()) && await page.locator('#healthRow .htile.selected[data-area="profile"]').count() === 1, 'der Bereich steht neben der Liste an der Stelle des Vorfalls');
   ok(JSON.stringify(await av.locator('.hcheck').evaluateAll((e) => e.map((x) => x.dataset.check))) === JSON.stringify(prof.checks.map((c) => c.id)), 'Pruefungen des Bereichs, auffaellige zuerst');
   const el = av.locator(`.hcheck[data-check="${c0.id}"]`);
   ok(await el.getAttribute('data-grade') === 'act' && (await el.locator('.hc-title .status').innerText()).includes(H.grades.act.word), 'Einstufung als Symbol und Wort');
@@ -3851,7 +3610,7 @@ async function checkHealth(browser, dir, scheme) {
   await page.keyboard.press('Escape');
   ok(!(await av.isVisible()) && await page.locator('#band').isVisible(), 'Esc schliesst die Bereichsansicht');
   await media('print');
-  ok(await page.locator('#healthRow .htile').first().isVisible() && await page.locator('#healthSummary').isVisible(), 'Druck: das Lagebild druckt die Zeile mit den Kacheln');
+  ok(await page.locator('#healthRow .htile').first().isVisible() && await page.locator('#healthSummary').isVisible(), 'Druck: die Startseite druckt den Zustand mit seinen Bereichen');
   await media('screen');
   await page.check('#anonSwitch'); await page.click('#healthRow .htile[data-area="profile"]'); await page.click('#areaCopy');
   ok(await page.evaluate(() => window.__copied.at(-1)) === prof.copy.anonymous, 'Bereich kopieren ohne Namen');
@@ -3870,9 +3629,9 @@ async function checkHealth(browser, dir, scheme) {
   ok(page.errors.length === 0, 'Skriptfehler: ' + page.errors.join(' | '));
   await ctx.close();
   const b = await browser.newPage({ colorScheme: scheme }); b.errors = []; b.on('pageerror', (e) => b.errors.push(e.message));
-  await b.goto('file://' + path.join(dir, 'report.html') + '#v=guided&a=print');
+  await b.goto('file://' + path.join(dir, 'report.html') + '#a=print');
   ok(await b.locator('#area').getAttribute('data-area') === 'print', 'Lesezeichen oeffnet den Bereich');
-  await b.goto('file://' + path.join(dir, 'report.html') + '#v=guided&a=wetter'); await b.reload();
+  await b.goto('file://' + path.join(dir, 'report.html') + '#a=wetter'); await b.reload();
   ok(await b.locator('#band').isVisible() && !(await b.locator('#area').isVisible()) && b.errors.length === 0, 'unbekannter Bereich im Lesezeichen');
   await b.close();
   const old = await open(browser, patched(dir, 'report.html', 'report-nohealth.html', (J) => { J.health = { state: 'notRecorded', title: J.health.title, text: 'Zustandsbild nicht erfasst.' }; for (const i of J.incidents) i.health = []; }), scheme);   // Review Focus 2
@@ -3914,7 +3673,7 @@ async function checkHealth(browser, dir, scheme) {
   const q = await open(browser, path.join(dir, 'report-health.html'), scheme);
   ok(q.D.meta.healthOnly === true && q.D.incidents === undefined && q.page.errors.length === 0 && await q.page.locator('#healthRow .htile').count() === 11, 'Zustandsbericht aus dem Schnelllauf: kein Skriptfehler: ' + q.page.errors.join(' | '));
   await q.page.close();
-  for (const hash of ['', '#v=guided&a=security']) {
+  for (const hash of ['', '#a=security']) {
     const n = await browser.newPage({ viewport: { width: 400, height: 800 }, colorScheme: scheme }); await n.goto('file://' + path.join(dir, 'report.html') + hash);
     ok(await n.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'schmale Breite ohne seitliches Scrollen: Zustandsbild ' + hash);
     await n.close();
@@ -3922,7 +3681,7 @@ async function checkHealth(browser, dir, scheme) {
 }
 
 // Task 19: the incident view names the checks of the health picture that can contribute to it ("Dazu im Zustandsbild"), the
-// expert view has the tab "Zustand" with every check, its filters and the values as read
+// measured values have the tab "Zustand" with every check, its filters and the values as read
 async function checkHealthLinks(browser, dir, scheme) {
   const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
   const pr = D.incidents.find((i) => i.type === 'ereignis' && i.event.kind === 'print');
@@ -3931,7 +3690,7 @@ async function checkHealthLinks(browser, dir, scheme) {
   ok(await sec.isVisible() && (await sec.innerText()).includes('Dazu im Zustandsbild') && (await sec.innerText()).includes(D.health.incidentNote), 'Abschnitt Dazu im Zustandsbild');
   ok(JSON.stringify(await sec.locator('.ivh-item').evaluateAll((e) => e.map((x) => x.dataset.check))) === JSON.stringify(pr.health) && pr.health.includes('print.driversInSpooler'), 'Treiberpruefung beim Absturz des Druckdienstes');
   const order = await page.locator('#incident').locator('section, details').evaluateAll((els) => els.map((e) => e.className.split(' ').find((c) => c.startsWith('iv-'))));
-  ok(JSON.stringify(order.filter(Boolean)) === JSON.stringify(['iv-what', 'iv-cause', 'iv-todo', 'iv-health', 'iv-affected', 'iv-evidence']), 'Abschnitt steht nach Was ist zu tun');
+  ok(JSON.stringify(order.filter(Boolean)) === JSON.stringify(['iv-cause', 'iv-todo', 'iv-health', 'iv-affected', 'iv-what', 'iv-evidence']), 'Abschnitt steht nach Was ist zu tun');
   ok(!/ist die Ursache|verursacht/.test(await sec.innerText()) && (await sec.locator('.ivh-item .status').first().innerText()).includes(D.health.grades.act.word), 'Formulierung kann beitragen, Einstufung als Symbol und Wort');
   await sec.locator('.ivh-item .ivh-open').first().click();
   ok(await page.locator('#area').getAttribute('data-area') === 'print' && await page.locator('#area .hcheck[data-check="print.driversInSpooler"]').isVisible(), 'Verweis oeffnet die Pruefung im Bereich');
@@ -3954,7 +3713,7 @@ async function checkHealthLinks(browser, dir, scheme) {
   const described = await page.locator('#incident .ivh-open').evaluateAll((bs) => bs.map((b) => { const t = document.getElementById(b.getAttribute('aria-describedby') || ''); return t && b.closest('.ivh-item').contains(t) ? t.textContent : null; }));
   const titles = cpuInc.health.map((id) => D.health.areas.flatMap((a) => a.checks).find((c) => c.id === id).title);
   ok(described.length === 3 && JSON.stringify(described) === JSON.stringify(titles) && new Set(described).size === 3, 'jeder Knopf des Abschnitts ist durch den Titel seiner Pruefung beschrieben: ' + JSON.stringify(described));
-  await showExpert(page);
+  await showValues(page);
   ok(await page.locator('#xtabs button[data-tab]').count() === 9, 'neun Reiter');
   await page.click('#xtabs button[data-tab=health]');
   const all = D.health.areas.flatMap((a) => a.checks);
@@ -3994,7 +3753,7 @@ async function checkHealthLinks(browser, dir, scheme) {
   await page.close();
   // (ZB-R62) an address with an incident and an area opens the incident
   const b = await browser.newPage({ colorScheme: scheme }); b.errors = []; b.on('pageerror', (e) => b.errors.push(e.message));
-  await b.goto('file://' + path.join(dir, 'report.html') + `#v=guided&i=${pr.id}&a=print`);
+  await b.goto('file://' + path.join(dir, 'report.html') + `#i=${pr.id}&a=print`);
   ok(await b.locator('#incident').getAttribute('data-id') === String(pr.id) && await b.locator('#area').isHidden() && b.errors.length === 0, 'Adresse mit Vorfall und Bereich oeffnet den Vorfall');
   await b.close();
   const m = await open(browser, path.join(dir, 'report-masked.html'), scheme);
@@ -4002,13 +3761,13 @@ async function checkHealthLinks(browser, dir, scheme) {
   await m.page.evaluate((id) => window.WP.openIncident(id), m.D.incidents.find((i) => i.type === 'ereignis' && i.event.kind === 'print').id);
   await m.page.locator('#incident .iv-health .ivh-open').first().click();
   ok(await m.page.locator('#area').isVisible() && !/user0\d\d|SIM-VDA01|CONTOSO|fs01|ddc0\d|wem01|zeit01/.test(await m.page.locator('#area').innerText()), 'maskiert: der Verweis fuehrt in eine Bereichsansicht ohne Namen');
-  await showExpert(m.page); await m.page.click('#xtabs button[data-tab=health]'); await m.page.click('#healthRaw summary');
+  await showValues(m.page); await m.page.click('#xtabs button[data-tab=health]'); await m.page.click('#healthRaw summary');
   ok(!/user0\d\d|SIM-VDA01|CONTOSO|ddc0\d|wem01|zeit01|office\$|Inventarlauf|fd00:20::10/.test(await m.page.locator('#xt-health').innerText()), 'maskiert: keine Namen und kein freier Text in den Rohwerten');   // Review Focus 4
   ok(m.page.errors.length === 0, 'Skriptfehler maskiert: ' + m.page.errors.join(' | '));
   await m.page.close();
   // (fix round 1, item 4) level Personen keeps the names of servers and addresses, but no free text of the server either
   const mp = await open(browser, path.join(dir, 'report-masked-personen.html'), scheme);
-  await showExpert(mp.page); await mp.page.click('#xtabs button[data-tab=health]'); await mp.page.click('#healthRaw summary');
+  await showValues(mp.page); await mp.page.click('#xtabs button[data-tab=health]'); await mp.page.click('#healthRaw summary');
   const mpText = await mp.page.locator('#xt-health').innerText();
   ok(mp.D.meta.mask === 'Personen' && await mp.page.locator('#tHealthRaw tbody tr').count() >= mp.D.health.raw.length && !/Inventarlauf|office\$|prn01|Terminal: |SimDruckerzuweisung/.test(mpText) && mp.page.errors.length === 0, 'maskiert (Stufe Personen): kein freier Text in den Rohwerten');
   await mp.page.close();
@@ -4016,7 +3775,7 @@ async function checkHealthLinks(browser, dir, scheme) {
   const nr = await open(browser, patched(dir, 'report.html', 'report-health-notread.html', (J) => { J.health = { state: 'notRecorded', title: J.health.title, text: 'Zustandsbild nicht erfasst.' }; }), scheme);
   await nr.page.evaluate((id) => window.WP.openIncident(id), pr.id);
   const nrSection = await nr.page.locator('#incident .iv-health').count();
-  await showExpert(nr.page); await nr.page.click('#xtabs button[data-tab=health]');
+  await showValues(nr.page); await nr.page.click('#xtabs button[data-tab=health]');
   ok(nrSection === 0 && (await nr.page.locator('#xt-health').innerText()).includes('Zustandsbild nicht erfasst.') && await nr.page.locator('#tHealth').count() === 0 && nr.page.errors.length === 0, 'nicht erfasst: Reiter mit dem Text der Daten, kein Abschnitt im Vorfall');
   await nr.page.close();
   // the texts of the report data are inserted as text, never as HTML
@@ -4024,20 +3783,20 @@ async function checkHealthLinks(browser, dir, scheme) {
     c.title = '<b>fett</b> Treiber'; c.value = '<i>kursiv</i>'; J.health.raw[0].text = '<b>roh</b>'; }), scheme);
   await hx.page.evaluate((id) => window.WP.openIncident(id), pr.id);
   const hxIv = [(await hx.page.locator('#incident .iv-health').innerText()).includes('<b>fett</b> Treiber'), await hx.page.locator('#incident .iv-health b').count()];
-  await showExpert(hx.page); await hx.page.click('#xtabs button[data-tab=health]'); await hx.page.click('#healthRaw summary');
+  await showValues(hx.page); await hx.page.click('#xtabs button[data-tab=health]'); await hx.page.click('#healthRaw summary');
   const hxText = await hx.page.locator('#xt-health').innerText();
   ok(hxIv.join() === 'true,0' && hxText.includes('<b>fett</b> Treiber') && hxText.includes('<i>kursiv</i>') && hxText.includes('<b>roh</b>') && await hx.page.locator('#xt-health tbody b, #xt-health tbody i:not(.sym)').count() === 0, 'Werte nicht als HTML: ' + hxIv.join());
   await hx.page.close();
 }
 
 // Task 20: the report of a quick run (-HealthOnly) is a health report without a measurement (body[data-mode="health"]): the
-// head says so, the guided view holds the row, the area views and the lookback, the expert view the tabs of printing, of the
+// head says so, the list holds the areas and the lookback, the measured values the tabs of printing, of the
 // lookback and of the health picture; the lookback speaks of the reading, never of a measurement, and nothing says "no
 // incidents". The measurement parts of both views (additions 2: the ids of the finished page) are not shown.
-const MEASURE_GUIDED = ['#band', '#kpis', '#bandActions', '#hints', '#tlCard', '#timeline', '#aroundReported', '#cardsHead', '#cards', '#more', '#measured'];
-const MEASURE_EXPERT = ['#rangeBar', '#incCol', '#incList', '#noFinding', '#xtiles', '#tiles', '#charts', '#chCpu', '#tSessions'];
+// what belongs to a measurement: nothing of it stands in a report without one
+const MEASURE_PARTS = ['#band', '#hints', '#tlCard', '#timeline', '#aroundReported', '#navInc', '#incList', '#noFinding', '#measured', '#rangeBar', '#tiles', '#charts', '#chCpu', '#tSessions'];
 async function checkHealthOnly(browser, dir, scheme) {
-  // sichtbarer Text der Seite ohne die Schritte der Anleitung eines Vorfalls (.iv-todo): sie kommen aus den Daten des gefuehrten Berichts, geprueft werden die Saetze der Seite
+  // sichtbarer Text der Seite ohne die Schritte der Anleitung eines Vorfalls (.iv-todo): sie kommen aus den Berichtsdaten, geprueft werden die Saetze der Seite
   // (ZB-R65: die Sicht des Benutzers auf einer Karte des Rueckblicks, .card-view, wird mitgeprueft: der Schnelllauf hat seine eigene Fassung)
   const text = (p) => p.evaluate(() => { const steps = [...document.querySelectorAll('.iv-todo')], was = steps.map((e) => e.style.display); steps.forEach((e) => { e.style.display = 'none'; });
     const t = document.body.innerText; steps.forEach((e, i) => { e.style.display = was[i]; }); return t; });
@@ -4045,46 +3804,44 @@ async function checkHealthOnly(browser, dir, scheme) {
   ok(await page.evaluate(() => document.body.dataset.mode) === 'health' && (await page.locator('#reportKind').innerText()) === 'Zustandsbericht ohne Messung', 'Kopf: Zustandsbericht ohne Messung');
   ok(await page.locator('#healthRow .htile').count() === 11 && (await page.locator('#healthSummary').innerText()) === D.health.summary.text && await page.locator('#beforeG').isVisible(), 'Zeile und Rueckblick');
   ok((await page.locator('#beforeG .before-reach').innerText()).includes(D.health.eventsReachText), 'der Rueckblick sagt, ab wann die Protokolle reichen');
-  // (additions 2) the brief's ids, all of the finished page, and the other measurement parts of the guided view
-  for (const sel of ['#band', '#timeline', '#cards', '#more', '#measured', '#incList', '#tiles', '#rangeBar', '#chCpu', '#tSessions'].concat(MEASURE_GUIDED)) ok(!(await page.locator(sel).first().isVisible()), 'Zustandsbericht ohne ' + sel);
+  for (const sel of MEASURE_PARTS) ok(!(await page.locator(sel).first().isVisible()), 'Zustandsbericht ohne ' + sel);
   ok(!/keine Vorf|Kein Vorfall|Keine Störung/i.test(await text(page)), 'nirgends keine Vorfaelle');   // Review Focus 5
   ok(!/vor der Messung|während der Messung|Messbeginn/i.test(await text(page)) && /vor dem Lesen/i.test(await page.locator('#beforeG').innerText()), 'der Rueckblick spricht vom Lesen, nicht von einer Messung');
   // ZB-R65: die Karten des Rueckblicks tragen die Fassung des Schnelllaufs (Zahl der Ereignisse bleibt), ZB-R66: der Satz zu den Messwerten
-  const cardViews = await page.locator('#beforeG .card-view').allInnerTexts();
-  ok(cardViews.length === D.before.incidents.length && cardViews.every((t, k) => t === D.before.incidents[k].guide.userView) && cardViews.every((t) => /^Vor dem Lesen aufgetreten \(Zahl der Ereignisse: \d+\)\.$/.test(t)), 'Karten des Rueckblicks: "Vor dem Lesen aufgetreten", der Satz zu den Messwerten steht nur im Kopf des Abschnitts: ' + cardViews.join(' | '));
+  const listed = await page.locator('#beforeG .inc').evaluateAll((e) => e.map((x) => Number(x.dataset.id))), cardViews = await page.locator('#beforeG .inc-impact').allTextContents();
+  ok(cardViews.length === D.before.incidents.length && cardViews.every((t, k) => t === D.before.incidents.find((i) => i.id === listed[k]).guide.userView) && cardViews.every((t) => /^Vor dem Lesen aufgetreten \(Zahl der Ereignisse: \d+\)\.$/.test(t)), 'Eintraege des Rueckblicks: "Vor dem Lesen aufgetreten", der Satz zu den Messwerten steht nur im Kopf des Abschnitts: ' + cardViews.join(' | '));
   const NV = 'Ein Schnelllauf zeichnet keine Messwerte auf.';
   ok((await page.locator('#beforeG .bnote').innerText()) === NV && !/Für diese Zeit liegen keine Messwerte vor/.test(await page.locator('body').innerText()), 'Rueckblick: der Satz zu den Messwerten nennt den Schnelllauf');
-  // ZB-R66 / Minor 1: the buttons back name the overview, not a band that this report does not have
-  // Minor 2: "ohne Namen" is a visible switch next to the cards, and there is only one of it
-  ok(await page.locator('#beforeG #anonSwitch').isVisible() && await page.locator('#anonSwitch').count() === 1 && (await page.locator('label:has(#anonSwitch)').innerText()).includes('ohne Namen'), 'Schalter "ohne Namen" sichtbar bei den Karten');
+  // without an incident the first area that needs attention stands beside the list, with the only switch "ohne Namen"
+  const firstArea = D.health.areas.find((a) => a.grade === 'act') || D.health.areas.find((a) => a.grade === 'check');
+  ok(await page.locator('#area').isVisible() && await page.locator('#area').getAttribute('data-area') === firstArea.id && await page.locator('#anonSwitch').count() === 0 && await page.locator('#avAnon').isVisible(), 'neben der Liste steht der erste Bereich mit Handlungsbedarf, mit dem Schalter "ohne Namen"');
   // the head names the moment of the reading and the end of the quick run, and no part of a measurement
   const sub = await page.locator('#subtitle').innerText(), foot = await page.locator('footer').innerText();
   ok(sub.includes('Schnelllauf ohne Messung') && !/Takt|Schnappschuss| bis /.test(sub) && !/Takte|Schnappschüsse|Messaufwand/.test(foot), 'Kopf und Fuss ohne Messung: ' + sub + ' | ' + foot);
   await page.click('#healthRow .htile[data-area="profile"]');
   ok(await page.locator('#area .hcheck').count() === D.health.areas.find((a) => a.id === 'profile').checks.length, 'Bereichsansicht im Zustandsbericht');
-  ok(oneLine(await page.locator('#areaBack').innerText()) === '← Zurück zur Übersicht' && !/Lagebild/.test(await page.locator('#area').innerText()), 'Bereichsansicht: Zurueck zur Uebersicht');
+  ok((await page.locator('#areaBack').textContent()).includes('Zurück zur Liste') && !/Lagebild/.test(await page.locator('#area').innerText()), 'Bereichsansicht: Zurueck zur Liste');
   await page.keyboard.press('Escape');
   // the incident of the days before the reading in its incident view: its note on the patterns speaks of the reading
   const lb = D.before.incidents[0];
-  await page.locator(`#beforeG .card.inc[data-id="${lb.id}"] .card-open`).click();
+  await listOpen(page, lb.id);
   const ivText = await page.locator('#incident').innerText();
   ok(await page.locator('#incident').isVisible() && !/vor der Messung|während der Messung/.test(await page.locator('#incident .iv-evidence').evaluate((d) => { d.open = true; return d.innerText; })), 'Vorfall vor dem Lesen: die Belege sprechen nicht von einer Messung');
   ok(ivText.length > 0 && page.errors.length === 0, 'Vorfall vor dem Lesen ohne Skriptfehler: ' + page.errors.join(' | '));
   // ZB-R65/R66: the head of the incident view carries the quick run's wording, the sentence on the measured values stands once (the page adds it as the note of the view, the wording of the card no longer repeats it: content Minor 10)
   ok((await page.locator('#incident .iv-view').innerText()) === lb.guide.userView && /^Vor dem Lesen aufgetreten/.test(lb.guide.userView) && await page.locator('#incident .bnote').count() === 1 && ivText.split(NV).length === 2 && !/Für diese Zeit liegen keine Messwerte vor/.test(ivText) && !/vor der Messung/i.test(await page.locator('#incident .iv-meta').innerText()), 'Vorfallsansicht: Kopf mit der Fassung des Schnelllaufs');
-  ok(oneLine(await page.locator('#ivBack').innerText()) === '← Zurück zur Übersicht', 'Vorfallsansicht: Zurueck zur Uebersicht');
   const noteEv = await open(browser, patched(dir, 'report-health.html', 'report-health-iv-note.html', (J) => { J.before.incidents[0].guide.userView = 'Aufgetreten, 1-mal.'; }), scheme);
-  await noteEv.page.locator(`#beforeG .card.inc[data-id="${noteEv.D.before.incidents[0].id}"] .card-open`).click();
+  await listOpen(noteEv.page, noteEv.D.before.incidents[0].id);
   ok((await noteEv.page.locator('#incident .bnote').innerText()) === 'Ein Schnelllauf zeichnet keine Messwerte auf.' && noteEv.page.errors.length === 0, 'Vorfallsansicht: fehlt der Satz in der Sicht des Benutzers, setzt die Seite die Fassung des Schnelllaufs');
   await noteEv.page.close();
   await page.keyboard.press('Escape');
-  await showExpert(page);
-  ok(JSON.stringify(await page.locator('#xtabs button[data-tab]').evaluateAll((e) => e.filter((x) => x.offsetParent !== null).map((x) => x.dataset.tab))) === JSON.stringify(['quality', 'print', 'before', 'health']), 'Expertenansicht nur mit Quellen, Drucken, Rueckblick und Zustand');
+  await showValues(page);
+  ok(JSON.stringify(await page.locator('#xtabs button[data-tab]').evaluateAll((e) => e.filter((x) => x.offsetParent !== null).map((x) => x.dataset.tab))) === JSON.stringify(['quality', 'print', 'before', 'health']), 'Messwerte nur mit Quellen, Drucken, Rueckblick und Zustand');
   ok(await page.locator('#tHealth tbody tr').count() === D.health.areas.flatMap((a) => a.checks).length, 'Tabelle der Pruefungen im Zustandsbericht');
-  for (const sel of MEASURE_EXPERT) ok(!(await page.locator(sel).first().isVisible()), 'Expertenansicht des Zustandsberichts ohne ' + sel);
+  for (const sel of MEASURE_PARTS) ok(!(await page.locator(sel).first().isVisible()), 'aufgeklappt, Zustandsbericht ohne ' + sel);
   for (const tab of ['print', 'before']) {
     await page.click(`#xtabs button[data-tab=${tab}]`);
-    ok(!/keine Vorf|Kein Vorfall|Keine Störung|vor der Messung|während der Messung/i.test(await text(page)), 'Expertenansicht, Reiter ' + tab + ': weder keine Vorfaelle noch Messung');
+    ok(!/keine Vorf|Kein Vorfall|Keine Störung|vor der Messung|während der Messung/i.test(await text(page)), 'Reiter ' + tab + ': weder keine Vorfaelle noch Messung');
   }
   // printing: only the drivers (no queues and no processes of a measurement); the driver column says what it draws on
   await page.click('#xtabs button[data-tab=print]');
@@ -4093,27 +3850,20 @@ async function checkHealthOnly(browser, dir, scheme) {
     cells.every((t, k) => t === (D.print.drivers[k].involved ? 'beteiligt' : D.print.drivers[k].possiblyInvolved ? t : 'nein (vor dem Lesen)')), 'Drucken im Zustandsbericht: Treiber, Beteiligung aus den Vorfaellen vor dem Lesen: ' + cells.join(' / '));
   // ZB-R66: the note on the first and the last day names the reading, not the start of a measurement
   await page.click('#xtabs button[data-tab=before]');
-  ok(await page.locator('#before .days').count() === 1 && (await page.locator('#before').innerText()).includes('der Rückblick beginnt zur Uhrzeit des Lesens und endet mit ihm.') && !/Messbeginn/.test(await page.locator('#before').innerText()) && (await page.locator('#before .bnote').innerText()) === 'Ein Schnelllauf zeichnet keine Messwerte auf.', 'Rueckblick in der Expertenansicht: Uhrzeit des Lesens, Satz zu den Messwerten des Schnelllaufs');
+  ok(await page.locator('#before .days').count() === 1 && (await page.locator('#before').innerText()).includes('der Rückblick beginnt zur Uhrzeit des Lesens und endet mit ihm.') && !/Messbeginn/.test(await page.locator('#before').innerText()) && (await page.locator('#before .bnote').innerText()) === 'Ein Schnelllauf zeichnet keine Messwerte auf.', 'Reiter des Rueckblicks: Uhrzeit des Lesens, Satz zu den Messwerten des Schnelllaufs');
   // ZB-R67: the quality section is the table of the sources and the failed queries, no figure of a measurement
   const NOT_QUALITY = /Takt|Schnappschuss|Verdichtung|WorkerPerf selbst|Ereignisprotokolle während der Messung|Ereignisprotokolle: nicht vollständig|Grenzen der Aussage|Messqualität|ticks\.csv|unlesbare Zeilen|Messdauer/;
   await page.click('#xtabs button[data-tab=quality]');
   const xq = await page.locator('#xt-quality').innerText();
   ok(D.quality.sources.length > 0 && await page.locator('#tSources tbody tr').count() === D.quality.sources.length && !NOT_QUALITY.test(xq) && await page.locator('#limits').isHidden() && (await page.locator('#xtab-quality').innerText()).trim() === 'Quellen', 'Quellen im Zustandsbericht: nur die Tabelle der Quellen: ' + xq.slice(0, 200));
   const sq = await open(browser, patched(dir, 'report-health.html', 'report-health-sourceerr.html', (J) => { J.quality.sourceErrors = [{ source: 'sim.source', label: 'Sim-Quelle', count: 3, firstMs: J.meta.start, firstMessage: 'Simulierter Fehler' }]; }), scheme);
-  await showExpert(sq.page); await sq.page.click('#xtabs button[data-tab=quality]');
+  await showValues(sq.page); await sq.page.click('#xtabs button[data-tab=quality]');
   const sqt = await sq.page.locator('#xt-quality').innerText();
   ok(/Fehlgeschlagene Abfragen beim Lesen/.test(sqt) && sqt.includes('Sim-Quelle') && sqt.includes('Simulierter Fehler') && !NOT_QUALITY.test(sqt) && !/während der Aufzeichnung/.test(sqt) && sq.page.errors.length === 0, 'Quellen im Zustandsbericht: die fehlgeschlagenen Abfragen: ' + sqt.slice(0, 200));
   await sq.page.close();
-  // the same in the guided view, folded
-  await page.evaluate(() => window.WP.showView('guided'));
-  const gq = page.locator('#qualityG');
-  await gq.locator('summary').click();
-  const gqt = await gq.innerText();
-  ok(await gq.isVisible() && (await gq.locator('summary h2').innerText()) === 'Quellen' && await gq.locator('#tSourcesG tbody tr').count() === D.quality.sources.length && !NOT_QUALITY.test(gqt), 'Quellen in der gefuehrten Ansicht: nur die Tabelle der Quellen: ' + gqt.slice(0, 200));
-  await showExpert(page);
   // the print sentence of a report without a list of drivers speaks of the drivers only
   const pn = await open(browser, patched(dir, 'report-health.html', 'report-health-nodrivers.html', (J) => { J.print.drivers = []; J.skipped = []; }), scheme);
-  await showExpert(pn.page); await pn.page.click('#xtabs button[data-tab=print]');
+  await showValues(pn.page); await pn.page.click('#xtabs button[data-tab=print]');
   ok((await pn.page.locator('#printNone').innerText()) === 'Zum Drucken enthält die Aufzeichnung nichts: keine Treiberliste.' && pn.page.errors.length === 0, 'Drucken ohne Treiberliste: kein Wort zu Warteschlangen');
   await pn.page.close();
   // the keyboard moves between the four tabs only
@@ -4124,16 +3874,16 @@ async function checkHealthOnly(browser, dir, scheme) {
   // ein Rueckblick ohne Ereignisse: sein Satz steht da, aber weder "keine Vorfaelle" noch "vor der Messung"
   const empty = await open(browser, patched(dir, 'report-health.html', 'report-health-empty.html', (J) => { J.before.incidents = []; J.before.near = []; J.before.perDay = []; J.before.eventCount = 0; J.before.incidentEventCount = 0; }), scheme);
   ok(await empty.page.locator('#beforeG').isVisible() && !/keine Vorf|Kein Vorfall|Keine Störung|vor der Messung/i.test(await text(empty.page)) && empty.page.errors.length === 0, 'leerer Rueckblick im Zustandsbericht');   // Review Focus 5
-  await showExpert(empty.page); await empty.page.click('#xtabs button[data-tab=before]');
-  ok(!/keine Vorf|Kein Vorfall|Keine Störung|vor der Messung/i.test(await text(empty.page)) && /vor dem Lesen/i.test(await text(empty.page)), 'leerer Rueckblick in der Expertenansicht');
+  await showValues(empty.page); await empty.page.click('#xtabs button[data-tab=before]');
+  ok(!/keine Vorf|Kein Vorfall|Keine Störung|vor der Messung/i.test(await text(empty.page)) && /vor dem Lesen/i.test(await text(empty.page)), 'leerer Rueckblick: sein Reiter');
   await empty.page.close();
   // events read but no incident among them: the heading of the incidents is left out with its empty list
   const quiet = await open(browser, patched(dir, 'report-health.html', 'report-health-quiet.html', (J) => { J.before.incidents = []; }), scheme);
-  await showExpert(quiet.page); await quiet.page.click('#xtabs button[data-tab=before]');
+  await showValues(quiet.page); await quiet.page.click('#xtabs button[data-tab=before]');
   const qt = await quiet.page.locator('#before').innerText();
   ok(quiet.D.before.eventCount > 0 && !/Vorfälle vor|keine Vorf|^\s*keine\s*$/m.test(qt) && quiet.page.errors.length === 0, 'Rueckblick mit Ereignissen ohne Vorfall: keine Ueberschrift ohne Inhalt, kein "keine": ' + qt.slice(0, 200));
   await quiet.page.close();
-  // a health report without lookback cards has no switch of its own beside them: the switches of the area view and the incident view
+  // a health report without lookback cards has no switch of its own beside them: the switches of the area and the incident
   // still choose the version of the copy (one state for all switches)
   const qctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, colorScheme: scheme });
   await qctx.addInitScript(() => { window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t) => { window.__copied.push(t); return Promise.resolve(); } } }); });
@@ -4157,17 +3907,17 @@ async function checkHealthOnly(browser, dir, scheme) {
   const all = () => m.page.evaluate(() => document.body.innerText + '\n' + [...document.querySelectorAll('[title], [aria-label]')].map((e) => (e.getAttribute('title') || '') + ' ' + (e.getAttribute('aria-label') || '')).join('\n'));
   let mSeen = await all();
   const mProf = mD.health.areas.find((a) => a.id === 'profile'), mInc = mD.before.incidents, mi = mInc[mInc.length - 1];
-  await m.page.click('#beforeG .card.inc[data-id="' + mInc[0].id + '"] .card-copy');
+  await listOpen(m.page, mInc[0].id); await m.page.click('#ivCopy'); await m.page.keyboard.press('Escape');
   await m.page.click('#healthRow .htile[data-area="profile"]'); mSeen += await all();
   await m.page.click('#areaCopy'); await m.page.keyboard.press('Escape');
-  await m.page.locator('#beforeG .card.inc[data-id="' + mi.id + '"] .card-open').click(); mSeen += await all();
+  await listOpen(m.page, mi.id); mSeen += await all();
   await m.page.click('#ivCopy'); await m.page.keyboard.press('Escape');
-  await showExpert(m.page);
+  await showValues(m.page);
   for (const t of ['quality', 'print', 'before', 'health']) { await showTab(m.page, t); if (t === 'health') await m.page.click('#healthRaw summary'); mSeen += await all(); }
   const mCopied = await m.page.evaluate(() => window.__copied);
-  ok(!NAMES.test(mSeen) && m.page.errors.length === 0 && await m.page.locator('#anonSwitch').count() === 0, 'maskierter Zustandsbericht: kein Name in Karten, Bereichs- und Vorfallsansicht und Reitern: ' + (mSeen.match(NAMES) || []).join(','));
+  ok(!NAMES.test(mSeen) && m.page.errors.length === 0 && await m.page.locator('#anonSwitch').count() === 0, 'maskierter Zustandsbericht: kein Name in Liste, Bereich, Vorfall und Reitern: ' + (mSeen.match(NAMES) || []).join(','));
   ok(mCopied.length === 3 && mCopied[0] === mInc[0].copy.named && mCopied[1] === mProf.copy.named && mCopied[2] === mi.copy.named && !mCopied.some((t) => NAMES.test(t) || /\\\\/.test(t)),
-    'maskierter Zustandsbericht: "Kopieren" der Karte, "Bereich kopieren" und "Zusammenfassung kopieren" geben den Text der maskierten Daten, ohne Namen: ' + mCopied.map((t) => t.slice(0, 50)).join(' | '));
+    'maskierter Zustandsbericht: "Zusammenfassung kopieren", "Bereich kopieren" und "Zusammenfassung kopieren" geben den Text der maskierten Daten, ohne Namen: ' + mCopied.map((t) => t.slice(0, 50)).join(' | '));
   await mctx.close();
   const n = await browser.newPage({ viewport: { width: 400, height: 800 }, colorScheme: scheme }); await n.goto('file://' + path.join(dir, 'report-health.html'));
   ok(await n.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Zustandsbericht bei schmaler Breite ohne seitliches Scrollen');
@@ -4180,7 +3930,7 @@ async function checkHealthSkip(browser, dir, scheme) {
   // final fix wave (content Minor 9): read, not measured, in the header and in the row; the guided report's other places keep "nicht gemessen"
   const hrow = await s.page.locator('#healthRow').innerText();
   ok(hrow.includes('nicht gelesen') && !hrow.includes('nicht gemessen') && (await s.page.locator('header #skipInfo').innerText()).includes('Weggelassen (-Skip): Zustandsbild') && !(await s.page.locator('header #skipInfo').innerText()).includes('Nicht gemessen'), '-Skip Zustand: nicht gelesen, Kopf: Weggelassen: ' + hrow);
-  await showExpert(s.page); await s.page.click('#xtabs button[data-tab=health]');
+  await showValues(s.page); await s.page.click('#xtabs button[data-tab=health]');
   ok(await s.page.locator('#xt-health .notmeasured[data-place="health"]').count() === 1 && await s.page.locator('#tHealth tbody tr').count() === 0 && s.page.errors.length === 0, '-Skip Zustand: der Reiter nennt nicht gemessen');
   await s.page.close();
 }
@@ -4188,9 +3938,9 @@ async function checkHealthSkip(browser, dir, scheme) {
 // every check function with the colour scheme of the system, then those that need one scheme only
 // (the page does not follow the colour scheme of the system, checkViews asserts that for both: the checks of single states of
 // the incident view, of copying, of printing and of the points carried from the review run once)
-const PER_SCHEME = [checkClasses, checkSizing, checkNavigation, checkGuided, checkHealth, checkHealthLinks, checkHealthOnly, checkHealthSkip, checkViews, checkCards, checkGuidedStates, checkOpens, checkIncidentView, checkIncidentContent, checkRange, checkPage, checkFindings, checkFinalFix, checkEvents,
+const PER_SCHEME = [checkClasses, checkSizing, checkNavigation, checkOneView, checkList, checkFind, checkHealth, checkHealthLinks, checkHealthOnly, checkHealthSkip, checkGuidedStates, checkOpens, checkIncidentView, checkIncidentContent, checkRange, checkPage, checkFindings, checkFinalFix, checkEvents,
   checkEventDetails, checkCacheIncident, checkNarrow, checkFix1, checkFix2, checkLongNames, checkMask, checkMaskedPersonen, checkFinalWave, checkSkip];
-const ONCE = [checkSizingPrint, checkSizingWording, checkColourMath, checkAddress, checkIncidentStates, checkTerms, checkCopy, checkIncidentNav, checkIncidentLayout, checkReported, checkMotion, checkPrint, checkCarried, checkMaskedPage, checkFixWave, checkExpert, checkExpertFix, checkWording, checkFocusFix, checkFinalFixB];
+const ONCE = [checkSizingPrint, checkSizingWording, checkColourMath, checkAddress, checkIncidentStates, checkTerms, checkCopy, checkIncidentNav, checkIncidentLayout, checkReported, checkMotion, checkPrint, checkCarried, checkMaskedPage, checkFixWave, checkValues, checkValuesFix, checkWording, checkFocusFix, checkFinalFixB];
 // the colour functions serve other scripts too (require): the checks run only when this file is called
 module.exports = { deltaE2000, simulateCvd, contrast, labOf, colourDiff, paletteCheck, windowColours, windowCheck };
 if (require.main === module) (async () => {

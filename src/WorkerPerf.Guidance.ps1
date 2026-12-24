@@ -91,12 +91,13 @@ function Test-WorkerPerfGuidanceObject($Value) {
 function Get-WorkerPerfGuidanceMember($Object, [string]$Name) {
     # The property of a JSON object (also one holding an empty or one-element list, which a plain return would unroll),
     # or $null when it is missing.
-    if (-not (Test-WorkerPerfGuidanceObject $Object)) { return $null }
+    if ($null -eq $Object -or $Object -isnot [System.Management.Automation.PSCustomObject]) { return $null }
     return $Object.PSObject.Properties[$Name]
 }
 
 function Test-WorkerPerfGuidanceText([string]$Path, [string]$Entry, [string]$Item, [string]$Field, [string]$Text) {
     # Braces only as a placeholder {name} (letters and digits) with a known name; any other brace is an error.
+    if ($Text.IndexOf([char]'{') -lt 0 -and $Text.IndexOf([char]'}') -lt 0) { return }
     $placeholder = '\{([A-Za-z0-9]+)\}'
     foreach ($m in [regex]::Matches($Text, $placeholder)) {
         if ($script:WorkerPerfGuidancePlaceholders -cnotcontains $m.Groups[1].Value) {
@@ -212,6 +213,13 @@ function Test-WorkerPerfGuidanceItem([string]$Path, [string]$Situation, [string]
             if ($Ids.ContainsKey($value)) { Stop-WorkerPerfGuidance $Path $Situation $item 'id' "ist doppelt vorhanden: '$value' (auch $($Ids[$value]))" }
             $Ids[$value] = "$Situation, $item"
         }
+    }
+    # an optional check of the health picture (health.de.json) that answers the step: graded ok, the step is not shown as
+    # work but as already checked (Get-WorkerPerfGuidanceAnswers)
+    $health = Get-WorkerPerfGuidanceMember $Element 'health'
+    if ($null -ne $health) {
+        Assert-WorkerPerfGuidanceString $Path $Situation $item 'health' $health.Value
+        if ($ListName -eq 'contacts') { Stop-WorkerPerfGuidance $Path $Situation $item 'health' 'ist bei einem Ansprechpartner nicht vorgesehen' }
     }
     return ($conditions.Count -gt 0)
 }
@@ -817,7 +825,19 @@ function Test-WorkerPerfGuidanceTrailingCondition([string]$Name) {
     return ((Test-WorkerPerfGuidanceGapCondition $Name) -or ($script:WorkerPerfGuidanceCoincidenceConditions -ccontains $Name))
 }
 
-function Get-WorkerPerfGuidanceItems($Entry, [string]$ListName, [string[]]$Conditions, [hashtable]$Values, $Templates) {
+function Get-WorkerPerfGuidanceAnswers($Health) {
+    # The checks of a health picture that was read and that are graded ok, by id: what the report has already looked up.
+    $answers = @{}
+    if ([string](Get-WorkerPerfField $Health 'state') -cne 'read') { return $answers }
+    foreach ($area in (Get-WorkerPerfGuidanceList $Health 'areas')) {
+        foreach ($check in (Get-WorkerPerfGuidanceList $area 'checks')) {
+            if ([string](Get-WorkerPerfField $check 'grade') -ceq 'ok') { $answers[[string](Get-WorkerPerfField $check 'id')] = $check }
+        }
+    }
+    return $answers
+}
+
+function Get-WorkerPerfGuidanceItems($Entry, [string]$ListName, [string[]]$Conditions, [hashtable]$Values, $Templates, [hashtable]$Answers = @{}, $Known = $null) {
     # The elements of one list of a catalogue entry that the facts support: every condition of 'when' holds and every
     # text can be filled. Groups, the order of the file within each: first the elements with a condition of the class
     # of the incident (the VMware host or the performance per core decides what every other step is worth), then the
@@ -828,7 +848,8 @@ function Get-WorkerPerfGuidanceItems($Entry, [string]$ListName, [string[]]$Condi
     # general recommendation from practice never pushes a general step of a vendor or of the catalogue, or a note on
     # what was not measured, out of the first places. With a condition that says more it keeps its place.
     # Plain pipeline output (the caller writes @(...)). Templates (a List[string]) receives the templates of the texts
-    # of the elements emitted (not their sources), for the glossary.
+    # of the elements emitted (not their sources), for the glossary. An element whose check of the health picture
+    # (field health) is among the Answers is not emitted: the check goes into Known (a List[object]), each once.
     $withClass = New-Object System.Collections.Generic.List[object]
     $withCondition = New-Object System.Collections.Generic.List[object]
     $general = New-Object System.Collections.Generic.List[object]
@@ -853,6 +874,14 @@ function Get-WorkerPerfGuidanceItems($Entry, [string]$ListName, [string[]]$Condi
             if ($f -ne 'source') { $used += [string]$template }
         }
         if (-not $complete) { continue }
+        $check = [string](Get-WorkerPerfField $el 'health')
+        if ($check -and $Answers.ContainsKey($check)) {
+            if ($null -ne $Known -and @($Known | Where-Object { $_.check -ceq $check }).Count -eq 0) {
+                $answer = $Answers[$check]
+                $Known.Add([ordered]@{ check = $check; title = [string](Get-WorkerPerfField $answer 'title'); finding = [string](Get-WorkerPerfField $answer 'finding') })
+            }
+            continue
+        }
         if ($null -ne $Templates) { foreach ($t in $used) { $Templates.Add($t) } }
         $practice = ([string](Get-WorkerPerfField $el 'source')).Contains($script:WorkerPerfGuidancePracticeMark)
         if ($when.Count -eq 0) { if ($practice) { $generalPractice.Add($item) } else { $general.Add($item) } }
@@ -919,11 +948,12 @@ function Get-WorkerPerfGuidanceUserView($Catalogue, $Incident, [string[]]$Condit
     return $text
 }
 
-function New-WorkerPerfGuidance($Catalogue, $Facts, $Incident, $Texts) {
+function New-WorkerPerfGuidance($Catalogue, $Facts, $Incident, $Texts, $Health = $null) {
     # The guidance of one incident: the catalogue entry of its situation (the fallback entry, marked, when the catalogue
     # has none), filled with the values of the facts (Get-WorkerPerfGuidanceFacts), with only the elements the facts
     # support, its technical name (Texts: Read-WorkerPerfTexts), the user's view and the terms used in its texts. The
-    # impact is the situation's impact, or the first of its impactVariants whose conditions all hold.
+    # impact is the situation's impact, or the first of its impactVariants whose conditions all hold. Health (the health
+    # picture of the report data): the steps it answers stand in known instead of checks and remedies.
     $situation = [string](Get-WorkerPerfField $Facts 'Situation')
     $conditions = [string[]](Get-WorkerPerfGuidanceList $Facts 'Conditions')
     # Values: a hashtable or any other dictionary (an ordered one gives the same result)
@@ -964,6 +994,8 @@ function New-WorkerPerfGuidance($Catalogue, $Facts, $Incident, $Texts) {
         if ($meaning) { $filled['meaning'] = $meaning } else { $filled['meaning'] = $null }
     }
 
+    $answers = Get-WorkerPerfGuidanceAnswers $Health
+    $known = New-Object System.Collections.Generic.List[object]
     $g = [ordered]@{
         situation  = $situation
         fallback   = $isFallback
@@ -972,13 +1004,16 @@ function New-WorkerPerfGuidance($Catalogue, $Facts, $Incident, $Texts) {
         meaning    = $filled['meaning']
         impact     = $filled['impact']
         userView   = Get-WorkerPerfGuidanceUserView $Catalogue $Incident $conditions $values $templates
-        checks     = @(Get-WorkerPerfGuidanceItems $entry 'checks' $conditions $values $templates)
-        remedies   = @(Get-WorkerPerfGuidanceItems $entry 'remedies' $conditions $values $templates)
+        checks     = @(Get-WorkerPerfGuidanceItems $entry 'checks' $conditions $values $templates $answers $known)
+        remedies   = @(Get-WorkerPerfGuidanceItems $entry 'remedies' $conditions $values $templates $answers $known)
         contacts   = @(Get-WorkerPerfGuidanceItems $entry 'contacts' $conditions $values $templates)
+        known      = @()
         short      = $filled['short']
         terms      = @()
         conditions = $conditions
     }
+
+    $g['known'] = @($known.ToArray())
 
     # a term is listed when it starts a word of a template shown, with any ending (German inflects and compounds), not
     # inside a word and not in an inserted value: the placeholders are taken out of the templates first (ruling P3-R20)
@@ -1080,13 +1115,13 @@ function Get-WorkerPerfGuidanceCause($Incident) {
 }
 
 function Get-WorkerPerfIncidentGroups {
-    # The incidents after the first Cards of Order (spec 8): incidents of the same situation (guide.situation) and the
+    # The incidents of Order as the list of the page shows them: incidents of the same situation (guide.situation) and the
     # same cause (Get-WorkerPerfGuidanceCause) form one group, in the order of their first incident; ids in rank order.
     # Label of several: the text group.times (number, guide.title) with group.by (main.app, of an event incident
     # event.key) and group.of (main.user) where the cause names them; of one: group.at (guide.title, start as HH:mm in
     # the server's time: OffsetMinutes, an event incident the offset of its first record). An id that occurs twice in Order is used once. Texts: Read-WorkerPerfTexts. Plain pipeline output (the
     # caller writes @(...)).
-    param([object[]]$Incidents = @(), [int[]]$Order = @(), [int]$Cards = 10,
+    param([object[]]$Incidents = @(), [int[]]$Order = @(),
         [Parameter(Mandatory = $true)][int]$OffsetMinutes, [Parameter(Mandatory = $true)]$Texts)
     $byId = @{}
     foreach ($inc in @($Incidents)) { if ($null -ne $inc) { $byId[[int](Get-WorkerPerfField $inc 'id')] = $inc } }
@@ -1094,7 +1129,7 @@ function Get-WorkerPerfIncidentGroups {
     $index = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::OrdinalIgnoreCase)
     $ids = New-Object System.Collections.Generic.List[int]
     foreach ($id in @($Order)) { if (-not $ids.Contains([int]$id)) { $ids.Add([int]$id) } }
-    for ($n = [Math]::Max(0, $Cards); $n -lt $ids.Count; $n++) {
+    for ($n = 0; $n -lt $ids.Count; $n++) {
         $id = [int]$ids[$n]
         if (-not $byId.ContainsKey($id)) { throw "Get-WorkerPerfIncidentGroups: id $id of the order is not among the incidents." }
         $inc = $byId[$id]

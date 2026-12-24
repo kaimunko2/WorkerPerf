@@ -1589,7 +1589,7 @@ Describe 'Katalog in src' {
         (& $step 'events.sinceBoot' 0) | Should -Match 'Rohwerte „Lokale Laufwerke“ und „Beständiger Datenort der Bereitstellung“'
         (& $step 'maintenance.updateInstallInWorkHours' 1) | Should -Match 'abschalten oder aus der Arbeitszeit legen'
         # 22: Stellen im Bericht heissen wie im Bericht
-        foreach ($id in 'print.driversInSpooler', 'print.driverCount', 'print.kernelModeV2') { (& $step $id 0) | Should -Match 'Expertenansicht, Reiter „Drucken“: Treiberliste' -Because $id }
+        foreach ($id in 'print.driversInSpooler', 'print.driverCount', 'print.kernelModeV2') { (& $step $id 0) | Should -Match '„Alle Messwerte“, Reiter „Drucken“: Treiberliste' -Because $id }
         (& $step 'print.driversInSpooler' 0) | Should -Match 'Spalte „Isolierung“'
         foreach ($id in 'events.crashes', 'events.storage', 'events.fileserver') { (& $step $id 0) | Should -Match 'im Bericht der Bereich „Vor der Messung“ oder „Vor dem Lesen“ \(Rückblick\)' -Because $id }
         (Get-Content $CatFile -Raw) | Should -Not -Match 'im Bericht die Liste der Druckertreiber|Bericht, Rückblick|Bericht, Verlauf'

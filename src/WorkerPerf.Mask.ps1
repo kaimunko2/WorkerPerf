@@ -43,7 +43,7 @@ $script:WorkerPerfMaskKeywordFields = @(
     'sourceErrors.source', 'citrix.source', 'procs.role', 'apps.role', 'delayProcs.role', 'skipped.places', 'unrecorded.places', 'unchecked.category',
     'situation', 'conditions', 'lagebild.state', 'print.involvedFrom', 'apps.key',
     'health.state', 'health.catalogueVersion', 'grade', 'apps.state', 'checks.app', 'source.date', 'checks.relates', 'raw.area',
-    'raw.state', 'raw.reason', 'incidents.health', 'checks.cause',
+    'raw.state', 'raw.reason', 'incidents.health', 'checks.cause', 'known.check',
     'classes.level', 'classes.sources', 'unchecked.missing', 'sizing.catalogueVersion', 'sources.kind', 'sources.date', 'signals.sources',
     'axis', 'classIds', 'projection.kind', 'meta.catalogueVersion', 'result.key', 'recommendations.sources', 'meta.mask',
     'cache.stage', 'cache.critReason')
@@ -453,14 +453,15 @@ function Get-WorkerPerfMaskRows {
     try {
         $csv = Open-WorkerPerfCsvReader $Path $FileName -OwnHeader
         $reader = $csv.Reader; $need = $csv.Need
-        $ix = @($Columns | ForEach-Object { if ($csv.Col.ContainsKey($_)) { [int]$csv.Col[$_] } else { -1 } })
+        $ix = [int[]]@($Columns | ForEach-Object { if ($csv.Col.ContainsKey($_)) { [int]$csv.Col[$_] } else { -1 } })
+        $n = $ix.Length; $zero = [string][char]0
         while ($null -ne $reader -and $null -ne ($line = $reader.ReadLine())) {
             if ($line.Length -eq 0) { continue }
             if ($line.IndexOf('"') -lt 0) { $f = $line.Split(',') } else { $f = [string[]]@(Split-WorkerPerfCsvLine $line) }
             if ($f.Length -lt $need) { continue }
-            $vals = New-Object string[] $ix.Count
-            for ($i = 0; $i -lt $ix.Count; $i++) { $vals[$i] = $(if ($ix[$i] -ge 0) { $f[$ix[$i]] } else { '' }) }
-            $key = [string]::Join([string][char]0, $vals)
+            $vals = [string[]]::new($n)
+            for ($i = 0; $i -lt $n; $i++) { if ($ix[$i] -ge 0) { $vals[$i] = $f[$ix[$i]] } else { $vals[$i] = '' } }
+            if ($n -eq 1) { $key = $vals[0] } else { $key = [string]::Join($zero, $vals) }
             if ($seen.ContainsKey($key)) { continue }
             $seen[$key] = $true
             , $vals

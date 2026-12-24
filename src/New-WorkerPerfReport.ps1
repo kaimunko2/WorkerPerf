@@ -159,7 +159,8 @@ function New-JsonSeries([double[]]$Values, [int]$Decimals, [int]$Start = 0, [int
     for ($i = $Start; $i -le $End; $i++) {
         if ($i -gt $Start) { [void]$sb.Append(',') }
         $v = $Values[$i]
-        if ($v -ne $v -or $v -eq $pinf -or $v -eq $ninf) { [void]$sb.Append('null') }
+        if ($v -eq 0) { [void]$sb.Append('0') }
+        elseif ($v -ne $v -or $v -eq $pinf -or $v -eq $ninf) { [void]$sb.Append('null') }
         else { [void]$sb.Append([Math]::Round($v, $Decimals).ToString($inv)) }
     }
     [void]$sb.Append(']')
@@ -209,6 +210,14 @@ function Get-CleanStats([double[]]$Values) {
 function Get-MetaValue([string]$Name) {
     # Optional meta.json field: $null when missing.
     return (Get-WorkerPerfField $model.Meta $Name)
+}
+
+function ConvertTo-ReportGuardMs($Time) {
+    # A time of meta.json (text or, with newer PowerShell, a date) in Unix milliseconds; $null when it is neither.
+    if ($Time -is [datetime]) { return ([DateTimeOffset]$Time).ToUnixTimeMilliseconds() }
+    $at = ConvertTo-WorkerPerfTimestamp ([string]$Time)
+    if ($null -eq $at) { return $null }
+    return $at.ToUnixTimeMilliseconds()
 }
 
 function Get-TimeMean([double[]]$Values) {
@@ -499,7 +508,7 @@ function Add-ReportIncidentGuide([object[]]$Incidents, $Data) {
     foreach ($inc in $Incidents) {
         $facts = Get-WorkerPerfGuidanceFacts -Incident $inc -Context $guideContext -Catalogue $guidance
         $factsOf.Add($inc, $facts)
-        $inc['guide'] = New-WorkerPerfGuidance -Catalogue $guidance -Facts $facts -Incident $inc -Texts $texts
+        $inc['guide'] = New-WorkerPerfGuidance -Catalogue $guidance -Facts $facts -Incident $inc -Texts $texts -Health $Data['health']
         $inc['concerned'] = Get-WorkerPerfConcerned $inc $Data $texts
         # the checks of the health picture that may contribute to it: by its situation and the patterns of its events
         $patternIds = [string[]]@(foreach ($pattern in @(Get-WorkerPerfField (Get-WorkerPerfField $inc 'event') 'patterns')) {
@@ -937,6 +946,23 @@ if ($totalCpuMs -gt 0) { $collectorPct = [Math]::Round(100.0 * $collectorMs / $t
 $burstSec = Get-MetaValue 'BurstIntervalSeconds'
 if ($null -ne $burstSec) { $burstSec = [double]$burstSec }
 
+# load limit: how long the capture stretched its snapshots (0 = never), when first and up to which interval; $null for a capture
+# without the field
+$loadGuardOut = $null
+$guardMeta = Get-MetaValue 'LoadGuard'
+$guardLimit = Get-WorkerPerfField $guardMeta 'LimitPct'
+if ($null -ne $guardLimit) {
+    $changes = @(Get-WorkerPerfField $guardMeta 'Changes' | Where-Object { $null -ne $_ })
+    $firstMs = $null; $maxFactor = 1.0
+    foreach ($c in $changes) {
+        $factor = [double](Get-WorkerPerfField $c 'Factor')
+        if ($null -eq $firstMs -and $factor -gt 1) { $firstMs = ConvertTo-ReportGuardMs (Get-WorkerPerfField $c 'Time') }
+        $maxFactor = [Math]::Max($maxFactor, $factor)
+    }
+    $loadGuardOut = [ordered]@{ limitPct = [double]$guardLimit; throttledMin = [Math]::Round([double](Get-WorkerPerfField $guardMeta 'ThrottledSeconds') / 60.0, 2)
+        firstMs = $firstMs; snapSec = [double]$model.Meta.SnapSec * $maxFactor }
+}
+
 $sourceLists = ConvertTo-ReportSources
 # EventReadCounts counts the lookback and the capture together, LookbackReadCounts the lookback alone: the capture's own
 # counters are the difference per log and counter, never below zero (a capture without LookbackReadCounts keeps its own).
@@ -962,6 +988,7 @@ $quality = [ordered]@{
     burstSec = $burstSec; burstSnapshots = $burstSnapshots; burstSnapSec = $burstSnapSec
     burstTicks = $burstTicks; burstMin = [Math]::Round($burstTickSec / 60.0, 2)
     collectorCpuPct = $collectorPct; collectorCpuMaxPct = (Get-Round $collectorMax 2)
+    loadGuard = $loadGuardOut
     unreadable = [ordered]@{ ticks = [int]$model.Unreadable.Ticks; snapshots = [int]$model.Unreadable.Snapshots
         events = [int]$model.Unreadable.Events; eventsBefore = [int]$model.Unreadable.EventsBefore
         printDrivers = [int]$model.Unreadable.PrintDrivers; printQueues = [int]$model.Unreadable.PrintQueues }
@@ -1546,8 +1573,7 @@ foreach ($inc in $captureInc) { $incById[[int]$inc['id']] = $inc }
 for ($n = 0; $n -lt $order.Length; $n++) { $incById[$order[$n]]['rank'] = $n + 1 }
 Set-ReportBeforeRank $beforeInc
 $lagebild = Get-WorkerPerfLagebild -Incidents $captureInc -Data $data -Catalogue $guidance -Texts $texts
-$cardCount = 10
-$more = @(Get-WorkerPerfIncidentGroups -Incidents $captureInc -Order $order -Cards $cardCount -OffsetMinutes $eventOffset -Texts $texts)
+$groups = @(Get-WorkerPerfIncidentGroups -Incidents $captureInc -Order $order -OffsetMinutes $eventOffset -Texts $texts)
 # the copy texts as unwrapped paragraphs, one list per incident of allInc
 $copyParagraphs = Get-ReportCopyParagraphs -Incidents $allInc -Data $data -FactsOf $factsOf
 $summaryParagraphs = [string[]]@(Get-WorkerPerfCopySummaryParagraphs -Incidents $captureInc -Order $order -Lagebild $lagebild -Data $data -Catalogue $guidance -Texts $texts -Before $beforeInc -Facts $factsOf)
@@ -1555,8 +1581,7 @@ $summaryParagraphs = [string[]]@(Get-WorkerPerfCopySummaryParagraphs -Incidents 
 $data['guidance'] = $null
 $data['lagebild'] = $lagebild
 $data['order'] = $order
-$data['cards'] = [int[]]@($order | Select-Object -First $cardCount)
-$data['more'] = $more
+$data['groups'] = $groups
 
 if ($Mask) {
     # the summary goes into the data as it is, like the incidents' paragraphs (Add-ReportCopyTexts)

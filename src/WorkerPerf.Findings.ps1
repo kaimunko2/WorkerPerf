@@ -113,22 +113,22 @@ function Get-WorkerPerfSollIst {
         foreach ($s in $mine) {
             $label = [string]$s['Label']
             if (-not $instBad.ContainsKey($label)) { $instBad[$label] = 0; $instWorst[$label] = [double]::NaN }
-            $values = $s['Value']; $times = $s['TimeMs']; $ops = $s['Ops']
+            $values = [double[]]$s['Value']; $times = [long[]]$s['TimeMs']; $ops = $s['Ops']; $oldRef = [ref]0.0
             $useOps = ($minOps -gt 0 -and $null -ne $ops)
             $nBad = 0; $worst = [double]$instWorst[$label]
             for ($i = 0; $i -lt $values.Length; $i++) {
                 if ($useOps -and [double]$ops[$i] -lt $minOps) { continue }
-                $v = [double]$values[$i]
-                if ([double]::IsNaN($v)) { continue }
-                $t = [long]$times[$i]
-                $old = 0.0
-                if ($perTime.TryGetValue($t, [ref]$old)) {
+                $v = $values[$i]
+                if ($v -ne $v) { continue }
+                $t = $times[$i]
+                if ($perTime.TryGetValue($t, $oldRef)) {
+                    $old = $oldRef.Value
                     if ($low) { if ($v -lt $old) { $perTime[$t] = $v } }
                     elseif ($v -gt $old) { $perTime[$t] = $v }
                 }
                 else { $perTime[$t] = $v }
                 if ($low) { if ($v -le $warn -or $v -le $crit) { $nBad++ } } elseif ($v -ge $warn -or $v -ge $crit) { $nBad++ }
-                if ([double]::IsNaN($worst)) { $worst = $v }
+                if ($worst -ne $worst) { $worst = $v }
                 elseif ($low) { if ($v -lt $worst) { $worst = $v } }
                 elseif ($v -gt $worst) { $worst = $v }
             }
@@ -702,6 +702,9 @@ function Add-WorkerPerfIncidentDetail {
     }
 
     $inputTh = $null; if ($Thresholds.Contains('input.session')) { $inputTh = $Thresholds['input.session'] }
+    # below this value no input delay is over its threshold (nothing is known below it for a signal that is bad when low)
+    $inputFrom = [double]::NegativeInfinity
+    if ($null -ne $inputTh -and [string]$inputTh.direction -ne 'low') { $inputFrom = [Math]::Min([double]$inputTh.warn, [double]$inputTh.crit) }
     # a capture without -Skip Prozesse (or from before -Skip) has its process data
     $noProcesses = (@(Get-WorkerPerfField $Model 'Skip') -contains 'Prozesse')
     $icaWarn = [double]::NaN; if ($Thresholds.Contains('ica.rtt')) { $icaWarn = [double]$Thresholds['ica.rtt'].warn }
@@ -720,7 +723,7 @@ function Add-WorkerPerfIncidentDetail {
 
         # affected sessions: input delay at or above the "auffaellig" threshold
         $affected = New-Object System.Collections.Generic.List[object]
-        $ownSessions = $null
+        $ownSessions = $null; $chronic = [bool]$inc.Chronic
         if ($inc.Type -eq 'umfeld') {
             $ownSessions = @(@($inc.Findings) | Where-Object { $_.Scope -eq 'session' } | ForEach-Object { [int]$_.SessionIndex })
         }
@@ -728,9 +731,11 @@ function Add-WorkerPerfIncidentDetail {
             foreach ($s in @($Model.Sessions)) {
                 if ($null -ne $ownSessions -and $ownSessions -notcontains [int]$s.Index) { continue }
                 $peak = [double]::NaN
+                $in = $s.Input
                 foreach ($i in $ticks) {
-                    if ($inc.Chronic -and $shortTicks.ContainsKey($i)) { continue }
-                    $v = [double]$s.Input[$i]
+                    $v = $in[$i]
+                    if ($v -lt $inputFrom) { continue }      # most ticks: far below the threshold
+                    if ($chronic -and $shortTicks.ContainsKey($i)) { continue }
                     $st = Get-WorkerPerfStatus $v $inputTh
                     if ($null -ne $st -and $st -ge 1 -and ([double]::IsNaN($peak) -or $v -gt $peak)) { $peak = $v }
                 }

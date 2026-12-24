@@ -76,6 +76,7 @@ Describe 'Durchlauf Simulation -> Bericht' {
         ($D.sollIst | Where-Object id -eq 'cpu.host').max | Should -BeGreaterOrEqual 90
     }
     It 'weist Messqualitaet und Collector-Anteil aus' {
+        $D.quality.loadGuard.limitPct | Should -Be 2; $D.quality.loadGuard.throttledMin | Should -Be 0; $D.quality.loadGuard.firstMs | Should -BeNullOrEmpty
         $D.quality.skippedTicks | Should -Be 0; $D.quality.burstSnapshots | Should -BeGreaterThan 50
         $D.quality.collectorCpuPct | Should -BeGreaterThan 0; @($D.procs | Where-Object isCollector).Count | Should -Be 1
     }
@@ -718,13 +719,14 @@ Describe 'Gefuehrter Bericht: simulierte Stunde' {
         # Aussage geaendert (Schreibcache 2b): das Cache-Laufwerk steht auf Rang 10, der Spooler danach
         $rank.homeoffice | Should -Be 13; $rank.hang | Should -Be 12; $rank['print.spooler'] | Should -Be 11; ($D.incidents | Where-Object { $_.event -and $_.event.kind -eq 'cache' }).rank | Should -Be 10
         foreach ($k in 'disk', 'share', 'profile', 'crash.memory', 'profile.logon') { $rank[$k] | Should -BeIn (5..10) -Because $k }
-        @($D.order).Count | Should -Be 13; @($D.cards).Count | Should -Be 10; @($D.more).Count | Should -Be 3  # Aussage geaendert (Schreibcache 2b)
+        @($D.order).Count | Should -Be 13; @($D.groups | ForEach-Object { $_.ids }).Count | Should -Be 13
     }
-    It 'nennt Rangfolge, Karten und weitere Vorfaelle mit denselben Ids' {
+    It 'nennt Rangfolge und Gruppen mit denselben Ids' {
         for ($n = 0; $n -lt @($D.order).Count; $n++) { ($D.incidents | Where-Object id -eq $D.order[$n]).rank | Should -Be ($n + 1) }
-        @($D.cards) | Should -Be @($D.order[0..9])
-        @($D.more | ForEach-Object { $_.ids }) | Should -Be @($D.order[10..12])  # Aussage geaendert (Schreibcache 2b)
-        foreach ($m in $D.more) { $m.label | Should -Not -BeNullOrEmpty; $m.situation | Should -Be ($D.incidents | Where-Object id -eq $m.ids[0]).guide.situation }
+        # every incident stands in one group; the groups follow the rank of their first incident
+        @($D.groups | ForEach-Object { $_.ids } | Sort-Object) | Should -Be @($D.order | Sort-Object)
+        @($D.groups | ForEach-Object { $_.ids[0] }) | Should -Be @($D.order | Where-Object { $id = $_; @($D.groups | Where-Object { $_.ids[0] -eq $id }).Count -eq 1 })
+        foreach ($m in $D.groups) { $m.label | Should -Not -BeNullOrEmpty; $m.situation | Should -Be ($D.incidents | Where-Object id -eq $m.ids[0]).guide.situation }
         # der Rueckblick in seiner eigenen Liste, nach der Zeit
         $before = @($D.before.incidents | Sort-Object start, id)
         $before.Count | Should -Be 4; @($before | ForEach-Object { $_.rank }) | Should -Be @(1..4)
@@ -750,7 +752,7 @@ Describe 'Gefuehrter Bericht: simulierte Stunde' {
     It 'nimmt in den Kopiertext eines Vorfalls nur die ersten Pruefschritte und Vorschlaege und sagt, wie viele weitere im Bericht stehen' {   # ruling P3-R59
         # the numbers are the catalogue's and stand in the report data (the page folds what exceeds them)
         $maxChecks = [int]$Catalogue.copy.maxChecks; $maxRemedies = [int]$Catalogue.copy.maxRemedies
-        $maxChecks | Should -Be 5; $maxRemedies | Should -Be 3; $D.guidance.copy.maxChecks | Should -Be 5; $D.guidance.copy.maxRemedies | Should -Be 3
+        $maxChecks | Should -Be 3; $maxRemedies | Should -Be 3; $D.guidance.copy.maxChecks | Should -Be 3; $D.guidance.copy.maxRemedies | Should -Be 3
         function Get-CopySteps([string]$Text) {
             # the numbered checks, the remedies and the lines on left-out steps of one copy text
             $lines = @($Text -split "`r`n")
@@ -766,13 +768,13 @@ Describe 'Gefuehrter Bericht: simulierte Stunde' {
         $checks | Should -BeGreaterThan 10; $remedies | Should -BeGreaterThan 10
         foreach ($t in $print.copy.named, $print.copy.anonymous) {
             $s = Get-CopySteps $t
-            $s.Checks.Count | Should -Be 5; $s.Remedies.Count | Should -Be 3
-            @($s.Checks | ForEach-Object { ($_ -split '\. ', 2)[0] }) | Should -Be @('1', '2', '3', '4', '5')
-            $s.Lines | Should -Contain (Get-MoreLine ($checks - 5) 'moreCheck' 'moreChecks'); $s.Lines | Should -Contain (Get-MoreLine ($remedies - 3) 'moreRemedy' 'moreRemedies')
+            $s.Checks.Count | Should -Be 3; $s.Remedies.Count | Should -Be 3
+            @($s.Checks | ForEach-Object { ($_ -split '\. ', 2)[0] }) | Should -Be @('1', '2', '3')
+            $s.Lines | Should -Contain (Get-MoreLine ($checks - 3) 'moreCheck' 'moreChecks'); $s.Lines | Should -Contain (Get-MoreLine ($remedies - 3) 'moreRemedy' 'moreRemedies')
             # the first steps of the guide, in its order
             $flat = $t -replace "`r`n\s*", ' '
             $last = -1
-            foreach ($c in @($print.guide.checks)[0..4]) { $here = $flat.IndexOf(([string]$c.text).Substring(0, 25)); $here | Should -BeGreaterThan $last; $last = $here }
+            foreach ($c in @($print.guide.checks)[0..2]) { $here = $flat.IndexOf(([string]$c.text).Substring(0, 25)); $here | Should -BeGreaterThan $last; $last = $here }
             # every contact
             foreach ($c in @($print.guide.contacts)) { $flat.Contains(([string]$c.text).Substring(0, 20)) | Should -BeTrue }
             $s.Lines.Count | Should -BeLessThan 110
@@ -801,7 +803,7 @@ Describe 'Gefuehrter Bericht: simulierte Stunde' {
             $s = Get-CopySteps $p.copy.named
             $s.Checks.Count | Should -Be 5 -Because $f; $s.Remedies.Count | Should -Be 3 -Because $f; @($p.guide.checks).Count | Should -Be @($print.guide.checks).Count -Because $f
             $s.Lines | Should -Contain (Get-MoreLine (@($p.guide.checks).Count - 5) 'moreCheck' 'moreChecks') -Because $f
-            $x.guidance.copy.maxChecks | Should -Be 5 -Because $f
+            $x.guidance.copy.maxChecks | Should -Be 3 -Because $f
         }
     }
     It 'maskiert Anleitung und Kopiertexte im maskierten Bericht und laesst die Fassung ohne Namen weg' {
@@ -826,7 +828,7 @@ Describe 'Gefuehrter Bericht: simulierte Stunde' {
         foreach ($case in @(@{ File = $R.MaskedP; Names = $personen }, @{ File = $R.Masked; Names = $alles })) {
             $x = Get-ReportData $case.File; $strings = New-Object System.Collections.Generic.List[string]
             foreach ($i in @($x.incidents) + @($x.before.incidents)) { Get-AllStrings $i.guide $strings; Get-AllStrings $i.copy $strings }
-            Get-AllStrings $x.copyAll $strings; Get-AllStrings $x.lagebild $strings; Get-AllStrings $x.more $strings
+            Get-AllStrings $x.copyAll $strings; Get-AllStrings $x.lagebild $strings; Get-AllStrings $x.groups $strings
             $strings.Count | Should -BeGreaterThan 100
             @(Get-NamesLeft $strings $case.Names) | Should -BeNullOrEmpty -Because $case.File
         }
@@ -951,7 +953,7 @@ Describe 'Gefuehrter Bericht: simulierte Stunde' {
         $n = Get-ReportData $R.NoneReported
         $n.noFinding | Should -BeTrue; $n.meta.focus.reportedMs | Should -BeGreaterThan $n.meta.start; $n.meta.focus.reportedMs | Should -BeLessThan $n.meta.end
         $n.lagebild.state | Should -Be 'green'; $n.lagebild.top | Should -BeNullOrEmpty
-        @($n.order).Count | Should -Be 0; @($n.cards).Count | Should -Be 0; @($n.more).Count | Should -Be 0
+        @($n.order).Count | Should -Be 0; @($n.groups).Count | Should -Be 0
         $n.copyAll.named | Should -Not -BeNullOrEmpty; Get-LongLines $n.copyAll.named | Should -BeNullOrEmpty
     }
     It 'bricht bei einem fehlerhaften Katalog mit Eintrag und Feld ab' {
