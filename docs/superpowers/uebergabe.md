@@ -1,13 +1,23 @@
-# Übergabe an die nächste Sitzung (Stand 24.12.2026, nach „Eine Ansicht“ und dem sparsameren Collector)
+# Übergabe an die nächste Sitzung (Stand 24.12.2026, nach der Messübersicht)
 
 Diese Datei ersetzt die Historie der bisherigen Sitzung. Die lokalen Arbeitsordner unter `.superpowers/` sind nicht im
 Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan und im Entwurf.
 
 ## 1. Stand
 
-**Neuester Baustein (24.12.2026): eine Ansicht, sparsamer Collector, schnellere Auswertung.** Entwurf
+**Neuester Baustein (24.12.2026): die Messübersicht.** Entwurf `docs/superpowers/specs/2026-12-24-messuebersicht-design.md`,
+Branch `claude/friendly-pascal-o5vs56`, **noch nicht auf `main`**. Geändert ist die Seite
+(`src/report-template.html`), dazu `minOps` je Schwelle in den Berichtsdaten und das Wort „Messübersicht“ statt
+„Zeitleiste“ im Katalog; der Collector nicht. Die Zeitleiste trägt darunter sechs Zeilen mit Kurve, Ø, Max, Soll und
+Bewertung (`OV_ROWS`, `ovRow`, `ovBars`, `layoutMarks`); „Messübersicht als Bild speichern“ zeichnet dasselbe mit
+Lagebild auf eine Zeichenfläche (`overviewCanvas`). Prüfung: `checkOverview` in `tests/report-browser.js`. Nicht
+geprüft: das Teilen-Menü auf einem echten iPhone. Ein Reviewer, drei wichtige Befunde behoben: eine mehrzeilige
+Fehlermeldung brachte Namen in das Bild ohne Namen; nicht bewertete Antwortzeiten (unter `minOps`) färbten die Kurve;
+eine gemeldete Uhrzeit außerhalb der Messung sah aus wie eine darin.
+
+**Davor (24.12.2026), auf `main` (`ef8c8eb`): eine Ansicht, sparsamer Collector, schnellere Auswertung.** Entwurf
 `docs/superpowers/specs/2026-12-24-eine-ansicht-design.md`, Plan `docs/superpowers/plans/2026-12-24-eine-ansicht.md`
-(8 Tasks, alle umgesetzt), Branch `claude/friendly-pascal-o5vs56`, **noch nicht auf `main`**.
+(8 Tasks, alle umgesetzt).
 
 - **Bericht:** eine Ansicht statt „Geführt | Experte“: Suche, Lagebild mit „Zuerst: …“, Zeitleiste, links die Liste
   (`D.groups`), rechts der gewählte Vorfall, darunter „Alle Messwerte“ zugeklappt. Höchstens drei Prüfschritte sichtbar;

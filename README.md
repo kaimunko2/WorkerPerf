@@ -635,7 +635,7 @@ ließ sich das Zustandsbild nicht lesen oder schreiben, sagt die letzte Zeile �
 
 Der Bericht trägt im Kopf „Zustandsbericht ohne Messung" und zeigt links „Zustand des Servers" mit den
 Bereichen und den **Rückblick** auf die Tage „vor dem Lesen" (mit dem Hinweis, wie weit die Protokolle reichen),
-rechts den ersten Bereich mit Handlungsbedarf und unter „Alle Messwerte" nur die Reiter „Drucken", „Vor dem Lesen", „Zustand" und „Quellen". **Er lässt jeden Messteil weg:** Lagebild, Zeitleiste,
+rechts den ersten Bereich mit Handlungsbedarf und unter „Alle Messwerte" nur die Reiter „Drucken", „Vor dem Lesen", „Zustand" und „Quellen". **Er lässt jeden Messteil weg:** Lagebild, Messübersicht,
 Vorfälle der Messung, Diagramme, Kacheln und Tabellen der Messwerte, Zeitraumleiste, Sitzungen, Anwendungen, Prozesse,
 Messqualität. Es steht nirgends „keine Vorfälle", weil nichts gemessen wurde.
 
@@ -986,7 +986,7 @@ Modul"; ein echter Rückblick kann Benutzer nur nennen, wenn die Ereignisse ein 
 Bericht das sagt.
 
 Die Demo öffnet mit dem Lagebild und dem wichtigsten Vorfall; der Kopf nennt „(simulierte Daten)". Ein Klick in der
-Liste oder in der Zeitleiste wählt einen anderen Vorfall, „Messwerte im Zeitraum" zeigt seine Messwerte. Die Adresse hält
+Liste oder in der Messübersicht wählt einen anderen Vorfall, „Messwerte im Zeitraum" zeigt seine Messwerte. Die Adresse hält
 jede Stelle fest; <https://kaimunko2.github.io/WorkerPerf/#m=1> öffnet zum Beispiel gleich „Alle Messwerte". Die
 Anleitung der Demo stammt aus dem mitgelieferten Katalog, genau wie bei einer echten Messung. Namen von Servern,
 Benutzern und Freigaben sind erfunden (`fs01`, `user003`, `sim.local`).
@@ -1018,7 +1018,9 @@ Vorfall mit Ursache und nächstem Schritt.
 ```text
 SIM-VDA01 · 60 min                 [Benutzer, Anwendung oder Uhrzeit suchen …]
 ◆ kritisch  Handlungsbedarf wegen …     Zuerst: <wichtigster Vorfall>
-Zeitleiste  ──◆──◆───◆────◆──
+Vorfälle    ──◆──◆───◆────◆──      Ø      Max    Soll
+CPU         ▁▁█▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁    38 %   97 %   unter 75 %  ◆ kritisch
+…           (Speicher, Datenträger, Freigaben, Eingabe, Sitzungen)
 Vorfälle (nach Wichtigkeit)      │ Gewählter Vorfall
 Zustand des Servers              │ Verursacher → Was ist zu tun → Betroffene
 Vor der Messung                  │ ▸ Alle Messwerte
@@ -1028,7 +1030,7 @@ Vor der Messung                  │ ▸ Alle Messwerte
 |---|---|
 | **Kopf** | Server, Zeitraum, Größe, Hinweise zum Zustandsbild; rechts die Suche |
 | **Lagebild** | Was ist los? Ein Satz, der Zustand und mit „Zuerst: …“ der wichtigste Vorfall |
-| **Zeitleiste** | Wann war etwas? Ein Klick auf eine Markierung wählt den Vorfall |
+| **Messübersicht** | Wie ging es dem Server über die ganze Messung, und wann war etwas? Auch [als Bild](#die-messübersicht) |
 | **Liste** | alle Vorfälle, der Zustand des Servers, die Tage vor der Messung |
 | **Gewählter Vorfall** | Wer war es, was ist zu tun, wer war betroffen, womit ist es belegt |
 | **Alle Messwerte** (zugeklappt) | Kacheln, Diagramme und neun Reiter mit Tabellen für einen gemeinsamen Zeitraum |
@@ -1298,9 +1300,32 @@ Eine Zahl aus einer Quelle der Praxis steht im Katalog nur mit ihren Bedingungen
 Sollwert. Eine Quelle kommt nur mit Zustimmung des Auftraggebers hinzu. Der Katalog ist ein Startstand: Seine Texte
 sind erst an echten Aufzeichnungen zu bewerten.
 
+### Die Messübersicht
+
+Unter dem Lagebild steht der Zustand des Servers über die ganze Messung: oben die Vorfälle, Dauerzustände und Ereignisse,
+darunter je eine Zeile für CPU, Arbeitsspeicher, Datenträger, Dateifreigaben, Eingabeverzögerung und Zahl der Sitzungen.
+Alle Zeilen teilen sich eine Zeitachse; die Zeit des gewählten Vorfalls ist in allen getönt.
+
+- **Kurve:** der höchste Wert zu jedem Zeitpunkt (über alle Laufwerke, Freigaben oder Sitzungen). Grau liegt unter dem
+  Soll, gelb und rot darüber; die gestrichelte Linie ist die Grenze zu `▲ auffällig`. Eine Lücke in der Messung ist eine
+  Lücke in der Kurve. Antwortzeiten mit weniger Zugriffen als `minOps` werden nicht bewertet und nicht gezeichnet.
+- **Zahlen:** Mittel, Maximum, Soll und Bewertung sind die des Soll-Ist-Vergleichs. Bewertet werden anhaltende
+  Überschreitungen: Eine kurze Spitze färbt die Kurve, die Bewertung bleibt `● normal`. Die Zahl der Sitzungen hat kein
+  Soll.
+- **Nicht Gemessenes** steht als `○ nicht gemessen` da, ohne Kurve. Unter der Übersicht steht, wie viele der fälligen
+  Takte gemessen wurden.
+- **Beim Überfahren** erscheinen alle Werte dieses Zeitpunkts.
+
+**„Messübersicht als Bild speichern"** legt Lagebild und Messübersicht als PNG ab, immer 2800 Pixel breit, gleich auf welchem Gerät. Im
+Bild stehen auch Server, Zeitraum, Größe, Sollgrenzen, Vollständigkeit der Messung und das Datum des Berichts; es taugt
+damit als Beleg für Ticket oder Bericht. Hinweise des Lagebilds stehen mit im Bild. Auf Telefon und Tablet öffnet sich dafür das Teilen-Menü, wo der Browser es
+anbietet (nur über `https`), sonst lädt der Browser die Datei herunter. Mit dem Schalter „ohne Namen" im Lagebild
+enthält das Bild weder den Namen des Servers noch den eines Benutzers, auch nicht im Dateinamen; die Meldung einer
+abgebrochenen Aufzeichnung bleibt weg.
+
 ### Inhalte im Einzelnen
 
-- **Zeitleiste:** ein Balken über die ganze Messung. Jeder Vorfall ist eine Markierung von Beginn
+- **Vorfälle in der Messübersicht:** Jeder Vorfall ist eine Markierung von Beginn
   bis Ende mit Symbol und Farbe der Schwere (`▲ auffällig`, `◆ kritisch`); überlappende Vorfälle liegen in eigenen
   Zeilen. Neben der Markierung eines Vorfalls aus Ereignissen steht das Wort seiner Art (Absturz, Hänger, Dienst,
   Drucken, Profil, System); ein Vorfall aus einem einzigen Ereignis ist eine schmale Markierung an seinem Zeitpunkt.
@@ -1395,7 +1420,7 @@ sind erst an echten Aufzeichnungen zu bewerten.
   WorkerPerf; ohne `Laufwerke` die Diagramme der Laufwerke und der Freigaben und im Detail einer Sitzung die
   Antwortzeit des Profilcontainers; ohne `Citrix` im Detail einer Sitzung ICA Round Trip und die Citrix-Messwerte und
   in einem Vorfall den ICA Round Trip; ohne `Gegenstellen` das Diagramm der Gegenstellen und die Gegenstellen eines
-  Vorfalls; ohne `Ereignisse` eine Zeile der Zeitleiste, die Sitzungsereignisse, „Ereignisse im Fenster" und die
+  Vorfalls; ohne `Ereignisse` eine Zeile der Messübersicht, die Sitzungsereignisse, „Ereignisse im Fenster" und die
   Ereignisprotokolle unter „Messqualität"; ohne `Rueckblick` den Reiter und den Bereich „Vor der Messung"; ohne
   `Drucken` im Reiter „Drucken" Treiber und Warteschlangen. Ob ein Druckertreiber an einem Vorfall beteiligt war,
   prüft der Bericht an den Vorfällen während und vor der Messung: Fehlt `Ereignisse`, heißt es „nein (vor der
@@ -1446,7 +1471,7 @@ der Messung ist es der Normalfall, wenn die Absturzereignisse kein Konto tragen 
 der Messung nicht anschlagen**, weil kein Benutzer bekannt ist.
 
 Abstürze und Hänger in Sitzung 0 (ohne Benutzersitzung) bilden erst ab dem zweiten Mal derselben Anwendung einen
-Vorfall, in der Messzeit wie davor; ein einzelner steht in der Messzeit nur als Ereignis in der Zeitleiste. Konten,
+Vorfall, in der Messzeit wie davor; ein einzelner steht in der Messzeit nur als Ereignis in der Messübersicht. Konten,
 die keine Person sind, gelten dabei nie als Benutzer: System- und Dienstkonten wie `SYSTEM`, `DWM-1` oder
 Computerkonten `NAME$` (`nonPersonAccounts` in `events.json`) und die Konten virtueller Domänen wie `NT
 SERVICE\MSSQLSERVER` oder `IIS APPPOOL\DefaultAppPool` (`nonPersonDomains`). Ereignisse derselben Art und desselben
@@ -1455,7 +1480,7 @@ Vorfall, solange zwischen zwei aufeinanderfolgenden höchstens 30 Minuten liegen
 `thresholds.json`). Ein Vorfall nennt Anzahl, Zeitraum, Benutzer, Versionen der Anwendung, fehlerhafte Module mit
 Anzahl und ob es immer dasselbe war („immer dasselbe" nur, wenn mehr als ein Ereignis das Modul nennt), und die
 Fehlercodes mit einer Erklärung in Alltagssprache. In einer Benutzersitzung gilt er als `◆ kritisch`, sonst als `▲
-auffällig`. Sitzungsereignisse bilden keine Vorfälle; sie stehen in der Zeitleiste und bei der Sitzung.
+auffällig`. Sitzungsereignisse bilden keine Vorfälle; sie stehen in der Messübersicht und bei der Sitzung.
 
 Für jeden Vorfall prüft die Auswertung diese Muster und nennt alle, die zutreffen:
 
