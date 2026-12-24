@@ -1,0 +1,158 @@
+<p style="margin:0 0 12px 0;">WorkerPerf zeichnet auf, was auf einem Citrix-Terminalserver (Multi-Session VDA) geschieht, und erstellt daraus einen HTML-Bericht. Er nennt die Engpässe und Störungen im Messzeitraum, den wahrscheinlichen Verursacher bis zu Sitzung und Anwendung, die betroffenen Benutzer und die nächsten Prüfschritte. Diese Anleitung führt von der Vorbereitung bis zum fertigen Bericht.</p>
+<div style="background-color:#fdf1dc;color:#3d2c05;border:1px solid #e8c88a;padding:10px 14px;margin:0 0 16px 0;"><strong>Vor dem Neustart messen.</strong> Ein nicht persistenter Server verliert beim Neustart seine Ereignisprotokolle und damit oft die Spuren der Ursache. Starten Sie die Messung auf dem Server, auf dem das Problem gemeldet wurde, bevor er neu startet.</div>
+
+<h2 style="font-size:20px;line-height:1.3;margin:28px 0 8px 0;">Auf einen Blick</h2>
+<div style="overflow-x:auto;">
+<table style="border-collapse:collapse;width:100%;margin:0 0 16px 0;">
+<thead>
+<tr><th scope="col" style="border:1px solid #c5ccd6;padding:7px 10px;text-align:left;vertical-align:top;background-color:#eef1f5;">Schritt</th><th scope="col" style="border:1px solid #c5ccd6;padding:7px 10px;text-align:left;vertical-align:top;background-color:#eef1f5;">Wo</th><th scope="col" style="border:1px solid #c5ccd6;padding:7px 10px;text-align:left;vertical-align:top;background-color:#eef1f5;">Dauer</th></tr>
+</thead>
+<tbody>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">1. Vorbereiten</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Citrix-Server</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">wenige Minuten</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">2. Kurz zur Probe messen (nur auf einem neuen Server)</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Citrix-Server</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">10 Minuten</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">3. Messen</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Citrix-Server</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">so lange, bis das Problem aufgetreten ist, meist einige Stunden</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">4. Bericht erstellen</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">möglichst ein anderer Rechner</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">etwa eine Minute, bei langen Messungen mehr</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">5. Bericht lesen</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">beliebiger Browser, auch ohne Netz</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">je nach Zahl der Vorfälle</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">6. Bei Bedarf: Bericht ohne Namen weitergeben</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">wie Schritt 4</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">etwa eine Minute, dazu die Durchsicht</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 style="font-size:20px;line-height:1.3;margin:28px 0 8px 0;">Voraussetzungen</h2>
+<ul style="margin:0 0 12px 0;padding-left:24px;">
+<li style="margin:0 0 6px 0;">Administratorrechte auf dem Citrix-Server.</li>
+<li style="margin:0 0 6px 0;">Windows PowerShell 5.1 oder neuer. Es wird nichts installiert, und die Skripte ändern keine Einstellungen.</li>
+<li style="margin:0 0 6px 0;">Ein lokales Datenlaufwerk mit mindestens 1 GB freiem Platz. Bei 500 MB endet eine Aufzeichnung von selbst; mit <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">-MaxSizeMB</code> lässt sich die Grenze ändern. Freigaben, Benutzerprofile und Profilcontainer eignen sich nicht als Ziel, weil das Schreiben dorthin die Messwerte verfälscht.</li>
+<li style="margin:0 0 6px 0;">Geklärter Datenschutz: Die Aufzeichnung enthält Benutzernamen, Clientnamen, genutzte Anwendungen und Zeiten. Legen Sie vorher Zweck und Aufbewahrung fest und beteiligen Sie, wo nötig, Datenschutz und Betriebsrat.</li>
+</ul>
+
+<h2 style="font-size:20px;line-height:1.3;margin:28px 0 8px 0;">1. Vorbereiten</h2>
+<ol style="margin:0 0 12px 0;padding-left:24px;">
+<li style="margin:0 0 6px 0;">WorkerPerf von <a target="_blank" rel="noopener noreferrer" href="https://github.com/kaimunko2/WorkerPerf">github.com/kaimunko2/WorkerPerf</a> herunterladen („Code“, dann „Download ZIP“) und so entpacken, dass der Ordner <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">C:\Temp\WorkerPerf\src</code> entsteht. Der Ordner <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">src</code> muss vollständig sein.</li>
+<li style="margin:0 0 6px 0;">PowerShell mit „Als Administrator ausführen“ öffnen.</li>
+<li style="margin:0 0 6px 0;">In den Ordner wechseln und Skripte für dieses eine Fenster zulassen:
+<pre style="font-family:Consolas,'Courier New',monospace;font-size:13px;line-height:1.5;background-color:#f3f5f8;color:#1b2430;border:1px solid #d9dee6;padding:10px 12px;margin:8px 0 12px 0;white-space:pre-wrap;">cd C:\Temp\WorkerPerf
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass</pre></li>
+<li style="margin:0 0 6px 0;">Optional: Gegenstellen eintragen, deren Antwortzeit mitgemessen werden soll, etwa Datenbank, Proxy oder Dateiserver. Dazu <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">src\endpoints.example.json</code> als <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">src\endpoints.json</code> kopieren und Name, Host, Port und Rolle anpassen. Ohne diese Datei entfällt nur diese Prüfung.</li>
+</ol>
+<p style="margin:0 0 12px 0;">Lassen Sie das Fenster offen. Alle weiteren Befehle laufen darin.</p>
+
+<h2 style="font-size:20px;line-height:1.3;margin:28px 0 8px 0;">2. Auf einem neuen Server zuerst kurz messen</h2>
+<p style="margin:0 0 12px 0;">Die Probe zeigt, ob alle Datenquellen lesbar sind und wie stark die Messung selbst den Server belastet. Führen Sie sie aus, während Benutzer angemeldet sind.</p>
+<ol style="margin:0 0 12px 0;padding-left:24px;">
+<li style="margin:0 0 6px 0;">Zehn Minuten messen:
+<pre style="font-family:Consolas,'Courier New',monospace;font-size:13px;line-height:1.5;background-color:#f3f5f8;color:#1b2430;border:1px solid #d9dee6;padding:10px 12px;margin:8px 0 12px 0;white-space:pre-wrap;">.\src\Start-WorkerPerfCapture.ps1 -OutputPath D:\WorkerPerf -DurationMinutes 10</pre></li>
+<li style="margin:0 0 6px 0;">Den Bericht wie in Schritt 4 erstellen und öffnen.</li>
+<li style="margin:0 0 6px 0;">„Alle Messwerte“ aufklappen, den Reiter „Messqualität“ wählen und mit dieser Tabelle vergleichen:</li>
+</ol>
+<div style="overflow-x:auto;">
+<table style="border-collapse:collapse;width:100%;margin:0 0 16px 0;">
+<thead>
+<tr><th scope="col" style="border:1px solid #c5ccd6;padding:7px 10px;text-align:left;vertical-align:top;background-color:#eef1f5;">Angabe</th><th scope="col" style="border:1px solid #c5ccd6;padding:7px 10px;text-align:left;vertical-align:top;background-color:#eef1f5;">unkritisch</th><th scope="col" style="border:1px solid #c5ccd6;padding:7px 10px;text-align:left;vertical-align:top;background-color:#eef1f5;">beobachten</th><th scope="col" style="border:1px solid #c5ccd6;padding:7px 10px;text-align:left;vertical-align:top;background-color:#eef1f5;">Messung anpassen</th></tr>
+</thead>
+<tbody>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">WorkerPerf selbst, Spitze</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">unter 2 % des Servers</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">2 bis 5 %</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">über 5 %</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Messdauer je Takt, Durchschnitt</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">unter 200 ms</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">200 bis 500 ms</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">über 500 ms</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Dauer je Schnappschuss, Maximum</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">unter 1 s</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">1 bis 2 s</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">über 2 s</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Verspätete oder ausgelassene Takte</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">unter 1 %</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">1 bis 5 %</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">über 5 %</td></tr>
+</tbody>
+</table>
+</div>
+<p style="margin:0 0 12px 0;">Ist eine Anpassung nötig, messen Sie zuerst seltener, zum Beispiel mit <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">-IntervalSeconds 30</code> oder <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">-FastIntervalSeconds 5</code>. Erst danach lassen Sie ganze Kategorien weg, etwa mit <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">-Skip Ereignisse</code>. <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">-Skip Prozesse</code> spart am meisten, nimmt dem Bericht aber die Verursacher.</p>
+
+<h2 style="font-size:20px;line-height:1.3;margin:28px 0 8px 0;">3. Messen</h2>
+<ol style="margin:0 0 12px 0;padding-left:24px;">
+<li style="margin:0 0 6px 0;">Die Messung starten, hier über vier Stunden:
+<pre style="font-family:Consolas,'Courier New',monospace;font-size:13px;line-height:1.5;background-color:#f3f5f8;color:#1b2430;border:1px solid #d9dee6;padding:10px 12px;margin:8px 0 12px 0;white-space:pre-wrap;">.\src\Start-WorkerPerfCapture.ps1 -OutputPath D:\WorkerPerf -DurationMinutes 240</pre></li>
+<li style="margin:0 0 6px 0;">Die Ausgabe prüfen. Die erste Zeile nennt den Ordner der Aufzeichnung, zum Beispiel <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">D:\WorkerPerf\VDA01_20260101-070000</code>. Diesen Pfad brauchen Sie in Schritt 4.</li>
+<li style="margin:0 0 6px 0;">Das Fenster offen lassen, bis „Aufzeichnung beendet“ erscheint. Notieren Sie inzwischen, wer wann ein Problem meldet.</li>
+</ol>
+<p style="margin:0 0 12px 0;">Vorzeitig beenden Sie die Messung mit <strong>Strg+C</strong> oder indem Sie im Ordner der Aufzeichnung eine leere Datei <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">stop.flag</code> anlegen. Bis dahin Gemessenes bleibt erhalten.</p>
+
+<h2 style="font-size:20px;line-height:1.3;margin:28px 0 8px 0;">4. Bericht erstellen</h2>
+<p style="margin:0 0 12px 0;">Die Auswertung lastet einen Prozessorkern aus und braucht bei langen Messungen mehrere hundert MB Arbeitsspeicher. Kopieren Sie den Ordner der Aufzeichnung deshalb möglichst auf einen anderen Rechner, auf dem WorkerPerf ebenfalls entpackt ist, und bereiten Sie dort die Konsole wie in Schritt 1 vor.</p>
+<pre style="font-family:Consolas,'Courier New',monospace;font-size:13px;line-height:1.5;background-color:#f3f5f8;color:#1b2430;border:1px solid #d9dee6;padding:10px 12px;margin:8px 0 12px 0;white-space:pre-wrap;">$lauf = 'D:\WorkerPerf\VDA01_20260101-070000'
+.\src\New-WorkerPerfReport.ps1 -Path $lauf</pre>
+<p style="margin:0 0 12px 0;">Der Bericht liegt danach als <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">report.html</code> im Ordner der Aufzeichnung. Es ist eine einzelne Datei, die sich im Browser öffnen lässt.</p>
+<h3 style="font-size:16px;line-height:1.3;margin:20px 0 6px 0;">Eine Benutzermeldung hervorheben</h3>
+<p style="margin:0 0 12px 0;">Hat jemand ein Problem zu einer bestimmten Uhrzeit gemeldet, geben Sie beides an. Der Bericht hebt die Vorfälle dieses Benutzers und die um diese Uhrzeit hervor.</p>
+<pre style="font-family:Consolas,'Courier New',monospace;font-size:13px;line-height:1.5;background-color:#f3f5f8;color:#1b2430;border:1px solid #d9dee6;padding:10px 12px;margin:8px 0 12px 0;white-space:pre-wrap;">.\src\New-WorkerPerfReport.ps1 -Path $lauf -FocusUser 'CONTOSO\mmuster' `
+    -ReportedTime '2026-01-01 10:15'</pre>
+<h3 style="font-size:16px;line-height:1.3;margin:20px 0 6px 0;">Nur einen Zeitraum auswerten</h3>
+<pre style="font-family:Consolas,'Courier New',monospace;font-size:13px;line-height:1.5;background-color:#f3f5f8;color:#1b2430;border:1px solid #d9dee6;padding:10px 12px;margin:8px 0 12px 0;white-space:pre-wrap;">.\src\New-WorkerPerfReport.ps1 -Path $lauf -From '2026-01-01 09:00' `
+    -To '2026-01-01 11:30'</pre>
+<p style="margin:0 0 12px 0;">Alle Uhrzeiten sind Ortszeit des gemessenen Servers.</p>
+
+<h2 style="font-size:20px;line-height:1.3;margin:28px 0 8px 0;">5. Bericht lesen</h2>
+<!-- Optional: hier bericht.png über den Editor als Bild einfügen -->
+<ol style="margin:0 0 12px 0;padding-left:24px;">
+<li style="margin:0 0 6px 0;"><strong>Lagebild:</strong> Der Satz oben sagt, ob Handlungsbedarf besteht. „Zuerst: …“ nennt den wichtigsten Vorfall. Er ist beim Öffnen schon ausgewählt.</li>
+<li style="margin:0 0 6px 0;"><strong>Verursacher:</strong> „Wer oder was hat es verursacht“ nennt Anwendung, Benutzer und Anteil an der Last. „Sonst … %“ ist der übliche Wert. Liegt er deutlich niedriger, ist der Verbrauch ein Ausreißer.</li>
+<li style="margin:0 0 6px 0;"><strong>Nächste Schritte:</strong> „Was ist zu tun“ zeigt höchstens drei Prüfschritte, dazu mögliche Abhilfen und die zuständige Stelle. Die Abhilfen sind Vorschläge. Prüfen Sie, ob die genannte Voraussetzung bei Ihnen zutrifft.</li>
+<li style="margin:0 0 6px 0;"><strong>Ins Ticket übernehmen:</strong> „Zusammenfassung kopieren“ legt den Vorfall als Text in die Zwischenablage. Mit „ohne Namen“ stehen darin Ersatznamen.</li>
+<li style="margin:0 0 6px 0;"><strong>Weitere Vorfälle:</strong> links in der Liste oder über „Nächster Vorfall“. Die Suche oben rechts findet Benutzer, Anwendungen und Uhrzeiten, zum Beispiel <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">14:35</code>.</li>
+</ol>
+<p style="margin:0 0 12px 0;">Der Bericht stuft Messwerte als normal, auffällig oder kritisch ein. Die wichtigsten Grenzen:</p>
+<div style="overflow-x:auto;">
+<table style="border-collapse:collapse;width:100%;margin:0 0 16px 0;">
+<thead>
+<tr><th scope="col" style="border:1px solid #c5ccd6;padding:7px 10px;text-align:left;vertical-align:top;background-color:#eef1f5;">Messwert</th><th scope="col" style="border:1px solid #c5ccd6;padding:7px 10px;text-align:left;vertical-align:top;background-color:#eef1f5;">auffällig ab</th><th scope="col" style="border:1px solid #c5ccd6;padding:7px 10px;text-align:left;vertical-align:top;background-color:#eef1f5;">kritisch ab</th></tr>
+</thead>
+<tbody>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">CPU-Auslastung</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">75 %</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">90 %</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">RAM-Auslastung</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">75 %</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">90 %</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Eingabeverzögerung (Zeit, bis die Anwendung auf Taste oder Maus reagiert)</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">150 ms</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">500 ms</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Antwortzeit von Datenträgern und Freigaben</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">10 ms</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">20 ms</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">ICA Round Trip (Laufzeit zwischen Client und Sitzung)</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">150 ms</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">300 ms</td></tr>
+</tbody>
+</table>
+</div>
+<p style="margin:0 0 12px 0;">Das sind Startwerte. Sie lassen sich in <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">src\thresholds.json</code> anpassen; danach genügt es, den Bericht neu zu erstellen.</p>
+<p style="margin:0 0 12px 0;">Einen Beispielbericht mit simulierten Daten finden Sie unter <a target="_blank" rel="noopener noreferrer" href="https://kaimunko2.github.io/WorkerPerf/">kaimunko2.github.io/WorkerPerf</a>.</p>
+
+<h2 style="font-size:20px;line-height:1.3;margin:28px 0 8px 0;">6. Bericht ohne Namen weitergeben</h2>
+<p style="margin:0 0 12px 0;">Soll der Bericht zum Beispiel an einen Dienstleister gehen, ersetzen Sie die Namen beim Erstellen:</p>
+<pre style="font-family:Consolas,'Courier New',monospace;font-size:13px;line-height:1.5;background-color:#f3f5f8;color:#1b2430;border:1px solid #d9dee6;padding:10px 12px;margin:8px 0 12px 0;white-space:pre-wrap;">.\src\New-WorkerPerfReport.ps1 -Path $lauf -Mask Alles `
+    -OutFile D:\Weitergabe\bericht.html</pre>
+<ul style="margin:0 0 12px 0;padding-left:24px;">
+<li style="margin:0 0 6px 0;"><code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">-Mask Personen</code> ersetzt Benutzer und Clients. <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">-Mask Alles</code> ersetzt zusätzlich Server, Freigaben, Domänen, Adressen und Drucker.</li>
+<li style="margin:0 0 6px 0;">Geben Sie immer <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">-OutFile</code> an. Sonst überschreibt der maskierte Bericht den vorhandenen <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">report.html</code>. Der Zielordner muss schon bestehen, und der Dateiname darf den Server nicht nennen.</li>
+<li style="margin:0 0 6px 0;">Sehen Sie den Bericht vor der Weitergabe durch. Anwendungsnamen bleiben stehen, und aus dem Zusammenhang kann eine Person erkennbar sein.</li>
+<li style="margin:0 0 6px 0;">Geben Sie nur den Bericht weiter, nie den Ordner der Aufzeichnung. Er enthält immer die echten Namen.</li>
+</ul>
+
+<h2 style="font-size:20px;line-height:1.3;margin:28px 0 8px 0;">Weitere Auswertungen</h2>
+<h3 style="font-size:16px;line-height:1.3;margin:20px 0 6px 0;">Zustand des Servers prüfen, ohne zu messen</h3>
+<p style="margin:0 0 12px 0;">Der Schnelllauf liest nur Dauerzustände wie Druckertreiber, Profilverwaltung, Schutzprodukte und Updates sowie die Ereignisse der letzten sieben Tage. Den Bericht erstellen Sie danach wie in Schritt 4.</p>
+<pre style="font-family:Consolas,'Courier New',monospace;font-size:13px;line-height:1.5;background-color:#f3f5f8;color:#1b2430;border:1px solid #d9dee6;padding:10px 12px;margin:8px 0 12px 0;white-space:pre-wrap;">.\src\Start-WorkerPerfCapture.ps1 -HealthOnly -OutputPath D:\WorkerPerf</pre>
+<h3 style="font-size:16px;line-height:1.3;margin:20px 0 6px 0;">Größe des Servers beurteilen</h3>
+<p style="margin:0 0 12px 0;">Aus mehreren Aufzeichnungen desselben Servers schätzt der Größenbericht, ob CPU und Arbeitsspeicher reichen. Aussagekräftig wird er ab drei Aufzeichnungen und insgesamt zwölf Stunden Hauptzeit, also Zeit mit vielen angemeldeten Benutzern.</p>
+<pre style="font-family:Consolas,'Courier New',monospace;font-size:13px;line-height:1.5;background-color:#f3f5f8;color:#1b2430;border:1px solid #d9dee6;padding:10px 12px;margin:8px 0 12px 0;white-space:pre-wrap;">$laeufe = Get-ChildItem D:\WorkerPerf -Directory -Filter 'VDA01_*'
+.\src\New-WorkerPerfSizingReport.ps1 -Path $laeufe.FullName</pre>
+
+<h2 style="font-size:20px;line-height:1.3;margin:28px 0 8px 0;">Fehlerbehebung</h2>
+<div style="overflow-x:auto;">
+<table style="border-collapse:collapse;width:100%;margin:0 0 16px 0;">
+<thead>
+<tr><th scope="col" style="border:1px solid #c5ccd6;padding:7px 10px;text-align:left;vertical-align:top;background-color:#eef1f5;">Meldung oder Beobachtung</th><th scope="col" style="border:1px solid #c5ccd6;padding:7px 10px;text-align:left;vertical-align:top;background-color:#eef1f5;">Abhilfe</th></tr>
+</thead>
+<tbody>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Die Ausführung von Skripts ist auf diesem System deaktiviert</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;"><code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">Set-ExecutionPolicy</code> aus Schritt 1 im selben Fenster ausführen. Bleibt die Meldung, gibt eine Gruppenrichtlinie die Einstellung vor; dann das zuständige Sicherheitsteam einbeziehen.</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">WorkerPerf benoetigt den PowerShell-Sprachmodus FullLanguage</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">AppLocker oder WDAC schränkt die Konsole ein. PowerShell als Administrator starten oder die Skripte an einem Ort ablegen, den die Regeln zulassen.</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Aufzeichnung nicht gestartet: zu wenig freier Speicherplatz</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Weniger als 200 MB frei. Mit <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">-OutputPath</code> ein anderes lokales Laufwerk wählen.</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Datenquelle … meldet einen Fehler; die Aufzeichnung laeuft weiter</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Weiter messen. Der Bericht führt den Fehler unter „Messqualität“ auf.</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Lastgrenze 2 % erreicht</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Kein Fehler: WorkerPerf nimmt sich zurück und erfasst Prozesse und Sitzungen seltener. Tritt es ständig auf, mit <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">-FastIntervalSeconds 5</code> messen.</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Unbekannte Kategorie … bei -Skip</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Mehrere Werte mit Komma trennen: <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">-Skip Prozesse,Rueckblick</code>. Die Meldung nennt die gültigen Werte.</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Im Bericht steht „nicht gemessen“</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Die Kategorie wurde mit <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">-Skip</code> weggelassen, oder der Server liefert den Wert nicht. Der Grund steht daneben.</td></tr>
+<tr><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Der Bericht zeigt keinen Vorfall, Benutzer melden aber Probleme</td><td style="overflow-wrap:break-word;border:1px solid #c5ccd6;padding:7px 10px;vertical-align:top;">Prüfen, ob die gemeldete Uhrzeit in der Messung liegt, und den Bericht mit <code style="overflow-wrap:anywhere;font-family:Consolas,'Courier New',monospace;font-size:0.92em;background-color:#f3f5f8;color:#1b2430;padding:1px 4px;">-ReportedTime</code> neu erstellen. Sonst erneut messen, wenn das Problem auftritt.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 style="font-size:20px;line-height:1.3;margin:28px 0 8px 0;">Stand und Grenzen</h2>
+<ul style="margin:0 0 12px 0;padding-left:24px;">
+<li style="margin:0 0 6px 0;">WorkerPerf ist bisher auf einem Testserver gelaufen (Windows Server 2022, Citrix, drei Läufe im November 2026). Die seitdem sparsamere Datenerfassung ist nur mit nachgestellten Windows-Aufrufen getestet. Überspringen Sie die Kurzmessung auf einem neuen Server deshalb nicht.</li>
+<li style="margin:0 0 6px 0;">Prozesse, die zwischen zwei Schnappschüssen (15 Sekunden) starten und enden, erscheinen nicht im Bericht.</li>
+<li style="margin:0 0 6px 0;">Was außerhalb des Servers liegt, etwa Datenbank oder Netz, erkennt WorkerPerf nur indirekt. Der Bericht kennzeichnet solche Ursachen als Vermutung.</li>
+</ul>
+<p style="margin:0 0 12px 0;">Alle Parameter und Einzelheiten beschreibt das <a target="_blank" rel="noopener noreferrer" href="https://github.com/kaimunko2/WorkerPerf#readme">README von WorkerPerf</a>.</p>

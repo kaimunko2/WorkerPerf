@@ -17,6 +17,8 @@ expected.json
 # der Demo-Bericht aus simulierten Daten, den GitHub Pages zeigt
 !pages/index.html
 !pages/groesse.html
+# die Anleitung als Wissensartikel fuer ServiceNow
+!docs/anleitung/WorkerPerf-ServiceNow-Artikel.html
 src/endpoints.json
 # Ergebnisse des Quellen-Pruefskripts werden nicht eingecheckt: sie werden ausserhalb des Repositorys uebergeben
 vda-probe_*.json
