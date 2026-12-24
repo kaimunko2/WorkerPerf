@@ -3761,11 +3761,13 @@ avEl.addEventListener("click", (ev) => {
 // A user, an application, any word of an incident, or a clock time (incidents up to 15 minutes before or after it): the list shows
 // the incidents it fits. Under the head of the list stand their number and the way to the sessions and applications of that name
 // in the measured values, so a user without an incident is found too. The search changes neither the address nor the history.
-const findBox = document.getElementById("find"), FIND_MARGIN = 15;
+const findBox = document.getElementById("find"), FIND_MARGIN = 15, FIND_SHARE = 5;
 const findText = new Map([...incById.values()].map((inc) => {
   const who = inc.concerned || {}, g = inc.guide || {}, sessions = (who.sessions || []).map((s) => sessByIdx.get(s)).filter(Boolean);
   const users = inc.event ? (inc.event.users || []) : [], procs = (inc.delayProcs || []).map((d) => d.name);
-  return [inc.id, [g.title, g.tech, inc.causeText, inc.text, "Vorfall " + inc.id].concat(users, procs, sessions.map((s) => s.user), sessions.map((s) => s.client)).filter(Boolean).join("\n").toLowerCase()];
+  // the processes and applications of the evidence from FIND_SHARE percent on (a companion counts, the long tail does not)
+  const part = Object.values(inc.contributors || {}).flatMap((c) => (c.procs || []).concat(c.apps || [])).filter((x) => x.sharePct >= FIND_SHARE).flatMap((x) => [x.name, x.roleLabel]);
+  return [inc.id, [g.title, g.tech, inc.causeText, inc.text, "Vorfall " + inc.id, STATUS[sevKey(inc.severity)][1]].concat(users, part, procs, sessions.map((s) => s.user), sessions.map((s) => s.client)).filter(Boolean).join("\n").toLowerCase()];
 }));
 function findTime(q) {
   const m = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/.exec(q); if (!m) return null;

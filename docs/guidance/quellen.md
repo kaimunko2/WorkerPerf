@@ -2221,8 +2221,8 @@ Zielsystem zu bestätigen; stimmt eine nicht, wird der Text im Katalog angepasst
 - **Drucken** (`print.driversInSpooler`, `print.isolationOff`, `print.spoolerStopped`): die Stelle „Druckverwaltung“,
   die Bezeichnung der Isolierung je Treiber und der Anzeigename des Dienstes „Druckwarteschlange“. Die Richtlinie nennt
   der Katalog deutsch, wie Thomas Kötzing sie nennt: „Druckertreiber in isolierten Prozessen ausführen“. Zu bestätigen
-  ist auch, wie die Treiberliste im Bericht („Alle Messwerte“, Reiter „Drucken“) Isolierung und Typ bezeichnet. Die Namen
-  der Stellen im Bericht folgen dem Katalog des geführten Berichts.
+  ist auch, wie die Treiberliste im Bericht („Alle Messwerte“, Reiter „Drucken“) Isolierung und Typ bezeichnet. Die
+  Namen der Stellen im Bericht folgen dem Katalog der Anleitung.
 - **PrinTaurus** (`print.mappingClientSupported`): der Name des Eintrags des Clients unter den installierten Programmen
   und die Stelle „Landschaftsinformationen“ der PrinTaurus GUI (so nennt sie der Hersteller).
 - **Defender Antivirus** (Bereiche Sicherheitsprodukte und Wartung in der Arbeitszeit): die Namen der Einstellungen in

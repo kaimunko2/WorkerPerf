@@ -261,6 +261,13 @@ async function checkFind(browser, dir, scheme) {                    // Suche nac
   ok(await page.locator('#healthRow').isHidden() && await page.locator('#findNote button[data-s]').count() === 1, 'waehrend der Suche nur Vorfaelle, mit dem Weg zur Sitzung');
   await page.fill('#find', cpu.main.app);
   ok((await hits()).includes(cpu.id) && await page.locator('#findNote button[data-a]').count() === 1, 'Anwendung: ihre Vorfaelle und der Weg zu ihren Messwerten: ' + await note());
+  // a companion named in the evidence with a share worth naming; the word of the severity
+  const disk = D.incidents.find((i) => i.lead === 'disk'), companion = disk.contributors.disk.procs.find((x) => x.name !== disk.main.app && x.sharePct >= 5);
+  await page.fill('#find', companion.name);
+  ok((await hits()).includes(disk.id) && !(await hits()).includes(D.incidents.find((i) => i.lead === 'share').id), 'Begleiter: Vorfaelle ab 5 % Anteil, nicht darunter: ' + await note());
+  await page.fill('#find', 'auffällig');
+  ids = await hits();
+  ok(D.incidents.filter((i) => i.severity < 2).length > 0 && D.incidents.filter((i) => i.severity < 2).every((i) => ids.includes(i.id)) && ids.length < all, 'Schwere als Suchwort: ' + await note());
   await page.fill('#find', hhmm(cpu.start - 14 * 60000, off));
   ids = await hits();
   ok(ids.includes(cpu.id) && (await note()).includes('(bis 15 min davor oder danach)') && ids.every((id) => { const i = D.incidents.concat(D.before.incidents).find((x) => x.id === id), o = (i.type === 'ereignis' ? i.events[0].offsetMin : off) * 60000, day = 86400000, a = (i.start + o) % day, q = (cpu.start - 14 * 60000 + off * 60000) % day; return i.end - i.start > 3000000 || (q >= a - 960000 && q <= a + (i.end - i.start) + 960000); }), 'Uhrzeit: Vorfaelle bis 15 Minuten daneben: ' + ids.join() + ' ' + await note());

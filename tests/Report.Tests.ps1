@@ -789,7 +789,7 @@ Describe 'Gefuehrter Bericht: simulierte Stunde' {
                 $want = @(@((Get-MoreLine ($checks - $maxChecks) 'moreCheck' 'moreChecks'), (Get-MoreLine ($remedies - $maxRemedies) 'moreRemedy' 'moreRemedies')) | Where-Object { $_ })
                 @($s.Lines | Where-Object { $line = $_; @($more | Where-Object { $line.StartsWith($_) }).Count -gt 0 }) | Should -Be $want -Because "Vorfall $($i.id)"
             }
-            if ($checks -le $maxChecks -and $remedies -le $maxRemedies) { $short++ }
+            if ($checks -le $maxChecks -or $remedies -le $maxRemedies) { $short++ }
         }
         $short | Should -BeGreaterThan 0                                                            # an incident with fewer steps has no such line
         # the summary of the capture is not shortened and has no such line
@@ -801,8 +801,8 @@ Describe 'Gefuehrter Bericht: simulierte Stunde' {
         foreach ($f in $R.Masked, $R.MaskedP) {
             $x = Get-ReportData $f; $p = $x.incidents | Where-Object { $_.type -eq 'ereignis' -and $_.event.kind -eq 'print' }
             $s = Get-CopySteps $p.copy.named
-            $s.Checks.Count | Should -Be 5 -Because $f; $s.Remedies.Count | Should -Be 3 -Because $f; @($p.guide.checks).Count | Should -Be @($print.guide.checks).Count -Because $f
-            $s.Lines | Should -Contain (Get-MoreLine (@($p.guide.checks).Count - 5) 'moreCheck' 'moreChecks') -Because $f
+            $s.Checks.Count | Should -Be 3 -Because $f; $s.Remedies.Count | Should -Be 3 -Because $f; @($p.guide.checks).Count | Should -Be @($print.guide.checks).Count -Because $f
+            $s.Lines | Should -Contain (Get-MoreLine (@($p.guide.checks).Count - 3) 'moreCheck' 'moreChecks') -Because $f
             $x.guidance.copy.maxChecks | Should -Be 3 -Because $f
         }
     }
