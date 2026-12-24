@@ -158,6 +158,93 @@ const cardIds = (page, sel) => page.locator(sel).evaluateAll((c) => c.map((x) =>
 const pageLum = (page) => page.evaluate(() => { const c = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g).map(Number); return (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255; });
 // top edge (0) and bottom edge (1) of an element in the window
 const edges = (page, sel) => page.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; });
+// The overview of the capture: a row per value of the server on the time axis of the incidents, and the same as a picture.
+// The texts drawn into the picture are recorded (fillText), so that what stands in it can be read.
+async function checkOverview(browser, dir, scheme) {
+  const ids = ['cpu.host', 'mem.used', 'disk.latency', 'smb.latency', 'input.session', 'sessions'];
+  const picture = async (page) => {
+    await page.evaluate(() => { const P = CanvasRenderingContext2D.prototype; if (!window.__fill) { window.__fill = P.fillText; P.fillText = function (s, ...a) { window.__texts.push([String(s), this.textAlign, a[0], this.measureText(s).width]); return window.__fill.call(this, s, ...a); }; } window.__texts = []; });
+    const [d] = await Promise.all([page.waitForEvent('download'), page.click('#saveImage')]), png = fs.readFileSync(await d.path());
+    const texts = await page.evaluate(() => window.__texts), out = texts.filter(([, al, x, w]) => (al === 'right' ? x - w : al === 'center' ? x - w / 2 : x) < 0 || (al === 'right' ? x : al === 'center' ? x + w / 2 : x + w) > 1400 - 20);
+    return { name: d.suggestedFilename(), size: [png.readUInt32BE(16), png.readUInt32BE(20)], png: png.subarray(1, 4).toString(), texts: texts.map((x) => x[0]), out: out.map((x) => x[0]) };
+  };
+  const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme);
+  await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(300);        // redrawn 150 ms after a resize
+  const rows = await page.locator('#timeline .tl-row.val').evaluateAll((l) => l.map((e) => ({ id: e.dataset.signal, st: e.dataset.status, text: e.querySelector('.tl-vals').textContent, x: e.querySelector('.tl-track').getBoundingClientRect().x, w: e.querySelector('.tl-track').getBoundingClientRect().width, paths: [...e.querySelectorAll('path')].map((p) => p.getAttribute('class')).join(), over: e.querySelector('.tl-vals').scrollWidth - e.querySelector('.tl-vals').clientWidth })));
+  ok(rows.map((r) => r.id).join() === ids.join(), 'eine Zeile je Messgroesse: ' + rows.map((r) => r.id).join());
+  for (const r of rows.filter((x) => x.id !== 'sessions')) {
+    const s = D.sollIst.find((x) => x.id === r.id);
+    ok(r.st === String(s.status) && r.text.includes(s.ideal) && r.text.includes(['normal', 'auffällig', 'kritisch'][s.status]), r.id + ': Bewertung und Soll wie im Soll-Ist-Vergleich: ' + r.text);
+    ok(r.paths.includes('c2') === (s.max >= s.crit), r.id + ': rot, wo die Kurve ueber kritisch liegt: ' + r.paths);
+  }
+  const mark = await page.locator('#timeline .tl-row').first().locator('.tl-track').boundingBox();
+  ok(rows.every((r) => Math.abs(r.x - mark.x) < 1 && Math.abs(r.w - mark.width) < 1 && r.over <= 0), 'alle Zeilen auf einer Zeitachse, kein Wert laeuft ueber');
+  // the red of the curve lies where the incident with the CPU as its lead lies
+  const cpu = D.incidents.find((i) => i.lead === 'cpu' && !i.chronic), box = await page.locator(`#timeline .mark[data-incident="${cpu.id}"]`).boundingBox(), red = await page.locator('.tl-row.val[data-signal="cpu.host"] .c2').boundingBox();
+  ok(Math.abs(red.x - box.x) < 6 && Math.abs(red.width - box.width) < 12, 'CPU: die rote Kurve steht unter ihrem Vorfall: ' + JSON.stringify([red, box]));
+  // the chosen incident runs through the rows; the pointer shows the values of a moment
+  const top = await page.locator(`#timeline .mark[data-incident="${D.lagebild.top}"]`).boundingBox(), win = await page.locator('#timeline .tl-win').boundingBox();
+  ok(Math.abs(win.x - top.x) < 2 && win.height > 120, 'die Zeit des gewaehlten Vorfalls steht in allen Zeilen');
+  await page.mouse.move(red.x + red.width / 2, red.y + 4);
+  const tip = await page.locator('#timeline .tip').innerText();
+  ok(/^\d\d:\d\d:\d\d/.test(tip) && tip.includes('Eingabeverzögerung') && tip.includes('kritisch'), 'Werte beim Ueberfahren: ' + tip.replace(/\s+/g, ' '));
+  await page.mouse.move(5, 5); ok(await page.locator('#timeline .tip').isHidden(), 'ohne Zeiger kein Fenster');
+  ok((await page.locator('#ticksDue').innerText()) === `${D.tickT.length.toLocaleString('de-DE')} von ${D.tickT.length.toLocaleString('de-DE')} Takten gemessen`, 'Vollstaendigkeit: ' + await page.locator('#ticksDue').innerText());
+  // the picture: what a record needs; without names it holds none
+  const a = await picture(page), all = a.texts.join(' ');
+  ok(a.png === 'PNG' && a.size[0] === 2800 && a.size[1] > 1000 && /^WorkerPerf_SIM-VDA01_\d{4}-\d\d-\d\d_\d{4}\.png$/.test(a.name), 'Bild als PNG fester Breite: ' + a.name + ' ' + a.size);
+  ok(all.includes('SIM-VDA01 (simulierte Daten)') && all.includes('logische CPUs') && all.includes('Lagebild: ' + D.lagebild.word) && all.includes('Takten gemessen') && all.includes('unter 75 %') && all.includes('Eingabeverzögerung') && all.includes('user020'), 'Bild nennt Server, Zeitraum, Lagebild, Soll, Vollstaendigkeit: ' + all.slice(0, 300));
+  ok(a.out.length === 0, 'kein Text laeuft aus dem Bild: ' + a.out.join(' | '));
+  ok((await page.locator('#saveImage').innerText()).includes('Gespeichert'), 'der Knopf bestaetigt');
+  await page.check('#anonSwitch');
+  const b = await picture(page), names = [D.meta.computer, ...D.sessions.map((s) => s.user), ...D.sessions.map((s) => s.client), ...D.shares.map((s) => s.name)].filter(Boolean), hit = names.filter((n) => (b.texts.join(' ') + b.name).includes(n));
+  ok(hit.length === 0 && b.texts.join(' ').includes('Server 01'), 'Bild ohne Namen: ' + hit.join());
+  ok(page.errors.length === 0, 'Skriptfehler Messuebersicht: ' + page.errors.join(' | '));
+  // what to do first stays on the first screen for every incident
+  await page.setViewportSize({ width: 1400, height: 900 }); await page.waitForTimeout(300);
+  const deep = [];
+  for (const id of D.order) { await page.evaluate((k) => { window.WP.openIncident(k); window.scrollTo(0, 0); }, id); const y = await page.locator('#incident ol.checks .step').first().evaluate((e) => e.getBoundingClientRect().bottom); if (y > 900) deep.push(id + ': ' + Math.round(y)); }
+  ok(deep.length === 0, '1400 x 900: der erste Schritt jedes Vorfalls ohne Rollen sichtbar: ' + deep.join(', '));
+  await page.evaluate(() => { location.hash = ''; }); await page.waitForTimeout(200);
+  // a narrow page: the curves take the whole width, nothing runs over
+  await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(300);
+  const slim = await page.locator('#timeline').evaluate((e) => [e.classList.contains('slim'), e.querySelector('.tl-row.val .tl-track').getBoundingClientRect().width / e.clientWidth, document.documentElement.scrollWidth]);
+  ok(slim[0] && slim[1] > 0.98 && slim[2] === 390, 'schmal: Kurven ueber die ganze Breite: ' + slim);
+  await page.close();
+  // what was not measured says so, on the page and in the picture
+  const s = await open(browser, path.join(dir, 'report-skip-alle.html'), scheme);
+  const na = await s.page.locator('.tl-row.val[data-status="na"]').evaluateAll((l) => l.map((e) => [e.dataset.signal, e.textContent.includes('nicht gemessen'), e.querySelectorAll('path').length]));
+  ok(na.map((x) => x[0]).join() === 'disk.latency,smb.latency' && na.every((x) => x[1] && x[2] === 0), 'nicht gemessen steht als nicht gemessen da: ' + JSON.stringify(na));
+  const c = await picture(s.page);
+  ok(c.texts.filter((x) => x === '○ nicht gemessen').length === 3 && c.texts.join(' ').includes('Nicht gemessen (-Skip)') && c.out.length === 0, 'Bild nennt, was nicht gemessen wurde: ' + c.out.join());
+  await s.page.close();
+  // an error message over several lines with names: it stands in the picture, but not in the one without names
+  const msg = 'Zugriff verweigert.\r\nPfad: \\\\fs01\\messung\\SIM-VDA01 (Benutzer user003)', early = D.meta.start - 5 * 3600000;
+  const e = await open(browser, patched(dir, 'report.html', 'report-errorend.html', (J) => { J.meta.endReason = 'error'; J.meta.endMessage = msg; J.lagebild.hints = ['Das Ereignisprotokoll System war nicht lesbar.', 'Abbruch: ' + msg]; J.meta.focus.reportedMs = early; }), scheme);
+  const named = await picture(e.page); await e.page.check('#anonSwitch'); const anon = await picture(e.page);
+  ok(named.texts.join(' ').includes('user003') && named.texts.join(' ').includes('nicht lesbar') && named.out.length === 0, 'Bild nennt Hinweise und Meldung: ' + named.out.join());
+  ok(!/fs01|SIM-VDA01|user003|Zugriff/.test(anon.texts.join(' ') + anon.name) && anon.texts.join(' ').includes('Aufzeichnung mit Fehler beendet') && anon.texts.join(' ').includes('nicht lesbar'), 'Bild ohne Namen laesst die Fehlermeldung weg: ' + anon.texts.slice(0, 8).join(' | '));
+  ok(named.texts.some((x) => x.startsWith('gemeldet') && x.endsWith('(vor Beginn der Messung)')) && (await e.page.locator('#timeline .reported').innerText()).includes('(vor Beginn der Messung)'), 'eine gemeldete Uhrzeit ausserhalb der Messung sagt das');
+  await e.page.close();
+  // response times over too few operations are not rated: no colour from them. A value without a target is measured, not rated
+  const h = await open(browser, patched(dir, 'report-none.html', 'report-thin.html', (J) => {
+    for (const x of J.thresholds) if (x.id === 'disk.latency') Object.assign(x, { warn: 10, crit: 20, minOps: 5 });
+    J.volumes = [{ name: 'C:', label: 'Laufwerk C:', kind: 'disk', s: -1, backing: '', t: [0, 1, 2, 3], ms: [4, 4, 52, 4], ops: [50, 50, 50, 50] }, { name: 'P', label: 'Profil', kind: 'profile', s: 0, backing: '', t: J.tickT.map((x, k) => k).filter((k) => k > 900), ms: J.tickT.slice(901).map(() => 45), ops: J.tickT.slice(901).map(() => 1) }];
+    J.thresholds = J.thresholds.filter((x) => x.id !== 'cpu.host'); J.sollIst = J.sollIst.filter((x) => x.id !== 'cpu.host'); Object.assign(J.sollIst.find((x) => x.id === 'disk.latency'), { max: 52, avg: 16 });
+  }), scheme);
+  const thin = await h.page.locator('.tl-row.val[data-signal="disk.latency"] path').evaluateAll((l) => l.map((p) => p.getBBox().x + p.getBBox().width)), free = await h.page.locator('.tl-row.val[data-signal="cpu.host"]').evaluate((x) => [x.textContent, x.querySelectorAll('path').length]);
+  ok(Math.max(...thin) < 20, 'zu duenne Antwortzeiten sind nicht gezeichnet: ' + thin);
+  ok(free[0].includes('ohne Bewertung') && free[0].includes('%') && free[1] === 1, 'ohne Schwelle: gemessen, ohne Bewertung: ' + free);
+  ok(e.page.errors.concat(h.page.errors).length === 0, 'Skriptfehler Sonderfaelle: ' + e.page.errors.concat(h.page.errors).join(' | '));
+  await h.page.close();
+  // a gap in the capture is a gap in the curves and counts as ticks not measured
+  const g = await open(browser, patched(dir, 'report.html', 'report-gap.html', (J) => { for (let k = 600; k < 900; k++) for (const n of ['cpu', 'memUsedPct', 'inputMax']) J.host[n][k] = null; for (let k = 900; k < J.tickT.length; k++) J.tickT[k] += 600000; J.snapT = J.snapT.map((t) => t > J.tickT[899] ? t + 600000 : t); J.meta.end += 600000; }), scheme);
+  const due = await g.page.locator('#ticksDue').innerText(), ink = await g.page.locator('.tl-row.val[data-signal="cpu.host"] path').evaluateAll((l) => l.map((p) => p.getAttribute('d')).join('').match(/M\d+/g).map((x) => Number(x.slice(1)))), w = await g.page.locator('.tl-row.val .tl-track').first().evaluate((e) => e.clientWidth);
+  ok(due === '1.800 von 2.100 Takten gemessen', 'Luecke: fehlende Takte gezaehlt: ' + due);
+  ok(!ink.some((x) => x > w * 600 / 2100 + 3 && x < w * 1200 / 2100 - 3), 'Luecke: die Kurve hat dort nichts');
+  ok(g.page.errors.length === 0, 'Skriptfehler Luecke: ' + g.page.errors.join(' | '));
+  await g.page.close();
+}
 async function checkOneView(browser, dir, scheme) {                 // eine Ansicht: Lagebild, Zeitleiste, Liste, daneben der wichtigste Vorfall, darunter die Messwerte
   const { page, D } = await open(browser, path.join(dir, 'report.html'), scheme), top = D.lagebild.top, inc = D.incidents.find((i) => i.id === top);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -597,10 +684,11 @@ async function checkIncidentContent(browser, dir, scheme) {         // Vorfallsa
   ok(oneLine(await iv.locator('.iv-cause').innerText()).includes(cpu.causeText) && cpu.copy.named.replace(/\r\n\s*/g, ' ').includes(cpu.causeText), 'Ursache wie in den Berichtsdaten und im Kopiertext');
   // 3 what to do: numbered steps with where and sign, remedies as proposals with their condition, sources with the step
   const steps = iv.locator('.iv-todo ol.checks > li');
-  // the first screen (1400 x 900), from the top of the page, reaches the heading "Was ist zu tun" and the complete first step
+  // the first screen (1400 x 900), from the top of the page, reaches the heading "Was ist zu tun" and what the first step says to do (since the overview
+  // of the capture stands above the list, its explanations may lie lower)
   await page.evaluate(() => window.scrollTo(0, 0));
-  const fold = await page.evaluate(() => [window.scrollY, window.innerWidth, window.innerHeight, document.querySelector('#incident .iv-todo h3').getBoundingClientRect().bottom, document.querySelector('#incident ol.checks > li').getBoundingClientRect().bottom].map(Math.round));
-  ok(fold[0] === 0 && fold[1] === 1400 && fold[2] === 900 && fold[3] < 900 && fold[4] < 900 && (await steps.first().innerText()).includes('Woran erkennbar:'), 'erster Bildschirm: "Was ist zu tun" und der ganze erste Schritt ohne Scrollen: ' + fold.join(' '));
+  const fold = await page.evaluate(() => [window.scrollY, window.innerWidth, window.innerHeight, document.querySelector('#incident .iv-todo h3').getBoundingClientRect().bottom, document.querySelector('#incident ol.checks > li .step').getBoundingClientRect().bottom].map(Math.round));
+  ok(fold[0] === 0 && fold[1] === 1400 && fold[2] === 900 && fold[3] < 900 && fold[4] < 900 && (await steps.first().innerText()).includes('Woran erkennbar:'), 'erster Bildschirm: "Was ist zu tun" und der erste Schritt ohne Scrollen: ' + fold.join(' '));
   // a long list shows its first three checks and three proposals; a line folds the rest and goes away when they are shown
   const shown = await stepsShown(page);
   // (literals adapted, P3-R1: since the catalogue's round 5 the CPU incident has 9 checks, not 7; the numbers come from the data)
@@ -3945,7 +4033,7 @@ async function checkHealthSkip(browser, dir, scheme) {
 // every check function with the colour scheme of the system, then those that need one scheme only
 // (the page does not follow the colour scheme of the system, checkViews asserts that for both: the checks of single states of
 // the incident view, of copying, of printing and of the points carried from the review run once)
-const PER_SCHEME = [checkClasses, checkSizing, checkNavigation, checkOneView, checkList, checkFind, checkHealth, checkHealthLinks, checkHealthOnly, checkHealthSkip, checkGuidedStates, checkOpens, checkIncidentView, checkIncidentContent, checkRange, checkPage, checkFindings, checkFinalFix, checkEvents,
+const PER_SCHEME = [checkClasses, checkSizing, checkNavigation, checkOneView, checkOverview, checkList, checkFind, checkHealth, checkHealthLinks, checkHealthOnly, checkHealthSkip, checkGuidedStates, checkOpens, checkIncidentView, checkIncidentContent, checkRange, checkPage, checkFindings, checkFinalFix, checkEvents,
   checkEventDetails, checkCacheIncident, checkNarrow, checkFix1, checkFix2, checkLongNames, checkMask, checkMaskedPersonen, checkFinalWave, checkSkip];
 const ONCE = [checkSizingPrint, checkSizingWording, checkColourMath, checkAddress, checkIncidentStates, checkTerms, checkCopy, checkIncidentNav, checkIncidentLayout, checkReported, checkMotion, checkPrint, checkCarried, checkMaskedPage, checkFixWave, checkValues, checkValuesFix, checkWording, checkFocusFix, checkFinalFixB];
 // the colour functions serve other scripts too (require): the checks run only when this file is called

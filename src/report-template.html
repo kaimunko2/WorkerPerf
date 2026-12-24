@@ -16,7 +16,7 @@ body {
      simulated protanopia, deuteranopia and tritanopia (Machado 2009, severity 1.0); each has a contrast of 3:1 or more to the
      chart ground and stays clear of the colours of the target lines (warn, crit). tests/report-browser.js checks it. */
   --s1: #2a78d6; --s2: #d9703e; --s3: #03a079; --s4: #906307; --s5: #9b6b9e; --s6: #02763f; --s7: #5a4bbc; --s8: #7b3540;
-  --other: #b5b9c0; --bar: #4a80c4;
+  --other: #b5b9c0; --bar: #4a80c4; --curve: #8b93a0;
   --warn: #f0a400; --warn-ink: #b97a00; --crit: #d03b3b; --good: #0c9a0c;
   --accent: #1f62c4; --on-accent: #ffffff; --link: var(--s1);
   --tint-crit: #fdeeee; --tint-crit-edge: #efc9c9; --tint-warn: #fff5d9; --tint-warn-edge: #ead9a4; --tint-good: #e9f6ea; --tint-good-edge: #bfdfc2;
@@ -279,13 +279,33 @@ td .sig { margin-right: 4px; }
 .timeline.rep { padding-top: 18px; }
 .timeline .mark.selected { outline: 2px solid var(--text); outline-offset: 1px; z-index: 2; }
 .tl-row { display: flex; border-bottom: 1px solid var(--grid); }
-.tl-label { flex: 0 0 108px; font-size: 12px; color: var(--text2); padding: 5px 8px 0 0; }
-.tl-track { position: relative; flex: 1 1 auto; min-width: 0; }
-.tl-axis .tl-track { height: 20px; }
+.tl-label { flex: 0 0 var(--tl-l, 132px); font-size: 12px; color: var(--text2); padding: 5px 8px 0 0; }
+.tl-track { position: relative; flex: 0 0 var(--tl-pw, 200px); min-width: 0; }
+/* the values of the server on the same time axis: one row per value with its curve (grey, yellow and red over the target), mean,
+   maximum, target and status; the heads of these columns stand in the row above, so they take no height */
+.tl-row.val .tl-label { padding-top: 0; line-height: 17px; white-space: nowrap; }
+.tl-row.val .tl-track { height: 17px; }
+.tl-row.val svg { display: block; }
+.tl-row.val .c0 { fill: var(--curve); } .tl-row.val .c1 { fill: var(--warn); } .tl-row.val .c2 { fill: var(--crit); }
+.tl-row.val .goal { stroke: var(--text2); stroke-dasharray: 2 4; }
+.tl-vals { flex: 0 0 var(--tl-r, 340px); display: grid; grid-template-columns: 62px 66px 88px 1fr; font-size: 12px; line-height: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tl-vals > span { text-align: right; } .tl-vals > .st { text-align: left; padding-left: 12px; } .tl-vals > .goalv { color: var(--text2); }
+/* the heads name the columns; for a screen reader each number carries its name */
+.tl-vals > span { position: relative; } .timeline:not(.slim) .tl-vals .k { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.tl-vals .status { margin: 0; font-size: 12px; }
+.tl-vals.heads { align-self: flex-end; color: var(--muted); font-size: 11px; line-height: 16px; }
+.timeline .tl-win { position: absolute; top: 0; bottom: 0; background: var(--accent); opacity: .1; }
+.timeline .tl-cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--text2); display: none; }
+/* a narrow page: name and values of a row stand over its curve, the curves take the whole width */
+.timeline.slim .tl-row { flex-wrap: wrap; } .timeline.slim .tl-label { flex: 1 1 auto; padding-top: 2px; }
+.timeline.slim .tl-track { flex-basis: 100%; order: 3; } .timeline.slim + .tl-legend .btn { padding: 7px 14px; font-size: 14px; }
+.timeline.slim .tl-vals { flex: 0 0 auto; display: flex; gap: 7px; font-size: 11px; } .timeline.slim .tl-vals .status { font-size: 11px; } .timeline.slim .tl-vals.heads, .timeline.tiny .tl-vals .goalv { display: none; }
+.timeline.slim .tl-vals .k { color: var(--muted); } .timeline.slim .tl-vals > .st { padding-left: 0; }
+.tl-axis .tl-track { height: 17px; }
 .tl-axis { border-bottom: 0; }
-.tl-tick { position: absolute; top: 4px; font-size: 11px; color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; transform: translateX(-50%); }
+.tl-tick { position: absolute; top: 2px; font-size: 11px; color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; transform: translateX(-50%); }
 .tl-tick.first { transform: none; } .tl-tick.last { transform: translateX(-100%); }
-.tl-overlay { position: absolute; left: 108px; right: 0; top: 0; bottom: 20px; pointer-events: none; z-index: 1; }
+.tl-overlay { position: absolute; left: var(--tl-l, 132px); width: var(--tl-pw, 200px); top: 0; bottom: 17px; pointer-events: none; z-index: 1; }
 .reported { position: absolute; top: 14px; bottom: 0; border-left: 2px dashed var(--text); }
 .reported span { position: absolute; top: -15px; left: 4px; font-size: 11px; font-weight: 600; white-space: nowrap; color: var(--text); background: var(--surface); padding: 0 3px; }
 .reported.end span { left: auto; right: 4px; }
@@ -313,8 +333,11 @@ td .sig { margin-right: 4px; }
 #tEvents td:nth-child(5) { overflow-wrap: anywhere; }
 .evlist .tablewrap { margin-top: 6px; }
 .evlist .note { margin-top: 4px; }
-.tl-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text2); margin-top: 8px; }
+.tl-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text2); margin-top: 4px; }
+.tl-legend { align-items: center; }
+.tl-legend .btn { margin-left: auto; padding: 1px 12px; font-size: 12px; }
 .tl-legend .sym { font-style: normal; }
+.tl-legend i.goal { display: inline-block; width: 16px; border-top: 1px dashed var(--text2); vertical-align: 4px; margin-right: 4px; }
 .tl-legend .st-warn .sym { color: var(--warn-ink); } .tl-legend .st-crit .sym { color: var(--crit); }
 .tl-legend i.ev { display: inline-block; width: 3px; height: 11px; background: var(--text2); vertical-align: -1px; margin-right: 4px; }
 .tl-legend i.rep { display: inline-block; height: 11px; border-left: 2px dashed var(--text); vertical-align: -1px; margin-right: 4px; }
@@ -399,7 +422,7 @@ footer { color: var(--muted); font-size: 12px; max-width: 1760px; margin: 0 auto
 #hints { display: flex; flex-direction: column; gap: 6px; }
 .hint { background: var(--tint-warn); border: 1px solid var(--tint-warn-edge); border-radius: 8px; padding: 8px 14px 8px 38px; position: relative; overflow-wrap: anywhere; }
 .hint .sym { position: absolute; left: 14px; font-style: normal; color: var(--warn-ink); }
-#tlCard { padding: 10px 16px 8px; }
+#tlCard { padding: 8px 16px 6px; }
 details.fold > summary { cursor: pointer; }
 details.fold > summary h2 { display: inline; margin: 0; font-size: 15px; font-weight: 600; }
 details.fold[open] > summary { margin-bottom: 12px; }
@@ -697,7 +720,7 @@ body.nodefault #ivBack, body.nodefault #areaBack { display: inline-block; }
 /* printing prints what is on screen (the script opens its folded parts): an incident or an area that was opened alone, else the
    situation with the list and the most important incident; controls stay off the paper */
 @media print {
-  #xtabs, .toolbar, #rangeBar .btn, #rangeBar .note, #findBox, #valuesToggle, .iv-nav, .iv-actions, .av-nav, .hc-actions, .ivh-open, .term-pop, #copyFallback { display: none; } header, .topbar { position: static; } section[hidden] { display: block; } .tablewrap { max-height: none; }
+  #xtabs, .toolbar, #rangeBar .btn, #rangeBar .note, #findBox, #saveImage, #valuesToggle, .iv-nav, .iv-actions, .av-nav, .hc-actions, .ivh-open, .term-pop, #copyFallback { display: none; } header, .topbar { position: static; } section[hidden] { display: block; } .tablewrap { max-height: none; }
   #page > section[hidden], #nav > section[hidden] { display: none; }
   #cols { display: block; }
   #nav { position: static; max-height: none; overflow: visible; margin-bottom: 10px; }
@@ -743,7 +766,7 @@ body.nodefault #ivBack, body.nodefault #areaBack { display: inline-block; }
     <div class="band-actions" id="bandActions"></div>
   </section>
   <div id="hints" hidden></div>
-  <section class="card" id="tlCard" aria-label="Zeitleiste der Messung"><div id="timeline" class="timeline"></div><div class="tl-legend" id="tlLegend"></div></section>
+  <section class="card" id="tlCard" aria-label="Messübersicht: Vorfälle und Zustand des Servers auf einer Zeitachse"><div id="timeline" class="timeline"></div><div class="tl-legend" id="tlLegend"></div></section>
   <div id="cols">
     <nav id="nav" aria-label="Vorfälle und Zustand">
       <p id="findNote" role="status" hidden></p>
@@ -2146,11 +2169,7 @@ function incWhen(inc, clock) {
   }
   if (FOCUS.reportedMs != null) {
     // before the start of the capture (its first tick, also under a cut), outside a cut, or after the end of the capture
-    const capStart = (D.before && D.before.captureStart != null) ? D.before.captureStart : FULL.t0;
-    const capEnd = Math.max(FULL.t1, (D.before && D.before.captureEnd != null) ? D.before.captureEnd : FULL.t1);
-    const out = FOCUS.reportedMs < FULL.t0 || FOCUS.reportedMs > FULL.t1;
-    const where = FOCUS.reportedMs < capStart ? " (vor Beginn der Messung)" : FOCUS.reportedMs > capEnd ? " (außerhalb der Messung)" : out ? " (außerhalb des gewählten Zeitraums)" : "";
-    parts.push(`gemeldete Uhrzeit <b>${fmtTime(FOCUS.reportedMs, false)}</b>${where}`);
+    parts.push(`gemeldete Uhrzeit <b>${fmtTime(FOCUS.reportedMs, false)}</b>${reportedWhere()}`);
   }
   if (parts.length) {
     const nf = INC.filter((i) => i.focus).length, nn = INC.filter((i) => i.nearReported).length, counts = [];
@@ -2201,7 +2220,7 @@ function measuredHtml(lead, where) {
     </div>`;
 }
 // ---------- findings: timeline ----------
-const TL_MIN_W = 12, TL_LANE = 24;
+const TL_MIN_W = 12, TL_LANE = 23;
 // short words that fit on a timeline mark
 const MARK_WORD = { cpu: "CPU", memory: "RAM", disk: "Laufwerk", share: "Freigabe", profile: "Profil", network: "Netz", endpoint: "Gegenstelle" };
 function markLabel(inc) {
@@ -2225,18 +2244,86 @@ function packLanes(items, pw) {
   }
   return Math.max(1, ends.length);
 }
-// paneReady: what shows beside the list is known, so its mark can stand out
-let tlWidth = -1, paneReady = false;
-document.getElementById("timeline").classList.toggle("rep", FOCUS.reportedMs != null);
-function drawTimeline(force) {
-  const host = document.getElementById("timeline");
-  if (!isShown(host)) return;
-  const W = host.clientWidth, pw = Math.max(200, W - 108);
-  if (!force && W === tlWidth) return;
-  tlWidth = W;
-  const span = FULL.t1 - FULL.t0, X = (t) => ((t - FULL.t0) / span) * pw;
-  // a mark runs from start to end (at least TL_MIN_W, so it can be hit); an incident from events has the word of its kind
-  // beside the mark, on the right or, near the right edge, on the left, and its lane keeps room for the word
+// where a reported time lies that the capture (or its cut) does not hold
+function reportedWhere() {
+  const t = FOCUS.reportedMs, B = D.before || {}, capStart = B.captureStart != null ? B.captureStart : FULL.t0, capEnd = Math.max(FULL.t1, B.captureEnd != null ? B.captureEnd : FULL.t1);
+  return t < capStart ? " (vor Beginn der Messung)" : t > capEnd ? " (außerhalb der Messung)" : t < FULL.t0 || t > FULL.t1 ? " (außerhalb des gewählten Zeitraums)" : "";
+}
+// ---------- overview of the capture: the values of the server under the incidents ----------
+// One row per value; the numbers and the status are those of the target comparison (sollIst), the curve holds the highest value
+// of the drives, shares or sessions at each point in time. The number of sessions has no target.
+const OV_ROWS = [["cpu.host", "CPU", "%"], ["mem.used", "Arbeitsspeicher", "%"], ["disk.latency", "Datenträger", "ms"], ["smb.latency", "Dateifreigaben", "ms"], ["input.session", "Eingabeverzögerung", "ms"], ["sessions", "Sitzungen", ""]];
+const ovCache = new Map();
+function ovSeries(id) {
+  if (ovCache.has(id)) return ovCache.get(id);
+  let out;
+  if (id === "sessions") out = { grid: GRID.snap, v: notMeasured("sessions") ? [] : D.host.sessions || [], step: M.snapSec * 1000 };
+  else {
+    const src = signalData(id) || { grid: GRID.tick, inst: [] }, row = D.sollIst.find((r) => r.id === id);
+    // a response time over the maximum of the capture was too thin to be rated (see rangeStats): it is left out here as well
+    const cap = RESPONSE_TIMES.includes(id) && row && row.max != null ? row.max + 0.06 : Infinity;
+    let v = src.total || (src.inst.length === 1 && src.inst[0].values && cap === Infinity ? src.inst[0].values : null);
+    if (!v) {
+      v = new Array(src.grid.length).fill(null);
+      const put = (k, x) => { if (x != null && x <= cap && (v[k] == null || x > v[k])) v[k] = x; };
+      for (const s of src.inst) if (s.t) s.t.forEach((k, n) => put(k, s.v[n])); else s.values.forEach((x, k) => put(k, x));
+    }
+    out = { grid: src.grid, v, step: M.fastSec * 1000 };
+  }
+  ovCache.set(id, out); return out;
+}
+// what a row says: r (the row of the target comparison), st (status), avg, max, goal as text, note (its tooltip)
+function ovRow([id, label, unit]) {
+  const num = (v, unit) => v == null ? "–" : fmtVal(v, unit).replace(/&amp;/g, "&");
+  const r = D.sollIst.find((x) => x.id === id), th = TH.get(id);
+  // the sessions, and a value whose target is missing in the threshold file: measured, without a rating. The mean of the
+  // sessions is one over time: snapshots lie closer together while something happens.
+  if (id === "sessions" || !r) {
+    const all = ovSeries(id).v, v = all.filter((x) => x != null), txt = (x) => id === "sessions" ? fmt(x, 0) : num(x, unit);
+    if (!v.length) return { id, label, st: "na", avg: "", max: "", goal: "", note: "" };
+    const max = v.reduce((a, b) => Math.max(a, b)), avg = id === "sessions" ? timeMean(all, 0, all.length) : v.reduce((a, b) => a + b, 0) / v.length;
+    return { id, label, st: "", unit, avg: txt(avg), max: txt(max), goal: "–", top: unit === "%" ? 100 : max * 1.25 || 1, note: (id === "sessions" ? "Benutzersitzungen, " : "") + "ohne Bewertung" };
+  }
+  if (!r.measured || r.max == null) return { id, label, st: "na", avg: "", max: "", goal: r.ideal || "", note: r.detail || "" };
+  return { id, label, unit: r.unit, st: sollStatus(r), avg: num(r.avg, r.unit), max: num(r.max, r.unit), goal: r.ideal || "–", th,
+    top: r.unit === "%" ? 100 : Math.max(r.max, th ? th.warn * 1.5 : 0) * 1.05 || 1,
+    note: [r.label, r.worstInstance ? "am stärksten: " + r.worstInstance : "", loneExceed(r) ? LONE : ""].filter(Boolean).join(" · ") };
+}
+// The curve as bars [x, width, height, level] in a plot of pw by h: per pixel the highest value measured there. A tick stands
+// for the time since the tick before it (as in the incidents), a snapshot for the time up to the next one; where the capture
+// has a gap, the curve has one.
+function ovSpan(grid, i, step) {
+  if (grid === GRID.tick) { const prev = i ? grid[i - 1] : FULL.t0; return [grid[i] - prev <= 4.5 * step ? prev : grid[i] - step, grid[i]]; }
+  const next = i + 1 < grid.length ? grid[i + 1] : FULL.t1;
+  return [grid[i], next - grid[i] <= 4.5 * step ? next : grid[i] + step];
+}
+function ovBars(row, pw, h) {
+  const { grid, v, step } = ovSeries(row.id), n = Math.floor(pw), cols = new Array(n).fill(null), k = n / (FULL.t1 - FULL.t0), out = [];
+  for (let i = 0; i < grid.length; i++) {
+    const x = v[i]; if (x == null) continue;
+    const [from, to] = ovSpan(grid, i, step);
+    const a = Math.min(n - 1, Math.max(0, Math.floor((from - FULL.t0) * k))), b = Math.min(n, Math.max(a + 1, Math.round((to - FULL.t0) * k)));
+    for (let c = a; c < b; c++) if (cols[c] == null || x > cols[c]) cols[c] = x;
+  }
+  let last = null;
+  cols.forEach((x, c) => {
+    if (x == null) { last = null; return; }
+    const y = Math.max(1, Math.round(Math.min(1, x / row.top) * h * 2) / 2), l = row.th ? levelOf(x, row.th) : 0;
+    if (last && last[2] === y && last[3] === l) last[1]++; else out.push(last = [c, 1, y, l]);
+  });
+  return out;
+}
+const goalY = (row, h) => row.th && row.th.warn < row.top ? Math.round((1 - row.th.warn / row.top) * h) + 0.5 : null;
+// how complete the capture is: ticks measured and ticks due; the time before the first and after the last tick counts where it is
+// longer than starting and ending a capture takes
+const TICKS_DUE = GRID.tick.reduce((n, t, k) => n + (k ? Math.max(1, Math.round((t - GRID.tick[k - 1]) / (M.fastSec * 1000))) : 1), 0) +
+  (GRID.tick.length ? [GRID.tick[0] - FULL.t0, FULL.t1 - GRID.tick[GRID.tick.length - 1]].reduce((n, ms) => n + (ms > 30000 ? Math.floor(ms / (M.fastSec * 1000)) : 0), 0) : 0);
+const ticksText = () => `${fmt(GRID.tick.length, 0)} von ${fmt(TICKS_DUE, 0)} Takten gemessen`;
+// The marks of the incidents on a time axis of pw: the acute ones and the lasting ones in lanes. A mark runs from start to end
+// (at least TL_MIN_W, so it can be hit); an incident from events has the word of its kind beside the mark, on the right or,
+// near the right edge, on the left, and its lane keeps room for the word.
+function layoutMarks(pw) {
+  const X = (t) => ((t - FULL.t0) / (FULL.t1 - FULL.t0)) * pw;
   const place = (inc) => {
     const x0 = Math.max(0, X(inc.start)), w = Math.max(TL_MIN_W, X(inc.end) - x0), x = Math.min(x0, pw - w), it = { inc, x, w };
     if (inc.type === "ereignis") {
@@ -2248,7 +2335,26 @@ function drawTimeline(force) {
   };
   const acute = INC.filter((i) => !i.chronic).sort((a, b) => a.start - b.start).map(place);
   const chronic = INC.filter((i) => i.chronic).sort((a, b) => a.start - b.start).map(place);
-  const nA = packLanes(acute, pw), nC = chronic.length ? packLanes(chronic, pw) : 0;
+  return { X, acute, chronic, nA: packLanes(acute, pw), nC: chronic.length ? packLanes(chronic, pw) : 0 };
+}
+// the labels of the time axis: the first and the last on the edges, round server-local times in between
+function axisLabels(pw, X) {
+  const ticks = timeTicks(FULL.t0, FULL.t1, pw, 34);
+  return [{ x: 0, text: fmtTime(FULL.t0), at: "first" }].concat(ticks.mid.map((t) => ({ x: X(t), text: fmtTime(t, ticks.step < 60000), at: "mid" })).filter((a) => a.x >= 60 && a.x <= pw - 60), { x: pw, text: fmtTime(FULL.t1), at: "last" });
+}
+// paneReady: what shows beside the list is known, so its mark can stand out
+let tlWidth = -1, tlPw = 200, paneReady = false;
+document.getElementById("timeline").classList.toggle("rep", FOCUS.reportedMs != null);
+function drawTimeline(force) {
+  const host = document.getElementById("timeline");
+  if (!isShown(host)) return;
+  const W = host.clientWidth, slim = W < 760, left = slim ? 0 : 132, right = slim ? 0 : 340, pw = Math.max(200, W - left - right);
+  if (!force && W === tlWidth) return;
+  tlWidth = W; tlPw = pw;
+  // on paper and on a tablet the target stands beside the numbers; a phone has no room for it (the dashed line and the picture show it)
+  host.classList.toggle("slim", slim); host.classList.toggle("tiny", W < 480);
+  for (const [k, v] of [["--tl-l", left], ["--tl-r", right], ["--tl-pw", pw]]) host.style.setProperty(k, v + "px");
+  const { X, acute, chronic, nA, nC } = layoutMarks(pw);
   const markHtml = (it, top) => {
     const inc = it.inc, st = STATUS[sevKey(inc.severity)];
     const label = markLabel(inc), aria = `${st[1]}: ${typeText(inc)}, ${label}, ${incWhen(inc)}`;
@@ -2267,18 +2373,24 @@ function drawTimeline(force) {
       `title="${esc(evTime(e.t, e.offsetMin, true) + " · " + (GROUP_WORD[e.group] ? GROUP_WORD[e.group] + ": " : "") + kindWord(e) + (e.user ? " · " + e.user : "") + " · " + e.source + " " + e.id + ": " + msgText(e.text))}"></span>`).join("") + "</div></div>";
   // events left out with -Skip: the row holds the hint instead of the events
   if (notMeasured("events")) h += `<div class="tl-row" data-group="skipped"><div class="tl-label">Ereignisse</div><div class="tl-track">${notMeasured("events")}</div></div>`;
-  // time axis: first and last label on the edges, round server-local times in between
-  const ticks = timeTicks(FULL.t0, FULL.t1, pw, 34);
-  let ax = `<span class="tl-tick first" style="left:0">${fmtTime(FULL.t0)}</span>`;
-  for (const t of ticks.mid) { const x = X(t); if (x < 60 || x > pw - 60) continue; ax += `<span class="tl-tick" style="left:${x.toFixed(1)}px">${fmtTime(t, ticks.step < 60000)}</span>`; }
-  ax += `<span class="tl-tick last" style="left:${pw}px">${fmtTime(FULL.t1)}</span>`;
-  h += `<div class="tl-row tl-axis"><div class="tl-label"></div><div class="tl-track">${ax}</div></div>`;
+  // the heads of the value columns stand in the last row above the values
+  const heads = '<div class="tl-vals heads" aria-hidden="true"><span>Ø</span><span>Max</span><span>Soll</span><span class="st">Bewertung</span></div>', cut = h.lastIndexOf("</div>");
+  h = h.substring(0, cut) + heads + h.substring(cut);
+  for (const def of OV_ROWS) {
+    const r = ovRow(def), H = 16, g = goalY(r, H), d = ["", "", ""];
+    if (r.st !== "na") for (const [x, w, y, l] of ovBars(r, pw, H)) d[l] += `M${x} ${H}v${-y}h${w}v${y}z`;
+    h += `<div class="tl-row val" data-signal="${r.id}" data-status="${r.st}"><div class="tl-label" title="${esc(r.note)}">${esc(r.label)}</div><div class="tl-track">` +
+      (r.st === "na" ? "" : `<svg width="${pw}" height="${H + 1}" aria-hidden="true">${d.map((p, l) => p ? `<path class="c${l}" d="${p}"/>` : "").join("")}${g != null ? `<line class="goal" x1="0" x2="${pw}" y1="${g}" y2="${g}"/>` : ""}</svg>`) +
+      `</div><div class="tl-vals">${r.st === "na" ? "<span></span><span></span>" : `<span><span class="k">Ø </span>${esc(r.avg)}</span><span><span class="k">Max </span>${esc(r.max)}</span>`}<span class="goalv"><span class="k">Soll </span>${esc(r.goal)}</span>` +
+      `<span class="st" title="${esc(r.note)}">${r.st === "" ? '<span class="note">ohne Bewertung</span>' : statusHtml(r.st)}</span></div></div>`;
+  }
+  h += `<div class="tl-row tl-axis"><div class="tl-label"></div><div class="tl-track">` + axisLabels(pw, X).map((a) => `<span class="tl-tick${a.at === "mid" ? "" : " " + a.at}" style="left:${a.x.toFixed(1)}px">${a.text}</span>`).join("") + "</div></div>";
   let ov = "";
   if (FOCUS.reportedMs != null) {
     const x = X(Math.max(FULL.t0, Math.min(FULL.t1, FOCUS.reportedMs)));
-    ov += `<div class="reported${x > pw - 120 ? " end" : ""}" style="left:${x.toFixed(1)}px"><span>gemeldet ${fmtTime(FOCUS.reportedMs)}</span></div>`;
+    ov += `<div class="reported${x > pw - (reportedWhere() ? 280 : 120) ? " end" : ""}" style="left:${x.toFixed(1)}px"><span>gemeldet ${fmtTime(FOCUS.reportedMs)}${reportedWhere()}</span></div>`;
   }
-  host.innerHTML = h + `<div class="tl-overlay">${ov}</div>`;
+  host.innerHTML = h + `<div class="tl-overlay"><div class="tl-win" hidden></div>${ov}<div class="tl-cross"></div></div><div class="tip"></div>`;
   // the word on a mark is shown only when it fits completely; it stays in the accessible name and tooltip
   if (paneReady) markChosen();
   for (const m of host.querySelectorAll(".mark")) if (m.scrollWidth > m.clientWidth) m.querySelector(".lbl")?.remove();
@@ -2286,9 +2398,29 @@ function drawTimeline(force) {
 // the legend names only what the timeline shows: without an incident no severity and no click
 document.getElementById("tlLegend").innerHTML =
   (INC.length ? `<span class="st-crit"><i class="sym" aria-hidden="true">◆</i> kritisch</span><span class="st-warn"><i class="sym" aria-hidden="true">▲</i> auffällig</span>` : "") +
-  (D.events.length ? `<span><i class="ev"></i>Ereignis (beim Überfahren Text und Uhrzeit in der Ortszeit des Ereignisses; nach Gruppen unter „Alle Messwerte“, Reiter „Ereignisse“)</span>` : "") +
+  (D.events.length ? `<span><i class="ev"></i>Ereignis (Ortszeit des Ereignisses)</span>` : "") +
+  '<span title="Über der Grenze ist die Kurve gelb oder rot. Bewertet werden anhaltende Überschreitungen."><i class="goal"></i>Soll-Grenze</span>' +
   (FOCUS.reportedMs != null ? '<span><i class="rep"></i>gemeldete Uhrzeit</span>' : "") +
-  (INC.length ? "<span>Klick auf eine Markierung öffnet den Vorfall.</span>" : "");
+  (INC.length ? "<span>Klick auf eine Markierung öffnet den Vorfall.</span>" : "") +
+  `<span id="ticksDue">${ticksText()}</span><button type="button" class="btn" id="saveImage" title="Speichert Lagebild und Messübersicht als PNG. Mit „ohne Namen“ steht kein Name im Bild.">Messübersicht als Bild speichern</button>`;
+// the values at a point in time, beside a line through all rows
+{
+  const host = document.getElementById("timeline"), hide = () => { for (const s of [".tip", ".tl-cross"]) { const e = host.querySelector(s); if (e) e.style.display = "none"; } };
+  host.addEventListener("pointerleave", hide);
+  host.addEventListener("pointermove", (ev) => {
+    const row = ev.target.closest(".tl-row.val"), tip = host.querySelector(".tip"), cross = host.querySelector(".tl-cross"); if (!tip) return;
+    const x = row ? ev.clientX - row.querySelector(".tl-track").getBoundingClientRect().left : -1;
+    if (x < 0 || x > tlPw) return hide();
+    const t = FULL.t0 + x / tlPw * (FULL.t1 - FULL.t0);
+    tip.innerHTML = `<b>${fmtTime(t, true)}</b>` + OV_ROWS.map((def) => {
+      const r = ovRow(def), s = ovSeries(r.id), k = s.grid === GRID.tick ? lowerBound(s.grid, t) : upperBound(s.grid, t) - 1, at = k >= 0 && k < s.grid.length ? ovSpan(s.grid, k, s.step) : null, v = r.st !== "na" && at && t >= at[0] && t <= at[1] ? s.v[k] : null, th = r.th;
+      return `<div><span>${esc(r.label)}</span><em>${v == null ? "–" : r.id === "sessions" ? fmt(v, 0) : fmtVal(v, r.unit)}</em>${th && levelOf(v, th) ? statusHtml(String(levelOf(v, th))) : ""}</div>`;
+    }).join("");
+    tip.style.display = "block"; cross.style.display = "block"; cross.style.left = x.toFixed(1) + "px";
+    const at = host.getBoundingClientRect(), px = ev.clientX - at.left;
+    tip.style.top = "0px"; tip.style.left = (px + 16 + tip.offsetWidth > host.clientWidth ? Math.max(0, px - 16 - tip.offsetWidth) : px + 16) + "px";
+  });
+}
 // a time cut leaves events of the capture out of every list
 if (D.eventsOutsideCut > 0) {
   const n = D.eventsOutsideCut, el = document.createElement("div");
@@ -2927,7 +3059,9 @@ const snapsIn = (t0, t1) => upperBound(GRID.snap, t1) - lowerBound(GRID.snap, t0
 // null: the data hold no series of the signal.
 function signalData(id) {
   const T = GRID.tick, S = GRID.snap, one = (values) => ({ grid: T, inst: values && values.length ? [{ label: "", values }] : [] });
-  const sparse = (list) => ({ grid: T, inst: list.map((v) => ({ label: v.label || v.name, t: v.t, v: v.ms })) });
+  // a response time over fewer operations than the threshold asks for is not rated: it is left out, as in the comparison
+  const min = (TH.get(id) || {}).minOps || 0;
+  const sparse = (list) => ({ grid: T, inst: list.map((v) => ({ label: v.label || v.name, t: v.t, v: min > 0 && v.ops ? v.ms.map((x, k) => v.ops[k] != null && v.ops[k] < min ? null : x) : v.ms })) });
   switch (id) {
     case "cpu.host": return one(H_.cpu);
     case "cpu.queue": return one(H_.queue);
@@ -2958,9 +3092,9 @@ function rangeStats(id, t0, t1) {
     n: 0, exceeded: false, worst: "", series: !!src && (src.inst.length > 0 || !!(src.total && src.total.length)) };
   if (!out.series) return out;
   const lo = lowerBound(src.grid, t0), hi = upperBound(src.grid, t1), per = new Array(Math.max(0, hi - lo)).fill(null);
-  // The report data do not say which response times were too thin to be rated (fewer operations than the threshold asks for).
-  // A response time above the maximum of the whole capture was one of them and is left out, so a range never shows more than
-  // the whole. Every other signal is rated at each of its points: none of them is dropped.
+  // Response times too thin to be rated are left out by signalData. Where the operations of a point are not known, a response
+  // time above the maximum of the whole capture was too thin and is left out, so a range never shows more than the whole.
+  // Every other signal is rated at each of its points: none of them is dropped.
   const cap = RESPONSE_TIMES.includes(id) && !low && row && row.max != null ? row.max + 0.06 : Infinity;
   let best = null;
   for (const it of src.inst) {
@@ -3192,10 +3326,10 @@ document.getElementById("page").addEventListener("change", (ev) => {
   if (ev.target.matches("#anonSwitch, #ivAnon, #avAnon")) for (const b of document.querySelectorAll("#anonSwitch, #ivAnon, #avAnon")) b.checked = ev.target.checked;
 });
 // the button says "Kopiert" for about 1.5 s and keeps its width
-function confirmCopy(button) {
+function confirmCopy(button, word) {
   if (!button) return;
   if (button.dataset.label == null) { button.dataset.label = button.textContent; button.style.width = button.getBoundingClientRect().width + "px"; }
-  button.textContent = "✓ Kopiert";
+  button.textContent = word || "✓ Kopiert";
   button.classList.remove("confirmed"); void button.offsetWidth; button.classList.add("confirmed");
   clearTimeout(button._copied);
   button._copied = setTimeout(() => { button.textContent = button.dataset.label; delete button.dataset.label; button.style.width = ""; button.classList.remove("confirmed"); }, 1500);
@@ -3234,6 +3368,116 @@ function copyText(text, button) {
   try { if (navigator.clipboard && navigator.clipboard.writeText) written = navigator.clipboard.writeText(text); } catch (e) { written = null; }
   if (written && typeof written.then === "function") written.then(() => confirmCopy(button), older); else older();
 }
+
+// ---------- the overview as a picture ----------
+// Situation and overview as a PNG of a fixed width, drawn from the report data (not from what the window shows), so that it
+// looks the same from every screen. It carries what a record needs: server, time, targets, how complete the capture is. Without
+// names it holds none: the server as in the copy text, a lasting state without the session or drive it was found at.
+function overviewCanvas(anon) {
+  const css = getComputedStyle(document.body), c = (n) => css.getPropertyValue(n).trim(), W = 1400, P = 32, L = 170, R = 372, pw = W - 2 * P - L - R, LB = D.lagebild || {};
+  const cv = document.createElement("canvas"), g = cv.getContext("2d"), font = (px, bold) => { g.font = `${bold ? 600 : 400} ${px}px "Segoe UI", system-ui, -apple-system, sans-serif`; };
+  const wrap = (text, w) => { const out = [""]; for (const word of String(text).split(" ")) { const s = out[out.length - 1], n = s ? s + " " + word : word; if (s && g.measureText(n).width > w) out.push(word); else out[out.length - 1] = n; } return out; };
+  const lay = layoutMarks(pw), rows = OV_ROWS.map(ovRow), text = (id) => ((document.getElementById(id) || {}).textContent || "").replace(/^[○◐]/, "");
+  const server = anon ? ((((D.copyAll || {}).anonymous || "").match(/Messung auf (.+?) am \d/) || [])[1] || "Server ohne Namen") : M.computer;
+  // The message of an error is free text of the server and may hold names: without names neither the line of the head nor the
+  // hint that quotes it (the last one) stands in the picture, only that the capture ended with an error.
+  const quoted = anon && M.endReason === "error", hints = quoted ? (LB.hints || []).slice(0, -1).concat("Die Aufzeichnung endete mit einem Fehler (Meldung ausgelassen).") : LB.hints || [];
+  let sub = text("subtitle");
+  if (quoted) { const head = document.getElementById("subtitle").cloneNode(true), e = head.querySelector(".endreason"); if (e) e.textContent = "Aufzeichnung mit Fehler beendet"; sub = head.textContent; }
+  font(15); const facts = [sub, text("maskInfo"), text("skipInfo")].filter(Boolean).flatMap((s) => wrap(s, W - 2 * P));
+  font(19, true); const sentence = LB.sentence ? wrap(LB.sentence, W - 2 * P - 40) : [];
+  font(14); const hintLines = hints.flatMap((s) => wrap("▲ " + s, W - 2 * P - 40));
+  const legend = "┄ Soll-Grenze; darüber ist die Kurve gelb oder rot. Bewertet werden anhaltende Überschreitungen.";
+  const LANE = 26, ROW = 40, bandH = sentence.length ? 46 + 26 * sentence.length + (hintLines.length ? 20 * hintLines.length + 4 : 0) : 0, top = 60 + facts.length * 21 + (bandH ? bandH + 14 : 0) + (FOCUS.reportedMs != null ? 26 : 14);
+  const incH = lay.nA * LANE + 8, chrH = lay.nC ? lay.nC * LANE + 4 : 0, evH = D.events.length || notMeasured("events") ? 28 : 0;
+  const H = top + incH + chrH + evH + rows.length * ROW + 30 + 62;
+  cv.width = W * 2; cv.height = H * 2; g.scale(2, 2); g.textBaseline = "alphabetic";
+  const put = (s, x, y, col, align) => { g.fillStyle = col || c("--text"); g.textAlign = align || "left"; g.fillText(s, x, y); };
+  const line = (y) => { g.fillStyle = c("--grid"); g.fillRect(P, y, W - 2 * P, 1); };
+  const inks = { good: c("--good"), warn: c("--warn-ink"), crit: c("--crit"), na: c("--muted") };
+  g.fillStyle = c("--surface"); g.fillRect(0, 0, W, H);
+  font(24, true); put(`Messübersicht – ${server}${M.simulated ? " (simulierte Daten)" : ""}`, P, 42);
+  font(15); facts.forEach((s, k) => put(s, P, 68 + k * 21, c("--text2")));
+  if (bandH) {
+    const y = 60 + facts.length * 21 + 8, col = { red: "crit", yellow: "warn", green: "good" }[LB.state];
+    g.fillStyle = col ? c("--tint-" + col) : c("--page"); g.fillRect(P, y, W - 2 * P, bandH); g.fillStyle = col ? c("--" + col) : c("--muted"); g.fillRect(P, y, 6, bandH);
+    font(15, true); put(LB.symbol || "", P + 20, y + 25, inks[col] || inks.na); put("Lagebild: " + (LB.word || ""), P + 40, y + 25);
+    font(19, true); sentence.forEach((s, k) => put(s, P + 20, y + 52 + k * 26));
+    font(14); hintLines.forEach((s, k) => put(s, P + 20, y + 52 + 26 * sentence.length + k * 20));
+  }
+  const x0 = P + L, labelAt = (s, y) => { font(15); put(s, P, y, c("--text2")); };
+  let y = top; line(y - 6);
+  labelAt("Vorfälle", y + 17); if (!lay.acute.length) put("keine", x0, y + 17, c("--muted"));
+  for (const it of lay.acute) {
+    const st = STATUS[sevKey(it.inc.severity)], my = y + it.lane * LANE + 1, x = x0 + it.x, ink = st[2] === "crit" ? "#fff" : "#1d1600", word = markLabel(it.inc);
+    g.fillStyle = c("--" + st[2]); g.beginPath(); if (g.roundRect) g.roundRect(x, my, it.w, 21, 4); else g.rect(x, my, it.w, 21); g.fill();
+    font(12, true); const fits = it.wordX == null && g.measureText(st[0] + " " + word).width + 6 < it.w;
+    put(fits ? st[0] + " " + word : st[0], fits ? x + 4 : x + it.w / 2, my + 15, ink, fits ? "left" : "center");
+    if (it.wordX != null) put(word, x0 + it.wordX + (it.wordX < it.x ? 0 : 4), my + 15);
+  }
+  y += incH;
+  if (chrH) {
+    line(y - 3); labelAt("Dauerzustände", y + 16);
+    for (const it of lay.chronic) {
+      const st = STATUS[sevKey(it.inc.severity)], my = y + it.lane * LANE, x = x0 + it.x, sg = it.inc.signals[0];
+      const word = anon ? "Dauerzustand" + (sg ? ": " + (TH.get(sg.id) || sg).label : "") : markLabel(it.inc);
+      g.fillStyle = c("--" + st[2]); g.fillRect(x, my + 9, it.w, 3);
+      font(13); const w = g.measureText(st[0] + " " + word).width + 8; g.fillStyle = c("--surface"); g.fillRect(x, my, Math.min(w, pw - it.x), 20);
+      put(st[0], x, my + 15, inks[st[2]]); put(word, x + 16, my + 15);
+    }
+    y += chrH;
+  }
+  if (evH) {
+    line(y - 3); labelAt("Ereignisse", y + 17);
+    if (D.events.length) for (const e of D.events) { g.fillStyle = c("--text2"); g.fillRect(x0 + lay.X(Math.max(FULL.t0, Math.min(FULL.t1, e.t))) - 1, y + 3, 2, 17); }
+    else put("○ nicht gemessen", x0, y + 17, c("--muted"));
+    y += evH;
+  }
+  const xr = x0 + pw, cols = [xr + 78, xr + 162, xr + 268, xr + 284];
+  font(12); ["Ø", "Max", "Soll"].forEach((s, k) => put(s, cols[k], y - 8, c("--muted"), "right")); put("Bewertung", cols[3], y - 8, c("--muted"));
+  for (const r of rows) {
+    line(y - 3); labelAt(r.label, y + 23);
+    font(15); put(r.goal, cols[2], y + 23, c("--text2"), "right");
+    if (r.st === "na") put("○ nicht gemessen", x0, y + 23, c("--muted"));
+    else {
+      const h = ROW - 6, d = goalY(r, h);
+      for (const [x, w, bh, l] of ovBars(r, pw, h)) { g.fillStyle = c(["--curve", "--warn", "--crit"][l]); g.fillRect(x0 + x, y + h - bh, w, bh); }
+      if (d != null) { g.strokeStyle = c("--text2"); g.lineWidth = 1; g.setLineDash([2, 4]); g.beginPath(); g.moveTo(x0, y + d); g.lineTo(xr, y + d); g.stroke(); g.setLineDash([]); }
+      put(r.avg, cols[0], y + 23, null, "right"); put(r.max, cols[1], y + 23, null, "right");
+    }
+    if (r.st === "") { font(12); put("ohne Bewertung", cols[3], y + 22, c("--muted")); } else { const st = STATUS[r.st]; font(14, true); put(st[0], cols[3], y + 23, inks[st[2]]); if (r.st !== "na") put(st[1], cols[3] + 17, y + 23); else put("–", cols[3] + 17, y + 23); }
+    y += ROW;
+  }
+  line(y - 3); font(12);
+  for (const a of axisLabels(pw, lay.X)) put(a.text, x0 + a.x, y + 14, c("--text2"), a.at === "first" ? "left" : a.at === "last" ? "right" : "center");
+  if (FOCUS.reportedMs != null) {
+    const x = x0 + lay.X(Math.max(FULL.t0, Math.min(FULL.t1, FOCUS.reportedMs))), end = x > xr - (reportedWhere() ? 300 : 120);
+    g.strokeStyle = c("--text"); g.lineWidth = 2; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(x, top - 6); g.lineTo(x, y - 3); g.stroke(); g.setLineDash([]);
+    font(12, true); put("gemeldet " + fmtTime(FOCUS.reportedMs) + reportedWhere(), end ? x - 4 : x + 4, top - 9, null, end ? "right" : "left");
+  }
+  y += 40; font(13);
+  let lx = P;
+  for (const st of INC.length ? [STATUS[2], STATUS[1]] : []) { put(st[0], lx, y, inks[st[2]]); put(st[1], lx + 16, y, c("--text2")); lx += 32 + g.measureText(st[1]).width; }
+  put(legend, lx, y, c("--text2")); put(`${ticksText()} · Takt ${fmt(M.fastSec, 0)} s · Zeiten in Ortszeit des Servers · WorkerPerf-Bericht vom ${fmtDT(M.generated)}`, P, y + 20, c("--text2"));
+  cv._server = server; return cv;
+}
+// On a phone or tablet the picture goes to the share sheet (there it can be saved to the photos); everywhere else, and where
+// sharing files is not offered, it is a download.
+document.getElementById("saveImage").addEventListener("click", (ev) => {
+  const button = ev.currentTarget, cv = overviewCanvas(!MASKED && anonChosen()), d = srv(M.start == null ? FULL.t0 : M.start);
+  const name = `WorkerPerf_${String(cv._server).replace(/[^\p{L}\p{N}.-]+/gu, "-")}_${d.toISOString().substring(0, 16).replace("T", "_").replace(":", "")}.png`;
+  cv.toBlob((blob) => {
+    if (!blob) return;
+    const save = () => {
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      confirmCopy(button, "✓ Gespeichert");
+    };
+    let file = null;
+    try { if (window.matchMedia("(pointer: coarse)").matches && navigator.canShare) { file = new File([blob], name, { type: "image/png" }); if (!navigator.canShare({ files: [file] })) file = null; } } catch (e) { file = null; }
+    if (file) navigator.share({ files: [file] }).catch((e) => { if (!e || e.name !== "AbortError") save(); }); else save();
+  }, "image/png");
+});
 
 // ---------- an incident ----------
 // An incident beside the list, also one of the days before the capture: head with whom it reached, the cause, what to do, who was
@@ -3480,6 +3724,12 @@ function markChosen() {
   const mark = (el, on) => { el.classList.toggle("selected", on); if (el.tagName !== "BUTTON") el = el.querySelector(".inc-main"); if (on) el.setAttribute("aria-current", "true"); else el.removeAttribute("aria-current"); };
   for (const e of document.querySelectorAll("#nav .inc")) mark(e, Number(e.dataset.id) === id);
   for (const e of document.querySelectorAll("#timeline .mark")) mark(e, Number(e.dataset.incident) === id);
+  // its time runs through the curves as well (an incident of the days before the capture has none there)
+  const win = document.querySelector("#timeline .tl-win"), inc = INC.find((i) => i.id === id);
+  if (win) {
+    win.hidden = !inc;
+    if (inc) { const k = tlPw / (FULL.t1 - FULL.t0), x0 = Math.max(0, (inc.start - FULL.t0) * k), w = Math.max(2, Math.min(tlPw, (inc.end - FULL.t0) * k) - x0); win.style.left = Math.min(x0, tlPw - 2).toFixed(1) + "px"; win.style.width = w.toFixed(1) + "px"; }
+  }
   for (const e of document.querySelectorAll("#healthRow .htile")) mark(e, e.dataset.area === area);
   // the list scrolls in itself: the entry chosen stands in its picture, the page stays where it is
   const nav = document.getElementById("nav"), chosen = nav.querySelector(".inc.selected, .htile.selected");

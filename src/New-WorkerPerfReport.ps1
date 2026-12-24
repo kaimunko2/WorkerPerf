@@ -1002,7 +1002,7 @@ foreach ($th in $thresholds.Values) {
     $thresholdsOut.Add([ordered]@{
             id = [string]$th.id; label = [string]$th.label; unit = [string]$th.unit; warn = [double]$th.warn; crit = [double]$th.crit
             ideal = [string]$th.ideal; origin = [string]$th.origin; source = [string]$th.source; url = [string]$th.url; note = [string]$th.note
-            direction = [string]$th.direction
+            direction = [string]$th.direction; minOps = [double]$th.minOps
         })
 }
 
