@@ -5,15 +5,15 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
 
 ## 1. Stand
 
-**Neuester Baustein (24.12.2026): die Messübersicht.** Entwurf `docs/superpowers/specs/2026-12-24-messuebersicht-design.md`,
-Branch `claude/friendly-pascal-o5vs56`, **noch nicht auf `main`**. Geändert ist die Seite
-(`src/report-template.html`), dazu `minOps` je Schwelle in den Berichtsdaten und das Wort „Messübersicht“ statt
-„Zeitleiste“ im Katalog; der Collector nicht. Die Zeitleiste trägt darunter sechs Zeilen mit Kurve, Ø, Max, Soll und
-Bewertung (`OV_ROWS`, `ovRow`, `ovBars`, `layoutMarks`); „Messübersicht als Bild speichern“ zeichnet dasselbe mit
-Lagebild auf eine Zeichenfläche (`overviewCanvas`). Prüfung: `checkOverview` in `tests/report-browser.js`. Nicht
-geprüft: das Teilen-Menü auf einem echten iPhone. Ein Reviewer, drei wichtige Befunde behoben: eine mehrzeilige
-Fehlermeldung brachte Namen in das Bild ohne Namen; nicht bewertete Antwortzeiten (unter `minOps`) färbten die Kurve;
-eine gemeldete Uhrzeit außerhalb der Messung sah aus wie eine darin.
+**Neuester Baustein (24.12.2026), auf `main` (`779f0de`): die Messübersicht.** Entwurf
+`docs/superpowers/specs/2026-12-24-messuebersicht-design.md`. Geändert ist die Seite (`src/report-template.html`),
+dazu `minOps` je Schwelle in den Berichtsdaten und das Wort „Messübersicht“ statt „Zeitleiste“ im Katalog; der
+Collector nicht. Die Zeitleiste trägt darunter sechs Zeilen mit Kurve, Ø, Max, Soll und Bewertung (`OV_ROWS`, `ovRow`,
+`ovBars`, `layoutMarks`); „Messübersicht als Bild speichern“ zeichnet dasselbe mit Lagebild auf eine Zeichenfläche
+(`overviewCanvas`). Prüfung: `checkOverview` in `tests/report-browser.js`. Nicht geprüft: das Teilen-Menü auf einem
+echten iPhone. Ein Reviewer, drei wichtige Befunde behoben: eine mehrzeilige Fehlermeldung brachte Namen in das Bild
+ohne Namen; nicht bewertete Antwortzeiten (unter `minOps`) färbten die Kurve; eine gemeldete Uhrzeit außerhalb der
+Messung sah aus wie eine darin.
 
 **Davor (24.12.2026), auf `main` (`ef8c8eb`): eine Ansicht, sparsamer Collector, schnellere Auswertung.** Entwurf
 `docs/superpowers/specs/2026-12-24-eine-ansicht-design.md`, Plan `docs/superpowers/plans/2026-12-24-eine-ansicht.md`
