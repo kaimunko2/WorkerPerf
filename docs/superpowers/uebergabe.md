@@ -1,11 +1,26 @@
-# Übergabe an die nächste Sitzung (Stand 24.12.2026, nach der Messübersicht)
+# Übergabe an die nächste Sitzung (Stand 25.12.2026, nach dem gemeinsamen Bericht)
 
 Diese Datei ersetzt die Historie der bisherigen Sitzung. Die lokalen Arbeitsordner unter `.superpowers/` sind nicht im
 Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan und im Entwurf.
 
 ## 1. Stand
 
-**Neuester Baustein (24.12.2026), auf `main` (`779f0de`): die Messübersicht.** Entwurf
+**Neuester Baustein (25.12.2026): mehrere Aufzeichnungen in einem Bericht.** Entwurf
+`docs/superpowers/specs/2026-12-25-gemeinsamer-bericht-design.md`, Plan `docs/superpowers/plans/2026-12-25-gemeinsamer-bericht.md`.
+`New-WorkerPerfReport.ps1 -Path <Ordner>`: eine Aufzeichnung wie bisher, mehrere ergeben eine Seite „Vergleich“ (mehrere Server,
+nur die gemeinsame Zeit) oder „Verlauf“ (ein Server, alles Gemessene). Der Einzelbericht ist unverändert.
+
+- **Aufbau:** `src/WorkerPerf.Group.ps1` (finden, Zeitraum, Merkmale, Zusammenhänge, Daten der Seite), `src/group-template.html`,
+  Texte in `src/compare.de.json`, Werte im Block `group` der `thresholds.json`. Der Vergleich ruft den Einzelbericht je
+  Aufzeichnung und Abschnitt mit dem verborgenen Parameter `-GroupSink` auf; so sind die Vorfälle dieselben.
+- **Zusammenhänge:** A gleichzeitig, B zu anderer Zeit wieder, C Dauerzustand; belegt (gleiches Ziel), wahrscheinlich
+  (gleiches Muster), möglich (Programm oder nur Zeit). Ein Vorfall, den eine Lücke bis 10 Minuten zerschneidet, zählt einmal
+  (`Set-WorkerPerfGroupFollows`).
+- **Prüfung:** `tests/Group.Tests.ps1`, `checkGroup`, `checkGroupCourse`, `checkGroupStates`, `checkGroupCopy` in
+  `tests/report-browser.js`. Demo: `pages/gemeinsam.html`, erzeugt mit `tests/New-GroupDemo.ps1`.
+- **Nur mit echten Messungen zu klären:** ob die Uhren der Server für 30 Sekunden Abstand genau genug gehen.
+
+**Davor (24.12.2026), auf `main` (`779f0de`): die Messübersicht.** Entwurf
 `docs/superpowers/specs/2026-12-24-messuebersicht-design.md`. Geändert ist die Seite (`src/report-template.html`),
 dazu `minOps` je Schwelle in den Berichtsdaten und das Wort „Messübersicht“ statt „Zeitleiste“ im Katalog; der
 Collector nicht. Die Zeitleiste trägt darunter sechs Zeilen mit Kurve, Ø, Max, Soll und Bewertung (`OV_ROWS`, `ovRow`,
