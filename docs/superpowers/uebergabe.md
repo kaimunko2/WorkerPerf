@@ -5,7 +5,7 @@ Repository und fehlen in einer neuen Sitzung. Alles Nötige steht hier, im Plan 
 
 ## 1. Stand
 
-**Neuester Baustein (25.12.2026): mehrere Aufzeichnungen in einem Bericht.** Entwurf
+**Neuester Baustein (25.12.2026), auf `main` (`7785781`): mehrere Aufzeichnungen in einem Bericht.** Entwurf
 `docs/superpowers/specs/2026-12-25-gemeinsamer-bericht-design.md`, Plan `docs/superpowers/plans/2026-12-25-gemeinsamer-bericht.md`.
 `New-WorkerPerfReport.ps1 -Path <Ordner>`: eine Aufzeichnung wie bisher, mehrere ergeben eine Seite „Vergleich“ (mehrere Server,
 nur die gemeinsame Zeit) oder „Verlauf“ (ein Server, alles Gemessene). Der Einzelbericht ist unverändert.
