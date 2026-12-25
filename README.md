@@ -318,7 +318,8 @@ auf diesem einen Server.
 - **Uhren:** Verglichen werden die Zeitstempel der Server in UTC. Ob die Uhren gleich gehen, prüft das Skript nicht; war der
   Windows-Zeitdienst eines Servers beendet, weist der Bericht darauf hin.
 - **Kein gemeinsamer Zeitraum:** Das Skript bricht ab und nennt den Zeitraum jedes Servers. Unter 10 Minuten warnt der Bericht.
-- **Ausgelassen** und genannt werden Schnellläufe und beschädigte Aufzeichnungen.
+- **Ausgelassen** und genannt werden Schnellläufe und beschädigte Aufzeichnungen sowie kurze Abschnitte, die sich nicht auf
+  jedem Server auswerten lassen.
 - `-From` und `-To` begrenzen den Zeitraum weiter; `-Mask`, `-MaskMapFile` und die Dateien für Schwellen und Kataloge gelten wie
   gewohnt. `-FocusUser`, `-ReportedTime` und `-TopProcesses` gelten nur für eine einzelne Aufzeichnung.
 - **Einzelheiten** (Kurven, Sitzungen, Prozesse) zeigt weiter der Einzelbericht; sein Befehl steht je Aufzeichnung auf der Seite.

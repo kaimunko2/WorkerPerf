@@ -82,6 +82,17 @@ Describe 'Der Zeitraum' {
         Show-Spans (Get-Period $d).Segments | Should -Be '30-60'
         { Get-Period $d @{ From = [datetime]'2026-03-02 09:40' } } | Should -Throw '*verschiedene Ortszeiten*'
     }
+    It 'misst eine Luecke am Takt der Aufzeichnung' {
+        $d = New-Dir; $x = New-Run $d 'VDA01' @(, @(0, 60)) -Extra ',"FastIntervalSeconds":60'; $f = Join-Path $x 'ticks.csv'
+        $n = 0; $l = @(Get-Content $f | Where-Object { $n++; $n -eq 1 -or ($n % 4) -eq 2 }); [IO.File]::WriteAllLines($f, [string[]]$l)     # ein Takt alle 2 Minuten: einer von zweien fehlt
+        Show-Spans (Get-Period $d).Segments | Should -Be '0-60'
+    }
+    It 'teilt an der Umstellung der Uhr, ohne den Abschnitt zu trennen' {
+        $d = New-Dir; $x = New-Run $d 'VDA01' @(, @(0, 60)); $f = Join-Path $x 'ticks.csv'
+        $n = 0; $l = @(Get-Content $f | ForEach-Object { if ($n++ -gt 60) { $c = $_.Split(','); $c[1] = [DateTimeOffset]::Parse($c[1]).ToOffset([TimeSpan]::Zero).ToString('yyyy-MM-ddTHH:mm:ss.fffffffzzz'); $c -join ',' } else { $_ } }); [IO.File]::WriteAllLines($f, [string[]]$l)
+        $p = Get-Period $d; Show-Spans $p.Segments | Should -Be '0-60'; $p.Pieces.Count | Should -Be 2
+        @($p.Pieces | ForEach-Object { Get-WorkerPerfGroupOffset $_.Run $_.FromMs }) | Should -Be 60, 0
+    }
     It 'begrenzt mit -From und -To in der Ortszeit' {
         $d = New-Dir; [void](New-Run $d 'VDA01' @(, @(0, 60))); [void](New-Run $d 'VDA02' @(, @(10, 90)))
         Show-Spans (Get-Period $d @{ From = [datetime]'2026-03-02 09:20'; To = [datetime]'2026-03-02 09:45' }).Segments | Should -Be '20-45'
@@ -183,7 +194,7 @@ Describe 'Zusammenhaenge' {
         $c = @{ Chronic = $true }
         Rel @((Inc 0 0 60 @() $c), (Inc 1 10 1)) | Should -BeNullOrEmpty
         $script:N = 0; Show (Rel @((Inc 0 0 60 @() $c), (Inc 1 0 60 @() $c))) | Should -Be 'C1 1 s01 #1,2'
-        $script:N = 0; $r = @(Rel @((Inc 0 0 60 't:fs' $c), (Inc 1 0 60 't:fs' $c), (Inc 2 10 1 't:fs'))); Show $r | Should -Be 'C1 3 s01 #1,2'; $r[0].Also[0].Id | Should -Be 3
+        $script:N = 0; $r = @(Rel @((Inc 0 0 60 't:fs' $c), (Inc 1 0 60 't:fs' $c), (Inc 2 10 1 't:fs'))); Show $r | Should -Be 'A1 3 s012 #1,2,3'      # der kurze mit demselben Ziel gehoert dazu
         $script:N = 0; Rel @((Inc 0 0 60 @() $c), (Inc 1 0 60 @() @{ Chronic = $true; Resource = 'memory' })) | Should -BeNullOrEmpty
         $script:N = 0; Show (Rel @((Inc 0 0 60 @() $c), (Inc 0 100 60 @() $c)) 1) | Should -Be 'C1 1 s0 #1,2'
     }
@@ -198,6 +209,30 @@ Describe 'Zusammenhaenge' {
         # fuellt der Rest hinter der Luecke den ganzen Abschnitt, gehoert er zum Dauerzustand davor
         $script:N = 0; $x = & $piece 0 40 $true $true; $x.Chronic = $true; $x.Title = 'dauerhaft'; $l = @((Inc 0 0 40 @() $x), (Inc 0 42 6 @() (& $piece 42 48 $true $true)), (Inc 1 42 6 @() (& $piece 42 48 $true $true)))
         Set-WorkerPerfGroupFollows $l $Set.ShortMs; @($l | ForEach-Object Chronic) | Should -Be $true, $true, $false; $l[1].Title | Should -Be 'dauerhaft'
+    }
+    It 'verbindet einen Dauerzustand ueber sein Merkmal, ohne die Zeitpunkte der anderen zu verdecken' {
+        $c = @{ Chronic = $true }
+        $r = @(Rel @((Inc 2 0 60 't:fs' $c), (Inc 0 10 1 't:fs'), (Inc 1 10 1 't:fs'), (Inc 0 40 1 't:fs')))
+        Show $r | Should -Be 'B1 3 s012 #1,2,3,4'; $r[0].Occurrences.Count | Should -Be 2; $r[0].Occurrences[0].StartMs | Should -Be (Ms 10); $r[0].Occurrences[0].EndMs | Should -Be (Ms 11); $r[0].Occurrences[0].Servers | Should -Be 0, 1, 2
+        # jedes gemeinsame Merkmal zaehlt, nicht nur das erste
+        $script:N = 0; Show (Rel @((Inc 0 0 60 @('t:fs', 't:ora') $c), (Inc 1 0 60 't:ora' $c))) | Should -Be 'C1 3 s01 #1,2'
+        $script:N = 0; $r = @(Rel @((Inc 0 0 60 'p:steal' $c), (Inc 1 0 60 'p:steal' $c))); Show $r | Should -Be 'C1 2 s01 #1,2'; $r[0].Features[0].Key | Should -Be 'p:steal'
+        # Dauerzustaende zu verschiedenen Zeiten sind auf mehreren Servern kein gemeinsamer
+        $script:N = 0; Rel @((Inc 0 0 20 @() $c), (Inc 1 100 20 @() $c)) | Should -BeNullOrEmpty
+    }
+    It 'verbindet unerklaerte Vorfaelle auch neben einem erklaerten' {
+        $r = @(Rel @((Inc 0 10 5 't:fs'), (Inc 0 90 1 't:fs'), (Inc 1 15.2 15), (Inc 2 20 10)))
+        Show $r | Should -Be ('B1 3 s0 #1,2', 'A1 1 s12 #3,4'); @($r[0].Also | ForEach-Object Id) | Should -Be 3; @($r[1].Also).Count | Should -Be 1
+    }
+    It 'nennt einen Server nicht unbeteiligt, der zur selben Zeit einen anderen Vorfall hatte' {
+        $r = @(Rel @((Inc 0 10 5), (Inc 1 11 2), (Inc 2 11 1 't:fs'), (Inc 2 80 1 't:fs')))
+        $srv = @(0, 1, 2 | ForEach-Object { @{ Name = "S$_"; Targets = @{}; Measured = @{} } })
+        $o = ConvertTo-WorkerPerfGroupRelationOut $r[1] $srv $false $Texts
+        $o['title'] | Should -Match 'auf 2 Servern'; $o['others'][0].server | Should -Be 2; $o['others'][0].text | Should -Be 'anderer Vorfall zur selben Zeit'; $o['also'] | Should -Be 3
+    }
+    It 'schafft viele Vorfaelle in wenigen Sekunden' {
+        $many = @(for ($i = 0; $i -lt 2000; $i++) { Inc ($i % 10) (($i * 7919) % 9000) 2 @("t:$($i % 3)", "p:$($i % 60)", "g:$($i % 7)") })
+        $w = [Diagnostics.Stopwatch]::StartNew(); $r = @(Rel $many 10); $w.Elapsed.TotalSeconds | Should -BeLessThan 20; $r.Count | Should -Be 10       # 3 Ziele, 7 Programme; die 60 Muster liegen je ganz in einem Ziel
     }
     It 'ordnet nach Sicherheit, Schwere, Zahl der Server und Zeit' {
         $low = @{ Severity = 1 }
@@ -223,6 +258,8 @@ Describe 'Rhythmus' {
         @{ Name = 'halbe Stunde'; M = 30, 91, 150; E = 'half 0' }
         @{ Name = 'volle und halbe Stunde'; M = 0, 30, 91; E = 'halves 0' }
         @{ Name = 'Viertelstunden'; M = 15, 31, 75; E = 'quarter 0' }
+        @{ Name = 'dreimal um dieselbe volle Stunde'; M = 58, 60, 62; E = 'every 120000' }
+        @{ Name = 'taeglich zur selben Zeit, jeden Tag ein anderer Server'; M = 7, 1447, 2887; S = 0, 1, 2; E = 'day 547' }
         @{ Name = 'gleicher Abstand'; M = 5, 27, 49.5, 71; E = 'every 1320000' }
         @{ Name = 'kein Rhythmus'; M = 5, 27, 70, 80; E = 'keiner' }
         @{ Name = 'gleiche Uhrzeit an drei Tagen'; M = 7, 1451, 2885; E = 'day 548' }
@@ -301,6 +338,17 @@ Describe 'Der Bericht ueber mehrere Aufzeichnungen' {
         $a = & $Report -Path $dir 6>$null; $a.FullName | Should -Be (Join-Path $x 'report.html'); $one = Get-ReportData $a.FullName
         $b = & $Report -Path $x -OutFile (Join-Path $dir 'b.html') 6>$null; $two = Get-ReportData $b.FullName
         $one.meta.generated = 0; $two.meta.generated = 0; ($one | ConvertTo-Json -Depth 30) -ceq ($two | ConvertTo-Json -Depth 30) | Should -BeTrue
+    }
+    It 'laesst aus, was sich nicht auswerten laesst, und nennt es' {
+        $at = [DateTimeOffset]'2026-12-24T09:00:00+00:00'; $dir = New-Dir; $out = Join-Path $dir 'r.html'
+        [void](Copy-SimServer $G.Runs[0] $dir 'VDA01' $at -Minutes 14); $two = Copy-SimServer $G.Runs[0] $dir 'VDA02' $at -Minutes 14; $three = Copy-SimServer $G.Runs[0] $dir 'VDA03' $at -Minutes 14
+        # VDA03 ohne Schnappschuss; VDA02 mit einem kurzen Teil zwischen zwei Luecken, in dem keiner liegt
+        $f = Join-Path $three 'snapshots.csv'; [IO.File]::WriteAllLines($f, [string[]]@(Get-Content $f -TotalCount 1))
+        $cut = { param($File, $Hole) $rows = Get-Content $File; [IO.File]::WriteAllLines($File, [string[]]@($rows | Where-Object { $m = [regex]::Match($_, 'T09:(\d\d):(\d\d)'); if (-not $m.Success) { return $true }; $t = [int]$m.Groups[1].Value * 60 + [int]$m.Groups[2].Value; -not (& $Hole $t) })) }
+        & $cut (Join-Path $two 'ticks.csv') { param($t) ($t -gt 480 -and $t -lt 570) -or ($t -gt 650 -and $t -lt 740) }; & $cut (Join-Path $two 'snapshots.csv') { param($t) $t -gt 480 -and $t -lt 740 }
+        $said = & $Report -Path $dir -OutFile $out 6>&1 | Out-String; $said | Should -Match 'Ausgelassen: VDA03_\S+ \(.+Schnappschuss'; $said | Should -Match 'Ausgelassen: 1 Abschnitt'
+        $x = Get-ReportData $out; $x.meta.servers | Should -Be 2; $x.segments.Count | Should -Be 2; $x.skipped[0].text | Should -Be 'ließ sich nicht auswerten'
+        @($x.notes | ForEach-Object text) -join ' ' | Should -Match '1 kurzer Abschnitt ist ausgelassen'
     }
     It 'bricht mit einem klaren Satz ab' {
         { & $Report -Path (New-Dir) 6>$null } | Should -Throw '*keine Aufzeichnung*eine Ebene tiefer*'

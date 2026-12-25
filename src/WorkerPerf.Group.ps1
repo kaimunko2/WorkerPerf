@@ -15,6 +15,8 @@ $script:WorkerPerfGroupSettingFields = @(
     @{ Field = 'distancePct'; Name = 'DistancePct'; Default = 10; Factor = 1 })
 # an incident this close to the limit of a segment may have lasted longer than the part that was evaluated
 $script:WorkerPerfGroupEdgeMs = 10000L
+# a lasting state fills at least this share of the time that was compared in one piece
+$script:WorkerPerfGroupLastingShare = 0.8
 $script:WorkerPerfGroupDayMs = 86400000L
 # the rows of the comparison: those of the overview of the report (OV_ROWS in report-template.html)
 $script:WorkerPerfGroupRowIds = @('cpu.host', 'mem.used', 'disk.latency', 'smb.latency', 'input.session')
@@ -56,8 +58,8 @@ function Test-WorkerPerfGroupRun([string]$Path) {
 
 function Get-WorkerPerfGroupSpans([string]$Path, [long]$GapMs) {
     # The measured time of a recording from the time stamps of ticks.csv: @{ Spans = @{ FromMs; ToMs }[]; Offsets =
-    # @{ FromMs; Minutes }[] }. A gap over GapMs starts a new span; a tick that lies before an earlier one (the clock was
-    # set back) adds nothing. Offsets has one entry per change of the offset to UTC.
+    # @{ FromMs; Minutes }[] }. A gap over GapMs starts a new span, a change of the offset to UTC (summer time) as well: a
+    # piece has one local time. A tick that lies before an earlier one (the clock was set back) adds nothing.
     $spans = New-Object System.Collections.Generic.List[object]
     $offsets = New-Object System.Collections.Generic.List[object]
     $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -74,10 +76,11 @@ function Get-WorkerPerfGroupSpans([string]$Path, [long]$GapMs) {
                 if (-not [DateTimeOffset]::TryParse($f[$ix].Trim('"'), $inv, [Globalization.DateTimeStyles]::None, [ref]$dto)) { continue }
                 $ms = $dto.ToUnixTimeMilliseconds()
                 $minutes = $dto.Offset.TotalMinutes
-                if ($minutes -ne $lastOffset) { $offsets.Add(@{ FromMs = $ms; Minutes = $minutes }); $lastOffset = $minutes }
+                $turn = ($minutes -ne $lastOffset)
+                if ($turn) { $offsets.Add(@{ FromMs = $ms; Minutes = $minutes }); $lastOffset = $minutes }
                 if ($null -eq $cur) { $cur = @{ FromMs = $ms; ToMs = $ms }; $spans.Add($cur); continue }
                 if ($ms -le $cur.ToMs) { continue }
-                if (($ms - $cur.ToMs) -gt $GapMs) { $cur = @{ FromMs = $ms; ToMs = $ms }; $spans.Add($cur); continue }
+                if ($turn -or ($ms - $cur.ToMs) -gt $GapMs) { $cur = @{ FromMs = $ms; ToMs = $ms }; $spans.Add($cur); continue }
                 $cur.ToMs = $ms
             }
         }
@@ -95,7 +98,7 @@ function Get-WorkerPerfGroupOffset($Run, [long]$Ms) {
 
 function Find-WorkerPerfGroupRuns {
     # The recordings in a folder and one level below it (a folder per server), in the order of their start: @{ Path;
-    # Folder; Server; OffsetMinutes; Spans; Offsets; Reason }. The server is the name in meta.json, not that of the folder.
+    # Folder; Server; OffsetMinutes; Spans; Offsets; Reason; TickMs; GapMs }. The server is the name in meta.json, not that of the folder.
     # Reason: '' for a recording that can be compared, else 'quick' (a quick run without measurement), 'meta' (no readable
     # head or no server name) or 'ticks' (no readable measurement).
     # Plain pipeline output: wrap calls in @(...).
@@ -108,7 +111,7 @@ function Find-WorkerPerfGroupRuns {
         }
     }
     $runs = foreach ($f in $folders) {
-        $run = @{ Path = $f; Folder = (Split-Path -Leaf $f); Server = ''; StartMs = 0L; OffsetMinutes = 0.0; Spans = @(); Offsets = @(); Reason = '' }
+        $run = @{ Path = $f; Folder = (Split-Path -Leaf $f); Server = ''; StartMs = 0L; OffsetMinutes = 0.0; Spans = @(); Offsets = @(); Reason = ''; TickMs = 2000L; GapMs = $GapMs }
         try {
             $head = Get-WorkerPerfRunServer $f
             $run.Server = [string]$head.Server; $run.StartMs = [long]$head.StartMs; $run.OffsetMinutes = [double]$head.OffsetMinutes
@@ -116,7 +119,9 @@ function Find-WorkerPerfGroupRuns {
         }
         catch { $run.Reason = 'meta' }
         if ($run.Reason -eq '') {
-            $m = Get-WorkerPerfGroupSpans -Path $f -GapMs $GapMs
+            # a gap is more than one missed tick, whatever the interval of the ticks
+            if ([double]$head.FastSec -gt 0) { $run.TickMs = [long]([double]$head.FastSec * 1000); $run.GapMs = [Math]::Max($GapMs, [long](2.5 * $run.TickMs)) }
+            $m = Get-WorkerPerfGroupSpans -Path $f -GapMs $run.GapMs
             $run.Spans = @($m.Spans); $run.Offsets = @($m.Offsets)
             if ($run.Spans.Count -eq 0) { $run.Reason = 'ticks' } else { $run.StartMs = [long]$run.Spans[0].FromMs }
         }
@@ -174,7 +179,7 @@ function Get-WorkerPerfGroupPeriod {
     # Parts shorter than GapMs are left out. Returns @{ Servers = @{ Key; Name; FromMs; ToMs }[] (by name); Segments =
     # @{ FromMs; ToMs }[]; Pieces = @{ Run; Server (index); Segment (index); FromMs; ToMs }[]: one evaluation each }.
     param([object[]]$Runs, $Settings, [datetime]$From = [datetime]::MinValue, [datetime]$To = [datetime]::MaxValue)
-    $gap = [long]$Settings.GapMs
+    $gap = [long]$Settings.GapMs; foreach ($r in @($Runs)) { if ([long]$r.GapMs -gt $gap) { $gap = [long]$r.GapMs } }
     $byKey = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::OrdinalIgnoreCase)
     foreach ($r in @($Runs)) {
         if (-not $byKey.ContainsKey($r.Server)) { $byKey[$r.Server] = New-Object System.Collections.Generic.List[object] }
@@ -427,9 +432,11 @@ function ConvertTo-WorkerPerfGroupPiece {
             $checks = @($inc['guide']['checks']); $resource = [string]$inc['lead']
             if (-not $resource -and @($inc['signals']).Count -gt 0) { $resource = [string]@($inc['signals'])[0]['resource'] }
             # cut by the period: at its start, at its end
-            $event = ([string]$inc['type'] -eq 'ereignis')
-            $cutStart = (-not $event -and ($inc['start'] - $Piece.FromMs) -le $script:WorkerPerfGroupEdgeMs); $cutEnd = (-not $event -and ($Piece.ToMs - $inc['end']) -le $script:WorkerPerfGroupEdgeMs)
-            $chronic = [bool]$inc['chronic']
+            if ([long]$inc['start'] -gt $Piece.ToMs -or [long]$inc['end'] -lt $Piece.FromMs) { continue }    # the other hour of the night the clock is set back
+            $event = ([string]$inc['type'] -eq 'ereignis'); $edgeMs = [Math]::Max($script:WorkerPerfGroupEdgeMs, 2 * [long]$Piece.Run.TickMs)
+            $cutStart = (-not $event -and ($inc['start'] - $Piece.FromMs) -le $edgeMs); $cutEnd = (-not $event -and ($Piece.ToMs - $inc['end']) -le $edgeMs)
+            # the report calls everything over 15 minutes chronic; here only what goes on through the time compared is lasting
+            $chronic = ([bool]$inc['chronic'] -and ([long]$inc['end'] - [long]$inc['start']) -ge $script:WorkerPerfGroupLastingShare * ($Piece.ToMs - $Piece.FromMs))
             @{
                 Id = 0; Server = [int]$Piece.Server; Segment = [int]$Piece.Segment; Run = $Piece.Run; OffsetMinutes = $offset; ReportId = [int]$inc['id']
                 StartMs = [long]$inc['start']; EndMs = [long]$inc['end']; Chronic = $chronic; Severity = [int]$inc['severity']
@@ -499,24 +506,54 @@ function Set-WorkerPerfGroupFollows([object[]]$Incidents, [long]$GapMs) {
         $same = @($Incidents | Where-Object { $_.Chronic -and $_.Server -eq $b.Server -and $_.Type -eq $b.Type -and $_.Resource -eq $b.Resource })
         if ($same.Count -gt 0) { $b.Chronic = $true; $b.Edge = $false; foreach ($k in 'Situation', 'Title', 'Check') { $b[$k] = $same[0][$k] } }
     }
-    foreach ($b in @($Incidents)) {
-        foreach ($a in @($Incidents)) {
-            if ($a.Server -ne $b.Server -or $a.PieceToMs -ge $b.PieceFromMs -or ($b.PieceFromMs - $a.PieceToMs) -gt $GapMs) { continue }
-            $cache = (@($a.Features | Where-Object { $_.Kind -eq 'cache' }).Count -gt 0 -and @($b.Features | Where-Object { $_.Kind -eq 'cache' }).Count -gt 0)
-            if ($cache -or ($a.CutEnd -and $b.CutStart -and $a.Type -eq $b.Type -and $a.Resource -eq $b.Resource)) { $b.Follows = [int]$a.Id }
+    $pieces = [ordered]@{}                                   # server|start of the piece -> its incidents that can go on over a gap
+    foreach ($inc in @($Incidents)) {
+        $cache = (@($inc.Features | Where-Object { $_.Kind -eq 'cache' }).Count -gt 0)
+        if (-not $cache -and -not $inc.CutStart -and -not $inc.CutEnd) { continue }
+        $k = [string]$inc.Server + '|' + [string]$inc.PieceFromMs
+        if (-not $pieces.Contains($k)) { $pieces[$k] = @{ Server = [int]$inc.Server; FromMs = [long]$inc.PieceFromMs; ToMs = [long]$inc.PieceToMs; List = (New-Object System.Collections.Generic.List[object]) } }
+        $pieces[$k].List.Add(@{ Inc = $inc; Cache = $cache })
+    }
+    $sorted = @($pieces.Values | Sort-Object -Property @{ Expression = { [int]$_.Server } }, @{ Expression = { [long]$_.FromMs } })
+    for ($i = 1; $i -lt $sorted.Count; $i++) {
+        $p = $sorted[$i - 1]; $q = $sorted[$i]
+        if ($p.Server -ne $q.Server -or ($q.FromMs - $p.ToMs) -gt $GapMs) { continue }
+        foreach ($b in $q.List) {
+            foreach ($a in $p.List) {
+                if (($a.Cache -and $b.Cache) -or ($a.Inc.CutEnd -and $b.Inc.CutStart -and $a.Inc.Type -eq $b.Inc.Type -and $a.Inc.Resource -eq $b.Inc.Resource)) { $b.Inc.Follows = [int]$a.Inc.Id }
+            }
         }
     }
 }
 
 function Group-WorkerPerfGroupTimes([object[]]$Incidents, [long]$Ms) {
     # Incidents of one point in time: every member touches the earliest one of its group, so a long row of incidents that
-    # only touch each other does not become one point. Returns a list of lists.
-    $groups = New-Object System.Collections.Generic.List[object]
-    foreach ($inc in @(@($Incidents) | Sort-Object -Property @{ Expression = { [long]$_.StartMs } }, @{ Expression = { [long]$_.EndMs } }, @{ Expression = { [int]$_.Id } })) {
-        $into = $null
-        foreach ($g in $groups) { if ((Test-WorkerPerfGroupTouch $g[0] $inc $Ms) -or ([int]$inc.Follows -gt 0 -and @($g | Where-Object { [int]$_.Id -eq [int]$inc.Follows }).Count -gt 0)) { $into = $g; break } }
-        if ($null -eq $into) { $into = New-Object System.Collections.Generic.List[object]; $groups.Add($into) }
-        $into.Add($inc)
+    # only touch each other does not become one point. A lasting state touches everything: it joins the points in time of the
+    # others and is one of its own only where it meets none. Returns a list of lists.
+    $groups = New-Object System.Collections.Generic.List[object]; $open = New-Object System.Collections.Generic.List[object]; $groupOf = @{}
+    $list = @(@($Incidents) | Sort-Object -Property @{ Expression = { [long]$_.StartMs } }, @{ Expression = { [long]$_.EndMs } }, @{ Expression = { [int]$_.Id } })
+    $only = (@($list | Where-Object { -not $_.Chronic }).Count -eq 0)
+    foreach ($inc in $list) {
+        if ($inc.Chronic -and -not $only) { continue }
+        $into = $null; $start = [long]$inc.StartMs
+        if ([int]$inc.Follows -gt 0 -and $groupOf.ContainsKey([int]$inc.Follows)) { $into = $groupOf[[int]$inc.Follows] }
+        else {
+            # sorted by start: a group whose first incident ended before this one began takes no more
+            for ($i = $open.Count - 1; $i -ge 0; $i--) { if (([long]$open[$i][0].EndMs + $Ms) -lt $start) { $open.RemoveAt($i) } }
+            if ($open.Count -gt 0) { $into = $open[0] }
+        }
+        if ($null -eq $into) { $into = New-Object System.Collections.Generic.List[object]; $groups.Add($into); $open.Add($into) }
+        $into.Add($inc); $groupOf[[int]$inc.Id] = $into
+    }
+    if (-not $only) {
+        $count = $groups.Count
+        foreach ($inc in $list) {
+            if (-not $inc.Chronic) { continue }
+            $into = $null
+            for ($i = 0; $i -lt $count; $i++) { if (Test-WorkerPerfGroupTouch $groups[$i][0] $inc $Ms) { $into = $groups[$i]; break } }
+            if ($null -eq $into) { $into = New-Object System.Collections.Generic.List[object]; $groups.Add($into) }
+            $into.Add($inc)
+        }
     }
     return , $groups
 }
@@ -541,7 +578,6 @@ function Get-WorkerPerfGroupRhythm {
     $even = ($mid -gt 0)
     foreach ($g in $gaps) { if ([Math]::Abs($g - $mid) -gt ($mid * [double]$Settings.DistancePct / 100.0)) { $even = $false } }
     $names = @($list | ForEach-Object { @($_.Servers) }); $single = (@($list | Where-Object { @($_.Servers).Count -ne 1 }).Count -eq 0)
-    if ($even -and $single -and @($names | Sort-Object -Unique).Count -eq $list.Count) { return @{ Id = 'wander'; Value = [long]$mid } }
     # the distance of a time of day to the first one, around midnight as well
     $day = $script:WorkerPerfGroupDayMs
     $days = @($local | ForEach-Object { [long][Math]::Floor($_ / [double]$day) } | Sort-Object -Unique)
@@ -553,31 +589,42 @@ function Get-WorkerPerfGroupRhythm {
             return @{ Id = 'day'; Value = [long][Math]::Round($at / 60000.0) }
         }
     }
+    if ($even -and $single -and @($names | Sort-Object -Unique).Count -eq $list.Count) { return @{ Id = 'wander'; Value = [long]$mid } }
+    # at the marks of the clock, at three different ones at least: three incidents around one full hour are no rhythm
     foreach ($try in @(@('hour', 60, 0), @('half', 60, 30), @('halves', 30, 0), @('quarter', 15, 0))) {
-        $unit = [long]$try[1] * 60000; $fits = $true
+        $unit = [long]$try[1] * 60000; $fits = $true; $marks = @{}
         foreach ($t in $local) {
             $x = ($t - [long]$try[2] * 60000) % $unit; if ($x -lt 0) { $x += $unit }
             if ([Math]::Min($x, $unit - $x) -gt [long]$Settings.ClockMs) { $fits = $false; break }
+            $marks[[string][Math]::Round(($t - [long]$try[2] * 60000) / [double]$unit)] = $true
         }
-        if ($fits) { return @{ Id = $try[0]; Value = 0L } }
+        if ($fits -and $marks.Count -ge 3) { return @{ Id = $try[0]; Value = 0L } }
     }
     if ($even) { return @{ Id = 'every'; Value = [long]$mid } }
     return $null
+}
+
+function New-WorkerPerfGroupIds([object[]]$Incidents) {
+    # the Ids of incidents as a set
+    $set = New-Object 'System.Collections.Generic.HashSet[int]'
+    foreach ($inc in @($Incidents)) { [void]$set.Add([int]$inc.Id) }
+    return , $set
 }
 
 function New-WorkerPerfGroupRelation([string]$Kind, [object[]]$Incidents, [object[]]$Features, [string]$Class, $Settings) {
     # Kind: 'together' (at the same time on several servers), 'again' (the same at different times), 'lasting' (a lasting
     # state). Occurrences: the points in time, each with its incidents and servers.
     $list = @(@($Incidents) | Sort-Object -Property @{ Expression = { [long]$_.StartMs } }, @{ Expression = { [int]$_.Id } })
-    $times = @(foreach ($g in (Group-WorkerPerfGroupTimes $list ([long]$Settings.TogetherMs))) {
-            $end = ($g | ForEach-Object { [long]$_.EndMs } | Measure-Object -Maximum).Maximum
+    $times = @(@(foreach ($g in (Group-WorkerPerfGroupTimes $list ([long]$Settings.TogetherMs))) {
+            # a lasting state that joined the point in time does not stretch it
+            $end = ($g | Where-Object { $_.Chronic -eq $g[0].Chronic } | ForEach-Object { [long]$_.EndMs } | Measure-Object -Maximum).Maximum
             @{ StartMs = [long]$g[0].StartMs; EndMs = [long]$end; OffsetMinutes = [double]$g[0].OffsetMinutes; Servers = (Get-WorkerPerfGroupServers $g.ToArray()); Incidents = $g.ToArray() }
-        })
+        }) | Sort-Object -Property @{ Expression = { [long]$_.StartMs } })
     $rhythm = $null
     if ($Kind -eq 'again') { $rhythm = Get-WorkerPerfGroupRhythm -Occurrences $times -Settings $Settings }
     return @{
         Kind = $Kind; Label = ''; Incidents = $list; Features = @($Features); Class = $Class; Grade = [int]$script:WorkerPerfGroupGrades[$Class]
-        Occurrences = $times; Servers = (Get-WorkerPerfGroupServers $list); Rhythm = $rhythm; Also = @(); Others = @()
+        Ids = (New-WorkerPerfGroupIds $list); Occurrences = $times; Servers = (Get-WorkerPerfGroupServers $list); Rhythm = $rhythm; Also = @(); Others = @()
         Severity = [int]($list | ForEach-Object { [int]$_.Severity } | Measure-Object -Maximum).Maximum; StartMs = [long]$list[0].StartMs
     }
 }
@@ -590,42 +637,40 @@ function Get-WorkerPerfGroupRelations {
     # Plain pipeline output: wrap calls in @(...).
     param([object[]]$Incidents, [int]$ServerCount, $Settings)
     $together = [long]$Settings.TogetherMs
-    $acute = @(@($Incidents) | Where-Object { $null -ne $_ -and -not $_.Chronic })
-    $lasting = @(@($Incidents) | Where-Object { $null -ne $_ -and $_.Chronic })
+    $list = @(@($Incidents) | Where-Object { $null -ne $_ } | Sort-Object -Property @{ Expression = { [long]$_.StartMs } }, @{ Expression = { [int]$_.Id } })
+    $acute = @($list | Where-Object { -not $_.Chronic })
     $relations = New-Object System.Collections.Generic.List[object]
-    $byFeature = {
-        # feature key -> @{ Feature; Incidents }, in the order of the first incident
-        param([object[]]$List)
-        $map = [ordered]@{}
-        foreach ($inc in $List) { foreach ($f in @($inc.Features)) { if (-not $map.Contains($f.Key)) { $map[$f.Key] = @{ Feature = $f; Incidents = (New-Object System.Collections.Generic.List[object]) } }; $map[$f.Key].Incidents.Add($inc) } }
-        $map
-    }
 
-    # the same feature: at different times, or once on several servers
-    $features = & $byFeature $acute
-    foreach ($k in $features.Keys) {
-        $e = $features[$k]; $list = $e.Incidents.ToArray()
-        if ($list.Count -lt 2) { continue }
-        if ((Group-WorkerPerfGroupTimes $list $together).Count -ge 2) { $relations.Add((New-WorkerPerfGroupRelation 'again' $list @($e.Feature) $e.Feature.Class $Settings)) }
-        elseif ((Get-WorkerPerfGroupServers $list).Length -ge 2) { $relations.Add((New-WorkerPerfGroupRelation 'together' $list @($e.Feature) $e.Feature.Class $Settings)) }
+    # the same feature: at different times, once on several servers, or as a lasting state
+    $features = [ordered]@{}                                 # key -> @{ Feature; Incidents }, in the order of the first incident
+    foreach ($inc in $list) {
+        foreach ($f in @($inc.Features)) {
+            if (-not $features.Contains($f.Key)) { $features[$f.Key] = @{ Feature = $f; Incidents = (New-Object System.Collections.Generic.List[object]) } }
+            $features[$f.Key].Incidents.Add($inc)
+        }
     }
-    # a lasting state: on several servers, or of one server in several parts of its course. It would overlap everything,
-    # so it takes part in no relation by time.
+    foreach ($k in $features.Keys) {
+        $e = $features[$k]; $same = $e.Incidents.ToArray()
+        if ($same.Count -lt 2) { continue }
+        $many = ((Get-WorkerPerfGroupServers $same).Length -ge 2); $kind = ''
+        if (@($same | Where-Object { -not $_.Chronic }).Count -eq 0) { if ($many -or $ServerCount -eq 1) { $kind = 'lasting' } }
+        elseif ((Group-WorkerPerfGroupTimes $same $together).Count -ge 2) { $kind = 'again' }
+        elseif ($many) { $kind = 'together' }
+        if ($kind) { $relations.Add((New-WorkerPerfGroupRelation $kind $same @($e.Feature) $e.Feature.Class $Settings)) }
+    }
+    # the same lasting state without a common feature: on several servers at the same time, or of one server in several parts
+    # of its course. It would overlap everything, so it takes part in no relation by time alone.
     $states = [ordered]@{}
-    foreach ($inc in $lasting) {
-        $targets = @(@($inc.Features) | Where-Object { $_.Class -eq 'target' })
-        $key = 'state|' + $inc.Situation + '|' + $inc.Resource; if ($targets.Count -gt 0) { $key = $targets[0].Key }
-        if (-not $states.Contains($key)) { $states[$key] = @{ Features = $targets; Incidents = (New-Object System.Collections.Generic.List[object]) } }
-        $states[$key].Incidents.Add($inc)
+    foreach ($inc in $list) {
+        if (-not $inc.Chronic) { continue }
+        $key = $inc.Situation + '|' + $inc.Resource
+        if (-not $states.Contains($key)) { $states[$key] = New-Object System.Collections.Generic.List[object] }
+        $states[$key].Add($inc)
     }
     foreach ($k in $states.Keys) {
-        $list = $states[$k].Incidents.ToArray()
-        if ($list.Count -lt 2 -or ($ServerCount -gt 1 -and (Get-WorkerPerfGroupServers $list).Length -lt 2)) { continue }
-        $class = 'time'; if ($states[$k].Features.Count -gt 0) { $class = 'target' }
-        $r = New-WorkerPerfGroupRelation 'lasting' $list @($states[$k].Features | Select-Object -First 1) $class $Settings
-        # the acute incidents with the same target belong to the picture
-        if ($class -eq 'target') { $r.Also = @($acute | Where-Object { @($_.Features | ForEach-Object { $_.Key }) -contains $k }) }
-        $relations.Add($r)
+        $same = $states[$k].ToArray()
+        if ($ServerCount -gt 1) { $same = @(foreach ($g in (Group-WorkerPerfGroupTimes $same $together)) { if ((Get-WorkerPerfGroupServers $g.ToArray()).Length -ge 2) { $g.ToArray() } }) }
+        if ($same.Count -ge 2) { $relations.Add((New-WorkerPerfGroupRelation 'lasting' $same @() 'time' $Settings)) }
     }
 
     # one relation for the same participants: equal ones are joined, a weaker one inside a stronger one is left out
@@ -634,38 +679,44 @@ function Get-WorkerPerfGroupRelations {
         @{ Expression = $kindRank }, @{ Expression = { if (@($_.Features).Count -gt 0) { [string]@($_.Features)[0].Key } else { '' } } })
     $kept = New-Object System.Collections.Generic.List[object]
     foreach ($r in @($relations.ToArray() | Sort-Object -Property $order)) {
-        $ids = @($r.Incidents | ForEach-Object { [int]$_.Id }); $drop = $false
+        $drop = $false
         foreach ($k in $kept) {
-            $have = @($k.Incidents | ForEach-Object { [int]$_.Id })
-            if (@($ids | Where-Object { $have -notcontains $_ }).Count -gt 0) { continue }
-            if ($have.Count -eq $ids.Count) { $k.Features = @($k.Features) + @($r.Features); $drop = $true; break }
+            if (-not $r.Ids.IsSubsetOf($k.Ids)) { continue }
+            if ($k.Ids.Count -eq $r.Ids.Count) { $k.Features = @($k.Features) + @($r.Features); $drop = $true; break }
             if ($r.Grade -lt $k.Grade) { $drop = $true; break }
         }
         if (-not $drop) { $kept.Add($r) }
     }
 
     # at the same time on several servers without a common feature: only incidents no better relation explains
-    $explained = @{}
-    foreach ($r in $kept) { if ($r.Grade -ge 2) { foreach ($i in $r.Incidents) { $explained[[int]$i.Id] = $true } } }
-    foreach ($g in (Group-WorkerPerfGroupTimes $acute $together)) {
-        if ((Get-WorkerPerfGroupServers $g.ToArray()).Length -lt 2) { continue }
-        $open = @($g | Where-Object { -not $explained.ContainsKey([int]$_.Id) })
-        # the open ones must touch the earliest of them, as every group of a point in time
-        foreach ($sub in (Group-WorkerPerfGroupTimes $open $together)) {
-            if ((Get-WorkerPerfGroupServers $sub.ToArray()).Length -lt 2) { continue }
-            $ids = @($sub | ForEach-Object { [int]$_.Id }); $known = $false
-            foreach ($k in $kept) { $have = @($k.Incidents | ForEach-Object { [int]$_.Id }); if (@($ids | Where-Object { $have -notcontains $_ }).Count -eq 0) { $known = $true } }
-            if ($known) { continue }
-            $r = New-WorkerPerfGroupRelation 'together' $sub.ToArray() @() 'time' $Settings
-            $r.Also = @($g | Where-Object { $explained.ContainsKey([int]$_.Id) })
-            $kept.Add($r)
+    $explained = New-Object 'System.Collections.Generic.HashSet[int]'
+    foreach ($r in $kept) { if ($r.Grade -ge 2) { $explained.UnionWith($r.Ids) } }
+    $rest = @($acute | Where-Object { -not $explained.Contains([int]$_.Id) })
+    if ($rest.Count -gt 0) {
+        foreach ($g in (Group-WorkerPerfGroupTimes $rest $together)) {
+            $some = $g.ToArray()
+            if ((Get-WorkerPerfGroupServers $some).Length -lt 2) { continue }
+            $ids = New-WorkerPerfGroupIds $some; $known = $false
+            foreach ($k in $kept) { if ($ids.IsSubsetOf($k.Ids)) { $known = $true; break } }
+            if (-not $known) { $kept.Add((New-WorkerPerfGroupRelation 'together' $some @() 'time' $Settings)) }
         }
     }
-    # what else happened at the time of a relation on another server or the same one
+    # what else happened at the times of a relation, on another server or the same one; acute is sorted by start, longest
+    # bounds how far back an incident can begin that still touches
+    $starts = [long[]]@($acute | ForEach-Object { [long]$_.StartMs }); $longest = 0L
+    foreach ($inc in $acute) { $l = [long]$inc.EndMs - [long]$inc.StartMs; if ($l -gt $longest) { $longest = $l } }
     foreach ($r in $kept) {
-        if ($r.Kind -ne 'together' -or $r.Features.Count -eq 0) { continue }
-        $ids = @($r.Incidents | ForEach-Object { [int]$_.Id })
-        $r.Also = @($acute | Where-Object { $ids -notcontains [int]$_.Id -and (Test-WorkerPerfGroupTouch $r.Incidents[0] $_ $together) })
+        if ($r.Kind -eq 'lasting') { continue }
+        $also = [ordered]@{}
+        foreach ($t in $r.Occurrences) {
+            $at = [Array]::BinarySearch($starts, [long]($t.StartMs - $together - $longest)); if ($at -lt 0) { $at = -bnot $at }
+            while ($at -gt 0 -and $starts[$at - 1] -eq ($t.StartMs - $together - $longest)) { $at-- }
+            for (; $at -lt $starts.Length -and $starts[$at] -le ($t.EndMs + $together); $at++) {
+                $inc = $acute[$at]
+                if ([long]$inc.EndMs -ge ($t.StartMs - $together) -and -not $r.Ids.Contains([int]$inc.Id)) { $also[[string]$inc.Id] = $inc }
+            }
+        }
+        $r.Also = @($also.Values)
     }
     $letters = @{ together = 'A'; again = 'B'; lasting = 'C' }; $count = @{ together = 0; again = 0; lasting = 0 }
     foreach ($r in @($kept.ToArray() | Sort-Object -Property @{ Expression = { [int]$_.Grade }; Descending = $true }, @{ Expression = { [int]$_.Severity }; Descending = $true },
@@ -719,7 +770,11 @@ function ConvertTo-WorkerPerfGroupRelationOut {
     $others = @(for ($i = 0; $i -lt $Servers.Count; $i++) {
             if (@($r.Servers) -contains $i) { continue }
             $srv = $Servers[$i]; $kind = 'ok'; $text = [string]$Texts['compare.other.ok']
-            if ($null -eq $feature) { $text = [string]$Texts['compare.other.time']; if ($r.Kind -eq 'lasting') { $text = [string]$Texts['compare.other.lasting'] } }
+            if ($null -eq $feature) {
+                $text = [string]$Texts['compare.other.time']
+                if ($r.Kind -eq 'lasting') { $text = [string]$Texts['compare.other.lasting'] }
+                elseif (@($r.Also | Where-Object { $_.Server -eq $i }).Count -gt 0) { $kind = 'other'; $text = [string]$Texts['compare.other.also'] }
+            }
             elseif ($feature.Class -eq 'target') {
                 if ($srv.Targets.ContainsKey($feature.Key)) { $text = [string]$Texts['compare.other.max'] -f (Format-WorkerPerfTextNumber ([double]$srv.Targets[$feature.Key])) } else { $kind = 'unmeasured' }
             }
@@ -771,7 +826,7 @@ function New-WorkerPerfGroupData {
     # its order; Runs: every recording found (also the ones left out); Folders: path -> text that names the folder;
     # Commands: path -> command of the single report; SizingCommand: for the course of one server.
     # Returns @{ Data; Paragraphs (copy text of the page); RelationParagraphs (one list per relation) }, both unwrapped.
-    param($Period, [object[]]$Pieces, [object[]]$Runs, [hashtable]$Folders, [hashtable]$Commands, [string]$SizingCommand, $Thresholds, $Settings, $Texts)
+    param($Period, [object[]]$Pieces, [object[]]$Runs, [hashtable]$Folders, [hashtable]$Commands, [string]$SizingCommand, [int]$Lost, $Thresholds, $Settings, $Texts)
     $course = ($Period.Servers.Count -eq 1)
     # one local time for the page: that of the first server (of the recording, in the course of one server)
     $segOffset = New-Object double[] $Period.Segments.Count
@@ -827,6 +882,7 @@ function New-WorkerPerfGroupData {
         }
         $notes.Add([ordered]@{ kind = 'info'; text = [string]$Texts['compare.note.clock'] })
     }
+    if ($Lost -gt 0) { $notes.Add([ordered]@{ kind = 'warn'; text = (Get-WorkerPerfGroupWord $Texts 'compare.note.lost' $Lost) }) }
     if ($left.Count -gt 0) { $notes.Add([ordered]@{ kind = 'warn'; text = (Get-WorkerPerfGroupWord $Texts 'compare.note.skipped' $left.Count) }) }
 
     $rowIds = @($script:WorkerPerfGroupRowIds) + @('sessions')
@@ -852,7 +908,7 @@ function New-WorkerPerfGroupData {
     $data = [ordered]@{
         meta = [ordered]@{
             kind = $(if ($course) { 'course' } else { 'servers' }); server = $(if ($course) { [string]$servers[0].Name } else { '' }); servers = $servers.Count; recordings = $used.Count; from = $from; to = $to; offsetFrom = $offFrom; offsetTo = $offTo
-            lengthText = (Format-WorkerPerfGroupDuration $length); generated = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); mask = $null
+            lengthText = (Format-WorkerPerfGroupDuration $length); togetherMs = [long]$Settings.TogetherMs; generated = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); mask = $null
             simulated = (@($Pieces | Where-Object { $_.Simulated }).Count -gt 0)
         }
         lagebild = [ordered]@{ state = $state; symbol = [string]$Texts['state.' + $state + '.symbol']; word = [string]$Texts['state.' + $state + '.word']; text = $sentence }
@@ -929,36 +985,67 @@ function New-WorkerPerfGroupReport {
     foreach ($k in $own.Keys) { $texts[$k] = $own[$k] }
     $eventConfig = Read-WorkerPerfEventConfig (Join-Path $root 'events.json')
 
-    $period = Get-WorkerPerfGroupPeriod -Runs $used -Settings $Settings -From $From -To $To
-    if ($period.Segments.Count -eq 0) {
-        $lines = @($period.Servers | ForEach-Object { '  {0}: {1} bis {2}' -f $_.Name, (Format-WorkerPerfGroupTime $_.FromMs $_.OffsetMinutes), (Format-WorkerPerfGroupTime $_.ToMs $_.OffsetMinutes) })
-        $what = 'Es gibt keinen Zeitraum, der auf allen Servern gemessen ist:'; if ($period.Servers.Count -eq 1) { $what = 'Im gewaehlten Zeitraum liegt keine Messung:' }
-        throw ($what + [Environment]::NewLine + [string]::Join([Environment]::NewLine, [string[]]$lines))
-    }
-    $course = ($period.Servers.Count -eq 1)
-    $first = $period.Segments[0]; $last = $period.Segments[$period.Segments.Count - 1]
-    $offset = Get-WorkerPerfGroupOffset $period.Pieces[0].Run $first.FromMs
-    # the end with its date only when it is another day
-    $until = Format-WorkerPerfGroupTime $last.ToMs $offset
-    if ($until.Substring(0, 10) -eq (Format-WorkerPerfGroupTime $first.FromMs $offset 'dd.MM.yyyy')) { $until = $until.Substring(11) }
-    Write-Host ('{0} Server, {1} Aufzeichnungen, {2} {3} bis {4} ({5})' -f $period.Servers.Count, $used.Count, $(if ($course) { 'gemessen' } else { 'gemeinsam' }),
-        (Format-WorkerPerfGroupTime $first.FromMs $offset), $until, (Format-WorkerPerfGroupDuration (Get-WorkerPerfGroupLength $period.Segments)))
+    # evaluated piece by piece; a recording that gives nothing is left out and the time determined again without it, a part that
+    # cannot be evaluated is left out on every server
+    $done = @{}; $failed = @{}; $call = @{}; foreach ($name in $Files.Keys) { $call[$name] = $Files[$name] }
+    $pieceKey = { param($Piece) '{0}|{1}|{2}' -f $Piece.Run.Path, $Piece.FromMs, $Piece.ToMs }
+    while ($true) {
+        $period = Get-WorkerPerfGroupPeriod -Runs $used -Settings $Settings -From $From -To $To
+        if ($period.Segments.Count -eq 0) {
+            $lines = @($period.Servers | ForEach-Object { '  {0}: {1} bis {2}' -f $_.Name, (Format-WorkerPerfGroupTime $_.FromMs $_.OffsetMinutes), (Format-WorkerPerfGroupTime $_.ToMs $_.OffsetMinutes) })
+            $what = 'Es gibt keinen Zeitraum, der auf allen Servern gemessen ist:'; if ($period.Servers.Count -eq 1) { $what = 'Im gewaehlten Zeitraum liegt keine Messung:' }
+            throw ($what + [Environment]::NewLine + [string]::Join([Environment]::NewLine, [string[]]$lines))
+        }
+        $course = ($period.Servers.Count -eq 1)
+        $first = $period.Segments[0]; $last = $period.Segments[$period.Segments.Count - 1]
+        $offset = Get-WorkerPerfGroupOffset $period.Pieces[0].Run $first.FromMs
+        # the end with its date only when it is another day
+        $until = Format-WorkerPerfGroupTime $last.ToMs $offset
+        if ($until.Substring(0, 10) -eq (Format-WorkerPerfGroupTime $first.FromMs $offset 'dd.MM.yyyy')) { $until = $until.Substring(11) }
+        Write-Host ('{0} Server, {1} Aufzeichnungen, {2} {3} bis {4} ({5})' -f $period.Servers.Count, $used.Count, $(if ($course) { 'gemessen' } else { 'gemeinsam' }),
+            (Format-WorkerPerfGroupTime $first.FromMs $offset), $until, (Format-WorkerPerfGroupDuration (Get-WorkerPerfGroupLength $period.Segments)))
 
-    $pieces = New-Object System.Collections.Generic.List[object]
-    $call = @{}; foreach ($name in $Files.Keys) { $call[$name] = $Files[$name] }
-    for ($i = 0; $i -lt $period.Pieces.Count; $i++) {
-        $p = $period.Pieces[$i]
-        Write-Host ('Werte {0} von {1} aus: {2}, {3} bis {4}' -f ($i + 1), $period.Pieces.Count, $p.Run.Server, (Format-WorkerPerfGroupTime $p.FromMs $offset), (Format-WorkerPerfGroupTime $p.ToMs $offset 'HH:mm'))
-        $sink = New-Object System.Collections.Generic.List[object]
-        # -To includes the whole millisecond of the last tick
-        $call['Path'] = $p.Run.Path; $call['GroupSink'] = $sink
-        $call['From'] = ConvertTo-WorkerPerfGroupWall $p.FromMs (Get-WorkerPerfGroupOffset $p.Run $p.FromMs)
-        $call['To'] = (ConvertTo-WorkerPerfGroupWall $p.ToMs (Get-WorkerPerfGroupOffset $p.Run $p.ToMs)).AddTicks(9999)
-        try { [void](& $ScriptPath @call 6>$null) }
-        catch { throw ("Die Aufzeichnung '{0}' laesst sich nicht auswerten: {1}" -f $p.Run.Path, $_.Exception.Message) }
-        $pieces.Add((ConvertTo-WorkerPerfGroupPiece -Sink $sink[0] -Piece $p -Thresholds $thresholds -Texts $texts -EventConfig $eventConfig -ByDay $course))
-        $sink.Clear()
+        for ($i = 0; $i -lt $period.Pieces.Count; $i++) {
+            $p = $period.Pieces[$i]; $key = & $pieceKey $p
+            if ($done.ContainsKey($key) -or $failed.ContainsKey($key)) { continue }
+            Write-Host ('Werte {0} von {1} aus: {2}, {3} bis {4}' -f ($i + 1), $period.Pieces.Count, $p.Run.Server, (Format-WorkerPerfGroupTime $p.FromMs $offset), (Format-WorkerPerfGroupTime $p.ToMs $offset 'HH:mm'))
+            $sink = New-Object System.Collections.Generic.List[object]
+            # -To includes the whole millisecond of the last tick
+            $call['Path'] = $p.Run.Path; $call['GroupSink'] = $sink
+            $call['From'] = ConvertTo-WorkerPerfGroupWall $p.FromMs (Get-WorkerPerfGroupOffset $p.Run $p.FromMs)
+            $call['To'] = (ConvertTo-WorkerPerfGroupWall $p.ToMs (Get-WorkerPerfGroupOffset $p.Run $p.ToMs)).AddTicks(9999)
+            try {
+                [void](& $ScriptPath @call 6>$null)
+                $done[$key] = ConvertTo-WorkerPerfGroupPiece -Sink $sink[0] -Piece $p -Thresholds $thresholds -Texts $texts -EventConfig $eventConfig -ByDay $course
+            }
+            catch { $failed[$key] = $_.Exception.Message }
+            $sink.Clear()
+        }
+        $bad = @($period.Pieces | Where-Object { $failed.ContainsKey((& $pieceKey $_)) })
+        if ($bad.Count -eq 0) { break }
+        $broken = @(foreach ($r in $used) {
+                $mine = @($period.Pieces | Where-Object { [object]::ReferenceEquals($_.Run, $r) })
+                if ($mine.Count -gt 0 -and @($mine | Where-Object { $done.ContainsKey((& $pieceKey $_)) }).Count -eq 0) { $r }
+            })
+        if ($broken.Count -eq 0) { break }
+        foreach ($r in $broken) {
+            $r.Reason = 'failed'; $p = @($bad | Where-Object { [object]::ReferenceEquals($_.Run, $r) })[0]
+            Write-Host ('Ausgelassen: {0} ({1})' -f $r.Folder, $failed[(& $pieceKey $p)])
+        }
+        $used = @($used | Where-Object { $_.Reason -eq '' })
+        if ($used.Count -lt 2) { throw ("Es bleiben weniger als zwei Aufzeichnungen, die sich auswerten lassen. Die Aufzeichnung '{0}': {1}" -f $p.Run.Path, $failed[(& $pieceKey $p)]) }
     }
+    $lost = 0
+    if ($bad.Count -gt 0) {
+        $gone = @($bad | ForEach-Object { [int]$_.Segment } | Sort-Object -Unique); $lost = $gone.Count
+        $left = @(for ($g = 0; $g -lt $period.Segments.Count; $g++) { if ($gone -notcontains $g) { $g } })
+        if ($left.Count -eq 0) { throw ("Kein Abschnitt laesst sich auf allen Servern auswerten: {0}" -f $failed[(& $pieceKey $bad[0])]) }
+        $period.Segments = @($left | ForEach-Object { $period.Segments[$_] })
+        $period.Pieces = @(foreach ($p in $period.Pieces) { $g = [array]::IndexOf($left, [int]$p.Segment); if ($g -ge 0) { $p.Segment = $g; $p } })
+        Write-Host ('Ausgelassen: {0} Abschnitt(e), nicht auf jedem Server auswertbar' -f $lost)
+    }
+    $pieces = New-Object System.Collections.Generic.List[object]
+    foreach ($p in $period.Pieces) { $x = $done[(& $pieceKey $p)]; foreach ($inc in $x.Incidents) { $inc.Server = [int]$p.Server; $inc.Segment = [int]$p.Segment }; $pieces.Add($x) }
 
     # A masked report names a folder only by the name the collector gave it: another name may hold what no replacement covers.
     $folders = @{}; $commands = @{}
@@ -980,7 +1067,7 @@ function New-WorkerPerfGroupReport {
         $sizingFiles = [ordered]@{}; foreach ($name in $Files.Keys) { if ($name -ne 'HealthFile') { $sizingFiles[$name] = $Files[$name] } }
         $sizingCommand = Get-WorkerPerfGroupCommand 'New-WorkerPerfSizingReport.ps1' ([string]::Join(', ', [string[]]@($used | ForEach-Object { & $quote $_.Shown }))) $sizingFiles ([bool]$Mask)
     }
-    $built = New-WorkerPerfGroupData -Period $period -Pieces $pieces.ToArray() -Runs $Runs -Folders $folders -Commands $commands -SizingCommand $sizingCommand -Thresholds $thresholds -Settings $Settings -Texts $texts
+    $built = New-WorkerPerfGroupData -Period $period -Pieces $pieces.ToArray() -Runs $Runs -Folders $folders -Commands $commands -SizingCommand $sizingCommand -Lost $lost -Thresholds $thresholds -Settings $Settings -Texts $texts
     $data = $built.Data
 
     # the names of all recordings with a readable head, also of those left out
@@ -1012,6 +1099,8 @@ function New-WorkerPerfGroupReport {
     Write-Host ('  {0} Vorfaelle, {1} Zusammenhaenge' -f @($data['incidents']).Count, $relationCount)
     if ($Mask) {
         Write-Host ('  maskiert (Stufe {0}): {1} Namen ersetzt' -f $Mask, @($maskObj.Entries).Count)
+        $words = @(Get-WorkerPerfMaskVocabularyHits -Mask $maskObj -Texts $texts -Units @($thresholds.Values | ForEach-Object { [string]$_.unit }))
+        if ($words.Count -gt 0) { Write-Host ('  Hinweis: Namen gleichen Woertern des Berichts ({0}); Saetze mit diesen Woertern sind entstellt und koennen den Namen verraten.' -f [string]::Join(', ', [string[]]$words)) }
         if ($MaskMapFile) { Write-Host ('  Zuordnung der Ersatznamen: {0}' -f $MaskMapFile) }
     }
     Get-Item -LiteralPath $OutFile

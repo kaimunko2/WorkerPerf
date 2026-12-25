@@ -634,7 +634,7 @@ function Get-WorkerPerfRunAnalysis {
 # ---------------------------------------------------------------------------------------------
 
 function Get-WorkerPerfRunServer([string]$Path) {
-    # The head of a recording from its meta.json only: @{ Path; Server; StartMs; OffsetMinutes; HealthOnly }.
+    # The head of a recording from its meta.json only: @{ Path; Server; StartMs; OffsetMinutes; HealthOnly; FastSec }.
     $metaPath = Join-Path $Path 'meta.json'
     # as the reader takes it: after a kill between delete and move only the complete temporary file exists
     if (-not (Test-Path -LiteralPath $metaPath -PathType Leaf) -and (Test-Path -LiteralPath ($metaPath + '.tmp') -PathType Leaf)) { $metaPath = $metaPath + '.tmp' }
@@ -650,7 +650,7 @@ function Get-WorkerPerfRunServer([string]$Path) {
         $startMs = $dto.ToUnixTimeMilliseconds(); $offset = $dto.Offset.TotalMinutes
     }
     $quick = Get-WorkerPerfField $meta 'HealthOnly'
-    return @{ Path = $Path; Server = [string](Get-WorkerPerfField $meta 'Computer'); StartMs = $startMs; OffsetMinutes = $offset; HealthOnly = ($quick -is [bool] -and $quick) }
+    return @{ Path = $Path; Server = [string](Get-WorkerPerfField $meta 'Computer'); StartMs = $startMs; OffsetMinutes = $offset; HealthOnly = ($quick -is [bool] -and $quick); FastSec = [double](Get-WorkerPerfField $meta 'FastIntervalSeconds') }
 }
 
 function Assert-WorkerPerfSameServer([object[]]$Runs) {

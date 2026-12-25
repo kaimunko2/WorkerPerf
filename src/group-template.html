@@ -302,7 +302,7 @@ function relationHtml(r, paper) {
 }
 function incidentHtml(i) {
   return `<h2>${esc(i.title)}</h2><p class="sure">${sevHtml(i.severity)} · ${COURSE ? "" : esc(NAMES[i.server]) + ", "}${range(i.start, i.end, i.offsetMin)} Uhr · einzelner Vorfall ohne Zusammenhang</p>` +
-    (i.text ? `<p style="margin-top:10px">${esc(i.text)}</p>` : "") + (i.edge ? '<p class="sub">Am Rand des Zeitraums abgeschnitten.</p>' : "") + (i.check ? `<div class="step"><b>Erster Schritt</b><p>${esc(i.check)}</p></div>` : "");
+    (i.text ? `<p style="margin-top:10px">${esc(i.text)}</p>` : "") + besidesHtml(i) + (i.edge ? '<p class="sub">Am Rand des Zeitraums abgeschnitten.</p>' : "") + (i.check ? `<div class="step"><b>Erster Schritt</b><p>${esc(i.check)}</p></div>` : "");
 }
 function navHtml(c) {
   if (c.rel == null) return "";
@@ -319,11 +319,14 @@ document.querySelector("#figures .scroll").innerHTML = `<table><thead><tr><th>${
   LANES.map((l) => { const s = D.servers[l.server], size = !COURSE && s.cores ? `<span class="small">${s.cores} vCPU${s.ramGB ? `, ${num(s.ramGB)} GB` : ""}</span>` : "";
     return `<tr><th scope="row">${esc(l.label)}${size}</th>` + D.rows.map((r) => { const v = l.rows.find((x) => x.id === r.id); if (!v || !v.measured) return '<td class="none">nicht gemessen</td>'; const u = r.unit ? " " + r.unit : "";
       return `<td>${r.goal ? `<i class="sym sev${v.severity || 0}" aria-hidden="true">${SEV[v.severity || 0][0]}</i><span class="vh">${SEV[v.severity || 0][1]}:</span> ` : ""}Ø ${num(v.avg)}${u}<span class="small">max. ${num(v.max)}${u}</span></td>`; }).join("") + "</tr>"; }).join("") + "</tbody></table>";
+// other servers with an incident at the time of a single one: then the time alone does not point to its server
+const besides = (i) => COURSE ? "" : [...new Set(D.incidents.filter((o) => o.server !== i.server && !o.chronic && o.start <= i.end + (M.togetherMs || 0) && o.end >= i.start - (M.togetherMs || 0)).map((o) => o.server))].sort((a, b) => a - b).map((s) => NAMES[s]).join(", ");
+const besidesHtml = (i) => { const b = besides(i); return b ? `<span class="small">Zur selben Zeit auch ein Vorfall auf: ${esc(b)}</span>` : ""; };
 const singles = D.singles.map((id) => INC.get(id)).sort((a, b) => a.server - b.server || a.start - b.start);
 $("singles").hidden = !singles.length;
-document.querySelector("#singles p").textContent = COURSE ? "Ohne gemeinsames Merkmal mit einem anderen Vorfall." : "Ohne Zusammenhang mit einem anderen Vorfall: Die Ursache liegt eher auf diesem Server.";
+document.querySelector("#singles p").textContent = COURSE ? "Ohne gemeinsames Merkmal mit einem anderen Vorfall." : "Ohne gemeinsames Merkmal mit einem anderen Vorfall. War zur selben Zeit nur dieser Server betroffen, liegt die Ursache eher dort.";
 document.querySelector("#singles .scroll").innerHTML = `<table class="stack"><thead><tr>${COURSE ? "" : "<th>Server</th>"}<th>Zeit</th><th>Vorfall</th><th>Erster Schritt</th></tr></thead><tbody>` +
-  singles.map((i) => `<tr>${placeOf(i)}<td class="t">${range(i.start, i.end, i.offsetMin)}</td><td class="w"><i class="sym sev${i.severity}" aria-hidden="true">${SEV[i.severity][0]}</i><span class="vh">${SEV[i.severity][1]}:</span> ${esc(i.title)}${i.text ? `<span class="small">${esc(i.text)}</span>` : ""}</td><td class="w" data-h="Erster Schritt">${esc(i.check || "")}</td></tr>`).join("") + "</tbody></table>";
+  singles.map((i) => `<tr>${placeOf(i)}<td class="t">${range(i.start, i.end, i.offsetMin)}</td><td class="w"><i class="sym sev${i.severity}" aria-hidden="true">${SEV[i.severity][0]}</i><span class="vh">${SEV[i.severity][1]}:</span> ${esc(i.title)}${i.text ? `<span class="small">${esc(i.text)}</span>` : ""}${besidesHtml(i)}</td><td class="w" data-h="Erster Schritt">${esc(i.check || "")}</td></tr>`).join("") + "</tbody></table>";
 const full = (t, off) => `${date(t, off)} ${hm(t, off)}`;
 document.querySelector("#runs .scroll").innerHTML = `<table class="stack"><thead><tr>${COURSE ? "" : "<th>Server</th>"}<th>Gemessen</th><th>Verwendet</th><th>Verworfen</th><th>Ordner und Befehl für den Einzelbericht</th></tr></thead><tbody>` +
   D.runs.map((r, k) => `<tr>${COURSE ? "" : `<td class="w">${esc(r.server)}</td>`}<td class="t" data-h="Gemessen">${full(r.from, r.offsetFrom)} bis ${dayNo(r.from, r.offsetFrom) === dayNo(r.to, r.offsetTo) ? hm(r.to, r.offsetTo) : full(r.to, r.offsetTo)}</td><td class="t" data-h="Verwendet">${esc(r.usedText || "–")}</td><td class="t" data-h="Verworfen">${esc(r.droppedText || "–")}</td><td class="w">${esc(r.folder)}` +

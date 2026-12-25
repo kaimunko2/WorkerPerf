@@ -18,6 +18,11 @@ nur die gemeinsame Zeit) oder „Verlauf“ (ein Server, alles Gemessene). Der E
   (`Set-WorkerPerfGroupFollows`).
 - **Prüfung:** `tests/Group.Tests.ps1`, `checkGroup`, `checkGroupCourse`, `checkGroupStates`, `checkGroupCopy` in
   `tests/report-browser.js`. Demo: `pages/gemeinsam.html`, erzeugt mit `tests/New-GroupDemo.ps1`.
+- **Ein Reviewer, sieben wichtige Befunde, alle behoben:** Vorfälle über 15 Minuten fanden ihre Entsprechung nicht (als
+  Dauerzustand gilt jetzt nur, was mindestens 80 % des Abschnitts füllt); falsche Aussagen „nicht betroffen“; übersehene
+  gleichzeitige Vorfälle; ein einzelner kurzer Abschnitt brach alles ab; Lücken bei langsamem Takt; falscher Rhythmus um eine
+  einzige volle Stunde; zu langsam bei vielen Vorfällen (jetzt 2000 in etwa 6 s).
+- **Bekannte Grenze:** Jede Lücke in einer Aufzeichnung kostet je Server eine weitere Auswertung.
 - **Nur mit echten Messungen zu klären:** ob die Uhren der Server für 30 Sekunden Abstand genau genug gehen.
 
 **Davor (24.12.2026), auf `main` (`779f0de`): die Messübersicht.** Entwurf
