@@ -260,7 +260,7 @@ PowerShell 7); unter Windows PowerShell 5.1 kann sie dafür eine Minute oder lä
 
 | Parameter | Bedeutung |
 |---|---|
-| `-Path` | Aufzeichnungsordner |
+| `-Path` | Aufzeichnungsordner, oder ein Ordner mit mehreren Aufzeichnungen; siehe [Mehrere Aufzeichnungen vergleichen](#mehrere-aufzeichnungen-vergleichen) |
 | `-OutFile` | Zieldatei, Standard `<Path>\report.html` |
 | `-From`, `-To` | nur Messungen in diesem Zeitraum bewerten, als Ortszeit des gemessenen Servers; liegt der Zeitraum außerhalb der Aufzeichnung, nennt die Meldung deren Zeitraum |
 | `-ThresholdFile` | Schwellwerte, Standard `thresholds.json` neben dem Skript |
@@ -280,6 +280,50 @@ die Liste der Standardanwendungen (`apps.json`) werden erst bei der Auswertung g
 deshalb jederzeit mit geänderten Dateien neu auswerten, etwa nachdem die Prozessnamen der Hauptanwendung in
 `roles.json` eingetragen sind. Katalog und Anwendungsliste prüft die Auswertung, bevor sie die Aufzeichnung liest;
 ein Fehler bricht mit einer Meldung ab, die Eintrag und Feld nennt.
+
+### Mehrere Aufzeichnungen vergleichen
+
+Dasselbe Skript, nur ein anderer Ordner: Liegen darin mehrere Aufzeichnungen (direkt oder eine Ebene tiefer), entsteht ein
+gemeinsamer Bericht `report.html` in diesem Ordner. Liegt nur eine darin, entsteht ihr Bericht wie gewohnt.
+
+```powershell
+.\src\New-WorkerPerfReport.ps1 -Path D:\WorkerPerf\Montag
+```
+
+Die Messungen startet man auf jedem Server wie gewohnt von Hand und kopiert die Ordner danach zusammen. Ob es **ein** Server
+oder **mehrere** sind, erkennt das Skript am Computernamen in `meta.json`; der Name des Ordners spielt keine Rolle.
+
+| Im Ordner | Bericht | Betrachteter Zeitraum |
+|---|---|---|
+| mehrere Server | „Vergleich“, eine Zeile je Server | nur die Zeit, die auf **allen** Servern gemessen ist; der Rest wird verworfen |
+| ein Server, mehrere Aufzeichnungen | „Verlauf“, eine Zeile je Tag, gleiche Uhrzeiten untereinander | alles, was gemessen ist |
+
+Der Bericht sucht, was die Vorfälle verbindet, und ordnet es nach Sicherheit:
+
+- **A, gleichzeitig:** Vorfälle auf mehreren Servern, die sich überlappen oder höchstens 30 Sekunden auseinanderliegen.
+- **B, zu anderer Zeit wieder:** dasselbe Merkmal zu mindestens zwei Zeitpunkten, dazu ein Rhythmus, wenn einer passt (volle
+  Stunde, gleicher Abstand, täglich zur selben Uhrzeit, von Server zu Server).
+- **C, Dauerzustand** auf mehreren Servern oder in mehreren Teilen des Verlaufs.
+
+| Sicherheit | Bedeutung |
+|---|---|
+| belegt | dasselbe Ziel (Freigabe, Gegenstelle) war mehrfach über der Schwelle |
+| wahrscheinlich | gleiches Muster, etwa derselbe Absturz oder derselbe Treiber; die gemeinsame Ursache selbst ist nicht gemessen |
+| möglich | nur zeitgleich, oder nur dasselbe Programm als Hauptverursacher |
+
+Zu jedem Zusammenhang stehen Zeiten, Server, Werte, ein erster Prüfschritt und die Server, die **nicht** betroffen waren; hat ein
+Server den Wert nicht gemessen, steht dort „nicht gemessen“. Vorfälle ohne Zusammenhang stehen für sich: Ihre Ursache liegt eher
+auf diesem einen Server.
+
+- **Uhren:** Verglichen werden die Zeitstempel der Server in UTC. Ob die Uhren gleich gehen, prüft das Skript nicht; war der
+  Windows-Zeitdienst eines Servers beendet, weist der Bericht darauf hin.
+- **Kein gemeinsamer Zeitraum:** Das Skript bricht ab und nennt den Zeitraum jedes Servers. Unter 10 Minuten warnt der Bericht.
+- **Ausgelassen** und genannt werden Schnellläufe und beschädigte Aufzeichnungen.
+- `-From` und `-To` begrenzen den Zeitraum weiter; `-Mask`, `-MaskMapFile` und die Dateien für Schwellen und Kataloge gelten wie
+  gewohnt. `-FocusUser`, `-ReportedTime` und `-TopProcesses` gelten nur für eine einzelne Aufzeichnung.
+- **Einzelheiten** (Kurven, Sitzungen, Prozesse) zeigt weiter der Einzelbericht; sein Befehl steht je Aufzeichnung auf der Seite.
+- **Dauer:** etwa so lange wie die Einzelberichte zusammen. Die Werte für Abstand, Lücke und Rhythmus stehen im Block `group` der
+  `thresholds.json`, die Texte in `compare.de.json`.
 
 ### Bericht maskiert weitergeben
 
@@ -966,6 +1010,10 @@ Dienste, „Gehe zu Details"); danach in `snapshots.csv` die Spalte `CollectMs` 
 verdichteten (`B`) Schnappschüsse vergleichen.
 
 ## Demo-Bericht
+
+**[➜ Demo-Vergleich öffnen](https://kaimunko2.github.io/WorkerPerf/gemeinsam.html)** – drei erfundene Server mit vier Aufzeichnungen
+(siehe [Mehrere Aufzeichnungen vergleichen](#mehrere-aufzeichnungen-vergleichen)). Es sind bearbeitete Kopien einer simulierten
+Stunde; neu erzeugen: `pwsh -File tests/New-GroupDemo.ps1`.
 
 **[➜ Demo-Größenbericht öffnen](https://kaimunko2.github.io/WorkerPerf/groesse.html)** – der Größenbericht aus fünf simulierten
 Arbeitstagen desselben erfundenen Servers (siehe [Größe des Servers](#größe-des-servers)): an vier Tagen ein
@@ -1752,9 +1800,8 @@ gestrichen ist.
   - **Die Schwellen der Einordnung:** entzogene CPU-Zeit ab 10 % der Takte eines Vorfalls, „Leistung je Kern“ nur ohne
     breite Last, Kette des Speichermangels (Lücken bis 5 Minuten, länger als 15 Minuten): ob sie auf echten Vorfällen
     die erwartete Klasse ergeben.
-- **Vergleich verschiedener Server (Phase 2 der Größe des Servers):** Aufzeichnungen mehrerer Server nebeneinander, etwa
-  ein gut und ein schlecht laufender. Dafür gibt es noch keinen Entwurf; das Datenformat des Größenberichts ist darauf
-  vorbereitet.
+- **Vergleich mehrerer Server auf echten Messungen:** ob die Uhren der Server für 30 Sekunden Abstand genau genug gehen und
+  welche Zusammenhänge in der Praxis nur Zufall sind (Block `group` der `thresholds.json`).
 - **Zustandsbild auf weiteren Servern (Schnelllauf):** `Start-WorkerPerfCapture.ps1 -HealthOnly`
   in einer neuen administrativen Konsole, danach `New-WorkerPerfReport.ps1 -Path <Ordner>`; die Aufzeichnung bleibt
   außerhalb des Repositorys. Auf dem Test-Server ist das Lesen gelaufen. Auf einem anderen Server zu klären:

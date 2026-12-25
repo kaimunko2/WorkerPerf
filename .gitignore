@@ -14,9 +14,11 @@ expected.json
 *.html
 !src/report-template.html
 !src/sizing-template.html
+!src/group-template.html
 # der Demo-Bericht aus simulierten Daten, den GitHub Pages zeigt
 !pages/index.html
 !pages/groesse.html
+!pages/gemeinsam.html
 src/endpoints.json
 # Ergebnisse des Quellen-Pruefskripts werden nicht eingecheckt: sie werden ausserhalb des Repositorys uebergeben
 vda-probe_*.json

@@ -71,12 +71,13 @@ function New-SkipRuns([string]$OutDir) {
     $runs
 }
 function Invoke-ReportJobs([hashtable[]]$Jobs) {
-    # Builds reports side by side, one runspace per processor: each job holds the arguments of New-WorkerPerfReport.ps1.
+    # Builds reports side by side, one runspace per processor: each job holds the arguments of New-WorkerPerfReport.ps1,
+    # and Console, if given, the file for its console lines.
     # A report that fails stops the caller with its message.
     $report = Join-Path $PSScriptRoot '../src/New-WorkerPerfReport.ps1'
     $failed = @($Jobs | ForEach-Object -ThrottleLimit ([Environment]::ProcessorCount) -Parallel {
-            $job = $_
-            try { $null = & $using:report @job 6>$null } catch { '{0}: {1}' -f $job.OutFile, $_ }
+            $job = $_.Clone(); $console = $job['Console']; $job.Remove('Console')
+            try { $lines = & $using:report @job 6>&1; if ($console) { [IO.File]::WriteAllText($console, ($lines | Out-String)) } } catch { '{0}: {1}' -f $job.OutFile, $_ }
         })
     if ($failed.Count) { throw ($failed -join [Environment]::NewLine) }
 }
@@ -147,6 +148,59 @@ function Copy-SimRun([string]$Run, [string]$OutDir, [string[]]$Without = @()) {
     $dir = Join-Path $OutDir (Split-Path $Run -Leaf); [void](New-Item -ItemType Directory -Path $dir -Force)
     Get-ChildItem -LiteralPath $Run -File | Where-Object { $Without -notcontains $_.Name -and $_.Name -notlike '*.html' } | Copy-Item -Destination $dir
     $dir
+}
+function Copy-SimServer([string]$Run, [string]$OutDir, [string]$Name, [DateTimeOffset]$At, [string]$Offset = '', [int]$Minutes = 0, [string]$Folder = '', [string[]]$Without = @()) {
+    # Kopie einer Aufzeichnung als anderer Server: neuer Name, neuer Beginn, auf Wunsch in einer anderen Ortszeit
+    # (dieselbe Zeit, anderer Versatz), gekuerzt auf die ersten Minuten oder ohne einzelne Dateien; liefert den neuen Ordner
+    $meta = [IO.File]::ReadAllText((Join-Path $Run 'meta.json')); $old = [regex]::Match($meta, '"Computer"\s*:\s*"([^"]+)"').Groups[1].Value
+    $rx = [regex]'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?([+-]\d\d:\d\d|Z)'
+    $start = [DateTimeOffset]::Parse([regex]::Match($meta, '"StartTime"\s*:\s*"([^"]+)"').Groups[1].Value, [cultureinfo]::InvariantCulture)
+    $ShiftMinutes = ($At - $start).TotalMinutes
+    $span = $null; if ($Offset) { $span = [DateTimeOffset]::Parse("2026-01-01T00:00:00$Offset").Offset }
+    $shift = { param($m) $t = [DateTimeOffset]::Parse($m.Value, [cultureinfo]::InvariantCulture).AddMinutes($ShiftMinutes); if ($null -ne $span) { $t = $t.ToOffset($span) }; $t.ToString('yyyy-MM-ddTHH:mm:ss.fffffffzzz') }
+    $begin = $start.AddMinutes($ShiftMinutes); if ($null -ne $span) { $begin = $begin.ToOffset($span) }
+    if (-not $Folder) { $Folder = $Name + '_' + $begin.ToString('yyyyMMdd-HHmmss') }
+    $dir = Join-Path $OutDir $Folder; [void](New-Item -ItemType Directory -Path $dir -Force)
+    foreach ($f in Get-ChildItem -LiteralPath $Run -File) {
+        if ($f.Name -like '*.html' -or $f.Name -eq 'expected.json' -or $Without -contains $f.Name) { continue }
+        $text = [IO.File]::ReadAllText($f.FullName)
+        if ($Minutes -gt 0 -and @('ticks.csv', 'snapshots.csv') -contains $f.Name) {
+            $end = $start.AddMinutes($Minutes)
+            $text = (@($text -split "`r?`n") | Where-Object { $m = $rx.Match($_); -not $m.Success -or [DateTimeOffset]::Parse($m.Value, [cultureinfo]::InvariantCulture) -le $end }) -join "`n"
+        }
+        [IO.File]::WriteAllText((Join-Path $dir $f.Name), $rx.Replace($text, [System.Text.RegularExpressions.MatchEvaluator]$shift).Replace($old, $Name))
+    }
+    $dir
+}
+function New-GroupReports([string]$OutDir) { Use-TestBuild 'group' $OutDir { param($Dir) Build-GroupReports $Dir } }
+function Build-GroupReports([string]$OutDir) {
+    # Vergleich mehrerer Aufzeichnungen: drei Server (VDA02 mit beendetem Zeitdienst, VDA03 10 Minuten spaeter und in einer
+    # anderen Ortszeit), dazu ein Schnelllauf und ein beschaedigter Ordner: group.html, group-masked.html (-Mask Alles);
+    # group-skip.html (VDA03 ohne Laufwerke, drei kurze Aufzeichnungen); group-course.html (ein Server, zwei Aufzeichnungen,
+    # die zweite ueber Mitternacht)
+    [void](New-Item -ItemType Directory -Path $OutDir -Force)
+    $script = Join-Path $PSScriptRoot '../src/New-WorkerPerfReport.ps1'; $roles = New-SimRoleFile (Join-Path $OutDir 'roles.sim.json')
+    $sim = Invoke-SimCapture (Join-Path $OutDir 'sim'); $at = [DateTimeOffset]'2026-12-24T09:00:00+00:00'
+    $dir = Join-Path $OutDir 'three'; $course = Join-Path $OutDir 'course'; $skip = Join-Path $OutDir 'skip'
+    $runs = @((Copy-SimServer $sim $dir 'VDA01' $at), (Copy-SimServer $sim $dir 'VDA02' $at), (Copy-SimServer $sim (Join-Path $dir 'spaeter') 'VDA03' $at.AddMinutes(10) '-05:00'))
+    $h = Join-Path $runs[1] 'health.json'; $t = [IO.File]::ReadAllText($h)
+    [IO.File]::WriteAllText($h, [regex]::Replace($t, '("network\.timeService"\s*:\s*\{[^}]*"Value"\s*:\s*)"Running"', '$1"Stopped"'))
+    $quick = Copy-SimServer $sim $dir 'VDA08' $at.AddMinutes(20) -Without @('ticks.csv', 'snapshots.csv'); $m = Join-Path $quick 'meta.json'
+    [IO.File]::WriteAllText($m, ([IO.File]::ReadAllText($m) -replace '"HealthOnly"\s*:\s*false', '"HealthOnly":true'))
+    $bad = Join-Path $dir 'Kundenname'; [void](New-Item -ItemType Directory -Path $bad); [IO.File]::WriteAllText((Join-Path $bad 'meta.json'), '{"Computer":"VDA09"')
+    foreach ($n in 'VDA01', 'VDA02') { [void](Copy-SimServer $sim $skip $n $at) }
+    $no = Copy-SimServer $sim $skip 'VDA03' $at -Without @('volumes.csv', 'shares.csv'); $m = Join-Path $no 'meta.json'
+    [IO.File]::WriteAllText($m, ([IO.File]::ReadAllText($m) -replace '"Skip"\s*:\s*\[\s*\]', '"Skip":["Laufwerke"]'))
+    [void](Copy-SimServer $sim $course 'VDA01' $at); [void](Copy-SimServer $sim $course 'VDA01' $at.AddHours(38.5))
+    $r = @{ Dir = $dir; Runs = $runs; Roles = $roles; Report = (Join-Path $OutDir 'group.html'); Masked = (Join-Path $OutDir 'group-masked.html'); Map = (Join-Path $OutDir 'group.maskmap.json')
+        Skip = (Join-Path $OutDir 'group-skip.html'); Course = (Join-Path $OutDir 'group-course.html'); Console = (Join-Path $OutDir 'console.txt') }
+    # vier unabhaengige Berichte nebeneinander
+    Invoke-ReportJobs @(
+        @{ Path = $dir; OutFile = $r.Report; RoleFile = $roles; Console = $r.Console }
+        @{ Path = $dir; OutFile = $r.Masked; RoleFile = $roles; Mask = 'Alles'; MaskMapFile = $r.Map }
+        @{ Path = $skip; OutFile = $r.Skip; RoleFile = $roles }
+        @{ Path = $course; OutFile = $r.Course; RoleFile = $roles })
+    $r
 }
 function New-CausesReport([string]$OutDir, [string]$RoleFile) {
     # Die Szenen der Ursachen (Groesse des Servers): je Ursache eines Engpasses ein Vorfall mit seiner Einordnung, und ihr

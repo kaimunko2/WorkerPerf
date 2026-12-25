@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WorkerPerf – Vergleich</title>
+<style>
+/* The comparison of several recordings: one view in the style of the report. On top the situation and the time axis with one
+   line for each server (or each day of one server), under it the relations beside the chosen one, then the figures, the single
+   incidents and the recordings. Light in every colour scheme of the system, like the report; the page makes no request. */
+html { color-scheme: light; }
+body {
+  --page: #f2f4f7; --surface: #ffffff; --border: #d9dde3; --grid: #e8ebef;
+  --text: #111418; --text2: #4b5360; --muted: #656d7a; --hover: #eef1f5; --sel: #e1ecfb;
+  --warn: #f0a400; --warn-ink: #b97a00; --crit: #d03b3b; --good: #0c9a0c; --accent: #1f62c4; --on-accent: #ffffff;
+  --tint-crit: #fdeeee; --tint-crit-edge: #efc9c9; --tint-warn: #fff5d9; --tint-warn-edge: #ead9a4; --tint-good: #e9f6ea; --tint-good-edge: #bfdfc2;
+  --gap: 14px;
+  margin: 0; background: var(--page); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 10px 24px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.head-id { flex: 1 1 320px; min-width: 0; }
+h1 { font-size: 17px; margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+h2 { font-size: 16px; margin: 0 0 8px; font-weight: 600; }
+h3 { font-size: 13px; margin: 14px 0 4px; font-weight: 600; color: var(--text2); }
+p { margin: 0; overflow-wrap: anywhere; }
+ul { margin: 0; padding-left: 20px; } li { overflow-wrap: anywhere; }
+.sub { color: var(--text2); font-size: 13px; overflow-wrap: anywhere; }
+#maskInfo { margin-top: 2px; font-weight: 600; }
+.sym { font-style: normal; }
+.sev2 > .sym, .sym.sev2 { color: var(--crit); } .sev1 > .sym, .sym.sev1 { color: var(--warn-ink); } .sev0 > .sym, .sym.sev0 { color: var(--good); }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#page { max-width: 1760px; margin: 0 auto; padding: 14px 20px 24px; display: flex; flex-direction: column; gap: var(--gap); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px 18px; min-width: 0; }
+.btn { font: inherit; font-size: 13px; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+.btn:hover:not(:disabled) { background: var(--hover); } .btn:disabled { color: var(--muted); cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); } .btn.primary:hover { background: var(--accent); }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the situation */
+#situation { padding: 0; }
+#band { padding: 12px 18px; border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0; background: var(--tint-good); }
+#band.crit { background: var(--tint-crit); } #band.warn { background: var(--tint-warn); }
+#bandText { font-size: 16px; font-weight: 600; }
+#notes { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--text2); }
+#notes li + li { margin-top: 2px; }
+/* the time axis: --tl-l is the room for the name of a line */
+#timeline { --tl-l: 150px; position: relative; padding: 10px 18px 14px; }
+.tl-row { position: relative; display: flex; align-items: stretch; border-top: 1px solid var(--grid); }
+.tl-row.axis { border-top: 0; height: 20px; }
+.tl-name { flex: none; width: var(--tl-l); padding: 5px 10px 5px 0; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-track { position: relative; flex: 1 1 auto; min-width: 0; }
+.tl-span { position: absolute; top: 0; bottom: 0; background: #f7f9fb; }
+.tl-gap { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, var(--border) 0 1px, transparent 1px 5px); }
+.tl-hour { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--grid); }
+.tl-tick { position: absolute; top: 0; font-size: 12px; color: var(--text2); white-space: nowrap; font-variant-numeric: tabular-nums; transform: translateX(-50%); }
+.tl-tick.first { transform: none; color: var(--text); font-weight: 600; }
+.tl-when { position: absolute; top: 0; bottom: 0; background: var(--sel); border-left: 1px solid var(--accent); border-right: 1px solid var(--accent); opacity: .75; }
+.mark { position: absolute; height: 20px; font: inherit; font-size: 12px; font-weight: 600; line-height: 18px; padding: 0 3px; text-align: left; white-space: nowrap; overflow: hidden; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-left-width: 3px; border-radius: 3px; cursor: pointer; }
+.mark.sev2 { border-color: var(--crit); background: var(--tint-crit); } .mark.sev1 { border-color: var(--warn); background: var(--tint-warn); }
+.mark.bare { padding: 0; }
+.mark.chronic { border-style: dashed; border-left-style: solid; }
+#timeline.chosen .mark:not(.on) { opacity: .55; }
+.mark.on { box-shadow: 0 0 0 2px var(--accent); z-index: 2; }
+.mark:focus-visible { z-index: 3; }
+#legend { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 8px 0 0 var(--tl-l); font-size: 12px; color: var(--text2); }
+#legend .hatch { display: inline-block; width: 22px; height: 11px; vertical-align: -1px; margin-right: 5px; border: 1px solid var(--border); background: repeating-linear-gradient(135deg, var(--border) 0 1px, transparent 1px 5px); }
+/* the relations and the chosen one */
+#cols { display: grid; grid-template-columns: clamp(300px, 30vw, 440px) minmax(0, 1fr); gap: 18px; align-items: start; }
+#cols.empty { grid-template-columns: minmax(0, 1fr); }
+#listCard { padding: 12px 0 0; overflow: hidden; }
+#listCard h2, #listCard > p { padding: 0 14px; } #listCard > p { padding-bottom: 12px; color: var(--text2); }
+#list { list-style: none; margin: 0; padding: 0; max-height: 74vh; overflow: auto; }
+#list > li { border-top: 1px solid var(--grid); }
+.rel { display: block; width: 100%; font: inherit; color: inherit; text-align: left; background: none; border: 0; border-left: 4px solid var(--border); padding: 8px 12px 9px 10px; cursor: pointer; }
+.rel.sev2 { border-left-color: var(--crit); } .rel.sev1 { border-left-color: var(--warn); }
+.rel:hover { background: var(--hover); } .rel[aria-current="true"] { background: var(--sel); }
+.rel:focus-visible { outline-offset: -4px; }
+.rel > span { display: block; overflow-wrap: anywhere; }
+.rel-top { font-size: 12px; } .rel-top b { font-size: 13px; }
+.rel-title { font-weight: 600; } .rel-foot { font-size: 12px; color: var(--text2); }
+#detail { scroll-margin-top: 10px; }
+#detail:focus { outline: none; }
+#detail h2, .paper h2 { font-size: 18px; margin: 0 0 4px; overflow-wrap: anywhere; }
+.sure { font-size: 13px; color: var(--text2); } .sure b { color: var(--text); }
+.step { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 6px; background: #f7f9fb; }
+.step b { display: block; font-size: 13px; }
+.detail-nav { margin-top: 16px; }
+.scroll { overflow-x: auto; position: relative; }
+.nw { white-space: nowrap; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 5px 12px 5px 0; border-bottom: 1px solid var(--grid); vertical-align: top; }
+thead th { color: var(--text2); font-weight: 600; }
+td.t { white-space: nowrap; font-variant-numeric: tabular-nums; } td.w { overflow-wrap: anywhere; min-width: 150px; }
+#figures th[scope="row"] { min-width: 90px; max-width: 220px; overflow-wrap: anywhere; } #figures td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.goal, .small { display: block; font-weight: 400; font-size: 12px; color: var(--text2); }
+.none { color: var(--text2); }
+code { font: 12px/1.4 Consolas, "Cascadia Mono", monospace; overflow-wrap: anywhere; }
+.cmd { margin-top: 3px; } .btn.small-btn { font-size: 12px; padding: 1px 8px; margin-left: 4px; }
+details > summary { cursor: pointer; color: var(--text2); }
+footer { color: var(--muted); font-size: 12px; padding: 0 24px 24px; max-width: 1760px; margin: 0 auto; }
+.paper { display: none; }
+.copy-field { position: fixed; left: -9999px; top: 0; }
+#copyFallback { border: 1px solid var(--border); border-radius: 8px; padding: 16px 18px; width: min(720px, 92vw); }
+#copyFallback textarea { width: 100%; height: 45vh; margin: 8px 0; font: 12px/1.45 Consolas, "Cascadia Mono", monospace; }
+@media (max-width: 860px) {
+  header { padding: 10px 14px; } #page { padding: 10px 10px 20px; }
+  #cols { grid-template-columns: minmax(0, 1fr); } #list { max-height: none; }
+  #timeline { --tl-l: 0px; padding: 8px 12px 12px; }
+  .tl-row { display: block; } .tl-row.axis { display: flex; } .tl-name { width: auto; padding: 3px 0 1px; }
+  td.w { min-width: 100px; }
+  /* wide tables become blocks: a line of the table under the other, each cell with its heading */
+  .stack thead { display: none; } .stack, .stack tbody, .stack tr, .stack td { display: block; } .stack tr { border-bottom: 1px solid var(--grid); padding: 6px 0; } .stack td { border: 0; padding: 1px 0; white-space: normal; }
+  .stack td[data-h]::before { content: attr(data-h) ": "; color: var(--text2); }
+  .card { padding: 12px; } #situation, #listCard { padding: 0; } #listCard h2 { padding-top: 12px; }
+}
+@media print {
+  body { background: #ffffff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .btn, .tools, #cols, .cmd, #legend .screen { display: none !important; }
+  header { padding: 0 0 8px; } #page { padding: 8px 0 0; max-width: none; } footer { padding: 8px 0 0; }
+  .paper { display: block; } .paper article { break-inside: avoid; border-top: 1px solid var(--border); padding: 10px 0; }
+  .card { border-color: var(--border); } .scroll { overflow: visible; } #figures table { font-size: 11px; } #figures td { white-space: normal; }
+  tr, #situation { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="head-id"><h1 id="title"></h1><div class="sub" id="subtitle"></div><div class="sub" id="maskInfo" hidden></div></div>
+  <div class="tools"><label id="anonLabel"><input type="checkbox" id="anon"> ohne Namen</label><button type="button" class="btn primary" id="copyAll">Alles kopieren</button></div>
+</header>
+<main id="page">
+  <section id="situation" class="card" aria-label="Lagebild und Zeitachse">
+    <div id="band"><p id="bandText"></p><ul id="notes" hidden></ul></div>
+    <div id="timeline"></div>
+  </section>
+  <div id="cols">
+    <section id="listCard" class="card"><h2 id="listHead">Zusammenhänge</h2><p id="listNone" hidden>Keine gefunden.</p><ul id="list"></ul></section>
+    <section id="detail" class="card" tabindex="-1" aria-live="polite"></section>
+  </div>
+  <section class="paper" id="paper" aria-hidden="true"></section>
+  <section id="figures" class="card"><h2></h2><div class="scroll" tabindex="-1"></div></section>
+  <section id="singles" class="card"><h2>Einzelne Vorfälle</h2><p class="sub"></p><div class="scroll"></div></section>
+  <section id="runs" class="card"><h2>Aufzeichnungen</h2><div class="scroll"></div><div id="more"></div></section>
+</main>
+<footer id="foot"></footer>
+<dialog id="copyFallback" aria-label="Text kopieren"><p>Der Browser erlaubt das Kopieren hier nicht. Der Text ist markiert: mit Strg+C kopieren.</p><textarea readonly aria-label="Text"></textarea><button type="button" class="btn">Schließen</button></dialog>
+<script id="wp-data" type="application/json">null</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("wp-data").textContent), M = D.meta, COURSE = M.kind === "course";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const titleHtml = (t) => esc(t).replace(/\d+-mal/g, (m) => `<span class="nw">${m}</span>`);
+const MIN = 60000, DAY = 1440 * MIN;
+const SEV = [["●", "normal"], ["▲", "auffällig"], ["◆", "kritisch"]];
+const sevHtml = (s) => `<span class="sev${s}"><i class="sym" aria-hidden="true">${SEV[s][0]}</i> ${SEV[s][1]}</span>`;
+const pad = (n) => String(n).padStart(2, "0");
+// times are shown in the local time of the server: the offset travels with every time
+const local = (t, off) => new Date(t + (off || 0) * MIN);
+const hm = (t, off) => { const d = local(t, off); return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; };
+const day = (t, off) => { const d = local(t, off); return `${pad(d.getUTCDate())}.${pad(d.getUTCMonth() + 1)}.`; };
+const date = (t, off) => day(t, off) + local(t, off).getUTCFullYear();
+const dayNo = (t, off) => Math.floor((t + (off || 0) * MIN) / DAY);
+const MANY = dayNo(M.from, M.offsetFrom) !== dayNo(M.to, M.offsetTo);
+const when = (t, off) => (MANY ? day(t, off) + " " : "") + hm(t, off);
+const range = (a, b, off) => { const x = when(a, off), y = hm(b, off); return hm(a, off) === y && b - a < DAY ? x : `${x}–${y}`; };
+const num = (v) => v == null ? "–" : v.toLocaleString("de-DE", { maximumFractionDigits: Math.abs(v) < 10 ? 1 : 0 });
+const INC = new Map(D.incidents.map((i) => [i.id, i])), REL = D.relations, NAMES = D.servers.map((s) => s.name);
+const names = (list) => list.map((s) => NAMES[s]).join(", ");
+// the relations an incident takes part in, in their order
+const relsOf = new Map(D.incidents.map((i) => [i.id, []]));
+REL.forEach((r, k) => r.times.forEach((t) => t.ids.forEach((id) => relsOf.get(id).push(k))));
+
+// ---------- head and situation ----------
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+$("title").textContent = COURSE ? `Verlauf – ${M.server}, ${count(M.recordings, "Aufzeichnung", "Aufzeichnungen")}` : `Vergleich – ${M.servers} Server, ${M.recordings} Aufzeichnungen`;
+if (M.simulated) $("title").textContent += " (simulierte Daten)";
+document.title = "WorkerPerf – " + $("title").textContent;
+$("subtitle").textContent = `${date(M.from, M.offsetFrom)} ${hm(M.from, M.offsetFrom)} bis ${MANY ? date(M.to, M.offsetTo) + " " : ""}${hm(M.to, M.offsetTo)} · ${M.lengthText} ${COURSE ? "gemessen" : "auf allen Servern gemessen"}`;
+if (M.mask) { $("maskInfo").hidden = false; $("maskInfo").textContent = `Namen ersetzt (Maskierung: ${M.mask})`; }
+const STATE = { red: ["crit", 2], yellow: ["warn", 1] }[D.lagebild.state] || ["good", 0];
+$("band").classList.add(STATE[0]);
+$("bandText").innerHTML = `<i class="sym sev${STATE[1]}" aria-hidden="true">${esc(D.lagebild.symbol)}</i> <span class="vh">${esc(D.lagebild.word)}: </span>${esc(D.lagebild.text)}`;
+if (D.notes.length) { $("notes").hidden = false; $("notes").innerHTML = D.notes.map((n) => `<li>${n.kind === "warn" ? '<i class="sym sev1" aria-hidden="true">▲</i> ' : ""}${esc(n.text)}</li>`).join(""); }
+$("foot").textContent = `Erzeugt am ${date(M.generated, M.offsetTo)} um ${hm(M.generated, M.offsetTo)} Uhr. Ein Zusammenhang ist ein Hinweis, wo zu suchen ist; geprüft wird die Ursache mit dem ersten Schritt.`;
+
+// ---------- time axis ----------
+// Several servers: the common segments one after the other, a narrow hatched gap between them. One server: a line for each day
+// on the clock time of the day, so equal times stand under each other; hours no day has measured are left out as well.
+const LANES = D.lanes.map((l) => {
+  const spans = D.segments.map((s) => ({ a: s.from + s.offsetMin * MIN, b: s.to + s.offsetMin * MIN }));
+  if (!COURSE) return { ...l, spans, inc: D.incidents.filter((i) => i.server === l.server) };
+  const no = l.dayNo = Date.UTC(...l.label.split(".").reverse().map((v, k) => k === 1 ? v - 1 : +v)) / DAY;
+  const cut = spans.map((s) => ({ a: Math.max(s.a, no * DAY) - no * DAY, b: Math.min(s.b, (no + 1) * DAY) - no * DAY })).filter((s) => s.b > s.a);
+  return { ...l, spans: cut, inc: D.incidents.filter((i) => i.start + i.offsetMin * MIN < (no + 1) * DAY && i.end + i.offsetMin * MIN >= no * DAY) };
+});
+// the pieces of the axis: from, to in the local time of the line
+const PIECES = !COURSE ? LANES[0].spans : LANES.flatMap((l) => l.spans).sort((p, q) => p.a - q.a).reduce((out, s) => {
+  const z = out[out.length - 1]; if (z && s.a - z.b < 30 * MIN) z.b = Math.max(z.b, s.b); else out.push({ ...s }); return out;
+}, []);
+let W = 0, focusId = null;
+function axis(pw) {
+  const gap = PIECES.length > 1 ? Math.min(12, pw * 0.25 / (PIECES.length - 1)) : 0, sum = PIECES.reduce((n, p) => n + p.b - p.a, 0), k = (pw - gap * (PIECES.length - 1)) / Math.max(1, sum);
+  let x = 0; const at = PIECES.map((p) => { const q = { ...p, x, w: (p.b - p.a) * k }; x += q.w + gap; return q; });
+  const X = (t) => { let q = at[0]; for (const p of at) if (t >= p.a) q = p; return q.x + Math.max(0, Math.min(q.w, (t - q.a) * k)); };
+  // where a time begins: one between two pieces belongs to the later one
+  const X0 = (t) => { const q = at.find((p) => p.b > t) || at[at.length - 1]; return q.x + Math.max(0, Math.min(q.w, (t - q.a) * k)); };
+  const step = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 7200, 14400].map((m) => m * MIN).find((s) => s * k >= 70) || 28800 * MIN;
+  return { at, gap, k, X, X0, step };
+}
+function drawTimeline(force) {
+  const host = $("timeline"), css = getComputedStyle(host), room = parseFloat(css.getPropertyValue("--tl-l")) || 0, pw = Math.max(160, host.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - room);
+  if (!force && pw === W) return;
+  W = pw;
+  const A = axis(pw), clock = (t) => { const d = new Date(t); return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; }, dm = (t) => { const d = new Date(t); return `${pad(d.getUTCDate())}.${pad(d.getUTCMonth() + 1)}.`; };
+  const ticks = [], lines = [];
+  let end = -1, last = null;                                                 // labels never overlap
+  for (const p of A.at) {
+    const many = !COURSE && MANY, text = (many && dm(p.a) !== last ? dm(p.a) + " " : "") + clock(p.a), w = text.length * 6.6 + 8;
+    if (p.x > end && p.x + w <= pw + 1) { ticks.push({ x: p.x, text, first: true }); end = p.x + w; last = dm(p.a); }
+    for (let t = Math.ceil(p.a / A.step) * A.step; t < p.b; t += A.step) {
+      const x = A.X(t), whole = t % DAY === 0; lines.push(x);
+      const s = whole && many ? dm(t) : whole && COURSE && t === DAY ? "24:00" : A.step >= DAY ? dm(t) : clock(t), half = s.length * 3.3 + 5;
+      if (x - half > end && x + half <= pw) { ticks.push({ x, text: s }); end = x + half; }
+    }
+  }
+  const px = (v) => v.toFixed(1) + "px";
+  let h = `<div class="tl-row axis"><div class="tl-name"></div><div class="tl-track" aria-hidden="true">${ticks.map((t) => `<span class="tl-tick${t.first ? " first" : ""}" style="left:${px(t.x)}">${t.text}</span>`).join("")}</div></div>`;
+  LANES.forEach((l, li) => {
+    const shift = COURSE ? l.dayNo * DAY : 0;
+    const place = (i, bare) => {
+      const a = A.X0(i.start + i.offsetMin * MIN - shift), b = A.X(i.end + i.offsetMin * MIN - shift), rel = relsOf.get(i.id);
+      const text = bare ? "" : SEV[i.severity][0] + (rel.length ? " " + REL[rel[0]].label + (rel.length > 1 ? "+" : "") : ""), w = Math.min(pw, Math.max(b - a, bare ? 8 : 12 + text.length * 7.2));
+      return { i, text, bare, w, x: Math.max(0, Math.min(a, pw - w)) };
+    };
+    const pack = (bare) => {
+      const ends = [], list = l.inc.slice().sort((p, q) => (q.chronic - p.chronic) || p.start - q.start || p.id - q.id).map((i) => place(i, bare));
+      for (const m of list) { let n = ends.findIndex((e) => e + 2 <= m.x); if (n < 0) n = ends.push(0) - 1; ends[n] = m.x + m.w; m.lane = n; }
+      return { list, rows: Math.max(1, ends.length) };
+    };
+    let P = pack(false); if (P.rows > 6) P = pack(true);
+    const holes = [];                                                        // hatched: between the pieces, or what of the day is missing
+    A.at.slice(1).forEach((p) => holes.push([p.x - A.gap, p.x]));
+    if (COURSE) for (const p of A.at) {
+      const at = (t) => p.x + (t - p.a) * A.k; let x = p.a;
+      for (const q of l.spans.filter((q) => q.b > p.a && q.a < p.b).sort((q, z) => q.a - z.a)) { if (q.a > x) holes.push([at(x), at(q.a)]); x = Math.max(x, q.b); }
+      if (x < p.b) holes.push([at(x), at(p.b)]);
+    }
+    h += `<div class="tl-row lane"><div class="tl-name" title="${esc(l.label)}">${esc(l.label)}</div><div class="tl-track" data-lane="${li}" style="height:${P.rows * 24 + 6}px"><div class="tl-whens"></div>` +
+      lines.map((x) => `<i class="tl-hour" style="left:${px(x)}"></i>`).join("") + holes.filter(([a, b]) => b - a >= 1).map(([a, b]) => `<i class="tl-gap" style="left:${px(a)};width:${px(b - a)}"></i>`).join("") +
+      P.list.map((m) => { const rel = relsOf.get(m.i.id).map((k) => REL[k].label), say = `${SEV[m.i.severity][1]}: ${m.i.title}, ${l.label}, ${range(m.i.start, m.i.end, m.i.offsetMin)} Uhr${rel.length ? ", Zusammenhang " + rel.join(", ") : ""}`;
+        return `<button type="button" tabindex="-1" class="mark sev${m.i.severity}${m.bare ? " bare" : ""}${m.i.chronic ? " chronic" : ""}" data-id="${m.i.id}" style="left:${px(m.x)};width:${px(m.w)};top:${m.lane * 24 + 4}px" aria-label="${esc(say)}" title="${esc(say)}">${m.text}</button>`; }).join("") + "</div></div>";
+  });
+  const hatch = COURSE || PIECES.length > 1;
+  h += `<div id="legend"><span>${sevHtml(2)}</span><span>${sevHtml(1)}</span>${REL.length ? "<span>A gleichzeitig · B zu anderer Zeit wieder · C Dauerzustand</span>" : ""}${hatch ? `<span><i class="hatch"></i>${COURSE ? "nicht gemessen" : "nicht auf allen Servern gemessen, ausgelassen"}</span>` : ""}</div>`;
+  host.innerHTML = h; host._axis = A;
+  showChosen();
+}
+
+// ---------- what is chosen: a relation {rel} or an incident without one {inc} ----------
+let chosen = REL.length ? { rel: 0 } : null;
+const idsOf = (c) => c == null ? [] : c.rel != null ? REL[c.rel].times.flatMap((t) => t.ids) : [c.inc];
+function showChosen() {
+  const host = $("timeline"), on = new Set(idsOf(chosen)), A = host._axis;
+  host.classList.toggle("chosen", on.size > 0);
+  const marks = [...host.querySelectorAll(".mark")];
+  marks.forEach((m) => { m.classList.toggle("on", on.has(+m.dataset.id)); m.tabIndex = -1; });
+  const stop = marks.find((m) => +m.dataset.id === focusId) || marks.find((m) => m.classList.contains("on")) || marks[0]; if (stop) stop.tabIndex = 0;
+  // the times of the chosen relation run through every line, so what was quiet then can be seen as well
+  const times = chosen && chosen.rel != null && REL[chosen.rel].kind !== "lasting" ? REL[chosen.rel].times : [];
+  host.querySelectorAll(".tl-whens").forEach((box) => {
+    box.innerHTML = times.map((t) => { const s = COURSE ? dayNo(t.start, t.offsetMin) * DAY : 0, a = A.X0(t.start + t.offsetMin * MIN - s), b = A.X(t.end + t.offsetMin * MIN - s); return `<i class="tl-when" style="left:${a.toFixed(1)}px;width:${Math.max(4, b - a).toFixed(1)}px"></i>`; }).join("");
+  });
+  document.querySelectorAll(".rel").forEach((b) => b.setAttribute("aria-current", String(chosen != null && chosen.rel === +b.dataset.rel)));
+}
+function choose(c, how) {
+  chosen = c; const hash = c == null ? "" : c.rel != null ? "#" + REL[c.rel].label : "#V" + c.inc;
+  if (!(how && how.quiet)) try { history.replaceState(null, "", hash || location.pathname + location.search); } catch (e) { /* the page works without its address */ }
+  $("detail").innerHTML = c == null ? "" : (c.rel != null ? relationHtml(REL[c.rel], false) : incidentHtml(INC.get(c.inc))) + navHtml(c);
+  $("detail").hidden = c == null;
+  showChosen();
+  const entry = c && c.rel != null ? document.querySelector(`.rel[data-rel="${c.rel}"]`) : null, list = $("list");
+  if (entry && list.scrollHeight > list.clientHeight) { const e = entry.getBoundingClientRect(), l = list.getBoundingClientRect(); if (e.top < l.top) list.scrollTop -= l.top - e.top; else if (e.bottom > l.bottom) list.scrollTop += e.bottom - l.bottom; }
+  // where the parts stand under each other the choice shows itself
+  if (how && how.show && matchMedia("(max-width: 860px)").matches) { $("detail").scrollIntoView({ block: "start" }); $("detail").focus({ preventScroll: true }); }
+}
+const placeOf = (i) => COURSE ? "" : `<td class="w">${esc(NAMES[i.server])}</td>`;
+function relationHtml(r, paper) {
+  const val = new Map(r.values.map((v) => [v.incident, v.text]));
+  const rows = r.times.flatMap((t) => t.ids.map((id) => INC.get(id))).map((i) => `<tr><td class="t">${range(i.start, i.end, i.offsetMin)}</td>${placeOf(i)}<td class="w"><i class="sym sev${i.severity}" aria-hidden="true">${SEV[i.severity][0]}</i><span class="vh">${SEV[i.severity][1]}:</span> ${esc(i.title)}${i.edge ? '<span class="small">am Rand des Zeitraums abgeschnitten</span>' : ""}</td><td>${esc(val.get(i.id) || "")}</td></tr>`);
+  const also = r.also.map((id) => INC.get(id)), alsoHtml = also.length ? `<ul>${also.map((i) => { const l = relsOf.get(i.id); return `<li>${range(i.start, i.end, i.offsetMin)}${COURSE ? "" : " " + esc(NAMES[i.server])}: ${esc(i.title)}${l.length ? ` (${REL[l[0]].label})` : ""}</li>`; }).join("")}</ul>` : "";
+  const hasVal = r.values.some((v) => v.text);
+  return `<h2>${r.label} ${titleHtml(r.title)}</h2><p class="sure">${sevHtml(r.severity)} · Zusammenhang <b>${esc(r.certainty)}</b>: ${esc(r.reason)}</p>` +
+    `<div class="step"><b>Erster Schritt</b><p>${esc(r.check)}</p></div>` +
+    (r.common.length ? `<h3>Gemeinsam</h3><ul>${r.common.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : "") +
+    (r.rhythm ? `<h3>Rhythmus</h3><p>${esc(r.rhythm)}</p>` : "") +
+    `<h3>${COURSE ? "Wann" : "Wann und wo"}</h3><div class="scroll"><table class="times"><thead><tr><th>Zeit</th>${COURSE ? "" : "<th>Server</th>"}<th>Vorfall</th><th>${hasVal ? "Wert" : ""}</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>` +
+    (r.others.length ? `<h3>Übrige Server</h3><ul>${r.others.map((o) => `<li>${esc(NAMES[o.server])}: ${esc(o.text)}</li>`).join("")}</ul>` : "") +
+    (also.length ? `<h3>Zur selben Zeit außerdem</h3>${also.length > 4 && !paper ? `<details><summary>${also.length} weitere Vorfälle</summary>${alsoHtml}</details>` : alsoHtml}` : "");
+}
+function incidentHtml(i) {
+  return `<h2>${esc(i.title)}</h2><p class="sure">${sevHtml(i.severity)} · ${COURSE ? "" : esc(NAMES[i.server]) + ", "}${range(i.start, i.end, i.offsetMin)} Uhr · einzelner Vorfall ohne Zusammenhang</p>` +
+    (i.text ? `<p style="margin-top:10px">${esc(i.text)}</p>` : "") + (i.edge ? '<p class="sub">Am Rand des Zeitraums abgeschnitten.</p>' : "") + (i.check ? `<div class="step"><b>Erster Schritt</b><p>${esc(i.check)}</p></div>` : "");
+}
+function navHtml(c) {
+  if (c.rel == null) return "";
+  return `<div class="tools detail-nav"><button type="button" class="btn" data-go="-1"${c.rel === 0 ? " disabled" : ""}>Voriger</button><button type="button" class="btn" data-go="1"${c.rel === REL.length - 1 ? " disabled" : ""}>Nächster</button><button type="button" class="btn" data-copy>Diesen kopieren</button></div>`;
+}
+
+// ---------- list, figures, single incidents, recordings ----------
+$("listHead").textContent = `Zusammenhänge (${REL.length})`;
+$("list").innerHTML = REL.map((r, k) => `<li><button type="button" class="rel sev${r.severity}" data-rel="${k}"><span class="rel-top"><b>${r.label}</b> ${sevHtml(r.severity)} · ${esc(r.certainty)}</span><span class="rel-title">${titleHtml(r.title)}</span>` +
+  `<span class="rel-foot">${r.times.slice(0, 4).map((t) => when(t.start, t.offsetMin)).join(", ")}${r.times.length > 4 ? ` und ${r.times.length - 4} weitere` : ""}${COURSE ? "" : " · " + esc(names(r.servers))}</span></button></li>`).join("");
+$("listNone").hidden = REL.length > 0; $("list").hidden = REL.length === 0; $("cols").classList.toggle("empty", REL.length === 0);
+document.querySelector("#figures h2").textContent = COURSE ? "Tage im Vergleich" : "Server im Vergleich";
+document.querySelector("#figures .scroll").innerHTML = `<table><thead><tr><th>${COURSE ? "Tag" : "Server"}</th>${D.rows.map((r) => `<th>${esc(r.label)}<span class="goal">${r.goal ? "Soll: " + esc(r.goal) : "&nbsp;"}</span></th>`).join("")}</tr></thead><tbody>` +
+  LANES.map((l) => { const s = D.servers[l.server], size = !COURSE && s.cores ? `<span class="small">${s.cores} vCPU${s.ramGB ? `, ${num(s.ramGB)} GB` : ""}</span>` : "";
+    return `<tr><th scope="row">${esc(l.label)}${size}</th>` + D.rows.map((r) => { const v = l.rows.find((x) => x.id === r.id); if (!v || !v.measured) return '<td class="none">nicht gemessen</td>'; const u = r.unit ? " " + r.unit : "";
+      return `<td>${r.goal ? `<i class="sym sev${v.severity || 0}" aria-hidden="true">${SEV[v.severity || 0][0]}</i><span class="vh">${SEV[v.severity || 0][1]}:</span> ` : ""}Ø ${num(v.avg)}${u}<span class="small">max. ${num(v.max)}${u}</span></td>`; }).join("") + "</tr>"; }).join("") + "</tbody></table>";
+const singles = D.singles.map((id) => INC.get(id)).sort((a, b) => a.server - b.server || a.start - b.start);
+$("singles").hidden = !singles.length;
+document.querySelector("#singles p").textContent = COURSE ? "Ohne gemeinsames Merkmal mit einem anderen Vorfall." : "Ohne Zusammenhang mit einem anderen Vorfall: Die Ursache liegt eher auf diesem Server.";
+document.querySelector("#singles .scroll").innerHTML = `<table class="stack"><thead><tr>${COURSE ? "" : "<th>Server</th>"}<th>Zeit</th><th>Vorfall</th><th>Erster Schritt</th></tr></thead><tbody>` +
+  singles.map((i) => `<tr>${placeOf(i)}<td class="t">${range(i.start, i.end, i.offsetMin)}</td><td class="w"><i class="sym sev${i.severity}" aria-hidden="true">${SEV[i.severity][0]}</i><span class="vh">${SEV[i.severity][1]}:</span> ${esc(i.title)}${i.text ? `<span class="small">${esc(i.text)}</span>` : ""}</td><td class="w" data-h="Erster Schritt">${esc(i.check || "")}</td></tr>`).join("") + "</tbody></table>";
+const full = (t, off) => `${date(t, off)} ${hm(t, off)}`;
+document.querySelector("#runs .scroll").innerHTML = `<table class="stack"><thead><tr>${COURSE ? "" : "<th>Server</th>"}<th>Gemessen</th><th>Verwendet</th><th>Verworfen</th><th>Ordner und Befehl für den Einzelbericht</th></tr></thead><tbody>` +
+  D.runs.map((r, k) => `<tr>${COURSE ? "" : `<td class="w">${esc(r.server)}</td>`}<td class="t" data-h="Gemessen">${full(r.from, r.offsetFrom)} bis ${dayNo(r.from, r.offsetFrom) === dayNo(r.to, r.offsetTo) ? hm(r.to, r.offsetTo) : full(r.to, r.offsetTo)}</td><td class="t" data-h="Verwendet">${esc(r.usedText || "–")}</td><td class="t" data-h="Verworfen">${esc(r.droppedText || "–")}</td><td class="w">${esc(r.folder)}` +
+    (r.command ? `<div class="cmd"><code>${esc(r.command)}</code> <button type="button" class="btn small-btn" data-cmd="${k}">Befehl kopieren</button></div>` : "") + "</td></tr>").join("") + "</tbody></table>";
+$("more").innerHTML = (D.skipped.length ? `<h3>Ausgelassen</h3><ul>${D.skipped.map((s) => `<li>${esc(s.folder)}: ${esc(s.text)}</li>`).join("")}</ul>` : "") +
+  (D.sizingCommand ? `<h3>Größe des Servers über alle Aufzeichnungen</h3><p><code>${esc(D.sizingCommand)}</code> <button type="button" class="btn small-btn" data-cmd="size">Befehl kopieren</button></p>` : "");
+$("paper").innerHTML = REL.length ? "<h2>Zusammenhänge</h2>" + REL.map((r) => `<article>${relationHtml(r, true)}</article>`).join("") : "";
+
+// ---------- copying: the clipboard interface, the older copy command, the dialog with the text selected ----------
+const NAMED = !D.copy.anonymous;                                             // a masked report has one text only
+$("anonLabel").hidden = NAMED;
+const textOf = (c) => $("anon").checked && c.anonymous ? c.anonymous : c.named;
+function confirmCopy(b) { if (!b) return; if (!b.dataset.label) { b.dataset.label = b.textContent; b.style.minWidth = b.offsetWidth + "px"; } b.textContent = "Kopiert"; clearTimeout(b._t); b._t = setTimeout(() => { b.textContent = b.dataset.label; delete b.dataset.label; b.style.minWidth = ""; }, 1500); }
+function commandCopy(text) {
+  const f = document.createElement("textarea"), back = document.activeElement; f.className = "copy-field"; f.readOnly = true; f.value = text;
+  f.addEventListener("copy", (e) => { if (e.clipboardData) { e.clipboardData.setData("text/plain", text); e.preventDefault(); } });
+  document.body.appendChild(f); f.focus({ preventScroll: true }); f.select();
+  let done = false; try { done = !!document.execCommand("copy"); } catch (e) { done = false; }
+  f.remove(); if (back && back.focus) back.focus({ preventScroll: true }); return done;
+}
+const dialog = $("copyFallback");
+dialog.querySelector("button").addEventListener("click", () => { if (dialog.close) dialog.close(); else dialog.removeAttribute("open"); });
+function copyText(text, b) {
+  if (!text) return;
+  const older = () => { if (commandCopy(text)) { confirmCopy(b); return; } const f = dialog.querySelector("textarea"); f.value = text; if (dialog.showModal) dialog.showModal(); else dialog.setAttribute("open", ""); f.focus(); f.select(); };
+  let p = null; try { if (navigator.clipboard && navigator.clipboard.writeText) p = navigator.clipboard.writeText(text); } catch (e) { p = null; }
+  if (p && p.then) p.then(() => confirmCopy(b), older); else older();
+}
+
+// ---------- events ----------
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.id === "copyAll") copyText(textOf(D.copy), b);
+  else if (b.dataset.copy != null) copyText(textOf(REL[chosen.rel].copy), b);
+  else if (b.dataset.cmd) copyText(b.dataset.cmd === "size" ? D.sizingCommand : D.runs[+b.dataset.cmd].command, b);
+  else if (b.dataset.rel) choose({ rel: +b.dataset.rel }, { show: true });
+  else if (b.dataset.go) { choose({ rel: chosen.rel + +b.dataset.go }, { show: true }); const n = document.querySelector(`[data-go="${b.dataset.go}"]`); if (n && !n.disabled) n.focus({ preventScroll: true }); }
+  else if (b.dataset.id) pick(+b.dataset.id);
+});
+// a mark opens its relation; pressed again, the next one the incident takes part in
+function pick(id) {
+  focusId = id; const list = relsOf.get(id);
+  if (!list.length) choose({ inc: id }, { show: true });
+  else { const at = chosen && chosen.rel != null ? list.indexOf(chosen.rel) : -1; choose({ rel: list[(at + 1) % list.length] }, { show: true }); }
+}
+document.addEventListener("keydown", (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const el = document.activeElement, move = (list, by) => { const n = list[Math.max(0, Math.min(list.length - 1, list.indexOf(el) + by))]; if (n) { n.focus(); e.preventDefault(); } return n; };
+  if (el && el.classList.contains("rel") && (e.key === "ArrowDown" || e.key === "ArrowUp")) { const n = move([...document.querySelectorAll(".rel")], e.key === "ArrowDown" ? 1 : -1); if (n) choose({ rel: +n.dataset.rel }); }
+  else if (el && el.classList.contains("mark")) {
+    const lane = [...el.parentElement.querySelectorAll(".mark")].sort((a, b) => parseFloat(a.style.left) - parseFloat(b.style.left)), lanes = [...document.querySelectorAll(".lane .tl-track")];
+    let n = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") n = move(lane, e.key === "ArrowRight" ? 1 : -1);
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {                 // the nearest mark of the next line that has one
+      const by = e.key === "ArrowDown" ? 1 : -1, x = parseFloat(el.style.left);
+      for (let k = lanes.indexOf(el.parentElement) + by; k >= 0 && k < lanes.length && !n; k += by) n = [...lanes[k].querySelectorAll(".mark")].sort((a, b) => Math.abs(parseFloat(a.style.left) - x) - Math.abs(parseFloat(b.style.left) - x))[0];
+      if (n) n.focus(); e.preventDefault();
+    }
+    if (n) { el.tabIndex = -1; n.tabIndex = 0; focusId = +n.dataset.id; }
+  }
+});
+function fromAddress() {
+  const h = location.hash.slice(1), k = REL.findIndex((r) => r.label === h), id = /^V\d+$/.test(h) ? +h.slice(1) : 0;
+  choose(k >= 0 ? { rel: k } : INC.has(id) && !relsOf.get(id).length ? { inc: id } : REL.length ? { rel: 0 } : null, { quiet: true });
+}
+window.addEventListener("hashchange", fromAddress);
+drawTimeline(true); fromAddress();
+if (window.ResizeObserver) new ResizeObserver(() => drawTimeline()).observe($("timeline")); else window.addEventListener("resize", () => drawTimeline());
+// paper has its own width; the axis is drawn for it and again for the window afterwards
+if (window.matchMedia) { const p = matchMedia("print"); if (p.addEventListener) p.addEventListener("change", () => drawTimeline(true)); }
+</script>
+</body>
+</html>

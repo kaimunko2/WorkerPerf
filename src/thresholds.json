@@ -193,5 +193,13 @@
     "critFreePct": 10,
     "critFreeGB": 2,
     "groupMinutes": 30
+  },
+  "group": {
+    "togetherSeconds": 30,
+    "gapSeconds": 60,
+    "shortMinutes": 10,
+    "clockMinutes": 2,
+    "dayMinutes": 5,
+    "distancePct": 10
   }
 }

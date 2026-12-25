@@ -636,6 +636,8 @@ function Get-WorkerPerfRunAnalysis {
 function Get-WorkerPerfRunServer([string]$Path) {
     # The head of a recording from its meta.json only: @{ Path; Server; StartMs; OffsetMinutes; HealthOnly }.
     $metaPath = Join-Path $Path 'meta.json'
+    # as the reader takes it: after a kill between delete and move only the complete temporary file exists
+    if (-not (Test-Path -LiteralPath $metaPath -PathType Leaf) -and (Test-Path -LiteralPath ($metaPath + '.tmp') -PathType Leaf)) { $metaPath = $metaPath + '.tmp' }
     if (-not (Test-Path -LiteralPath $metaPath -PathType Leaf)) { throw "Die Aufzeichnung '$Path' hat keine meta.json; ist es ein Aufzeichnungsordner?" }
     $meta = ConvertFrom-WorkerPerfJsonFile $metaPath
     $startMs = [long]0; $offset = 0.0

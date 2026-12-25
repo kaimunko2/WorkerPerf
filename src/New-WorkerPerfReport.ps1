@@ -26,11 +26,16 @@
     "Einordnung", the copy text carries it, and the expert view has the tiles of the strongest core, the busy cores
     and the performance share. Several recordings of one server are compared by New-WorkerPerfSizingReport.ps1.
 
+    A folder with several recordings (directly or one level deeper) gets one report that compares them: the time all
+    servers have measured, or the whole course when the recordings are of one server, and what the incidents have in
+    common. -FocusUser, -ReportedTime and -TopProcesses apply to a single recording only. With one recording in the
+    folder the report is the one of that recording.
+
     Thresholds and roles are read at analysis time: a capture can be re-evaluated with changed
     files. Runs on Windows PowerShell 5.1 and PowerShell 7 (any platform).
 
 .PARAMETER Path
-    Capture folder (contains meta.json, ticks.csv, snapshots.csv, ...).
+    Capture folder (contains meta.json, ticks.csv, snapshots.csv, ...), or a folder with several of them.
 
 .PARAMETER OutFile
     Target file. Default: <Path>\report.html
@@ -115,7 +120,10 @@ param(
     [datetime]$ReportedTime,
     [ValidateRange(10, 2000)][int]$TopProcesses = 150,
     [ValidateSet('Personen', 'Alles')][string]$Mask,
-    [string]$MaskMapFile
+    [string]$MaskMapFile,
+    # only for the comparison of several recordings (WorkerPerf.Group.ps1), which calls this script for each of them: the
+    # evaluated recording goes into this list and no report is written
+    [Parameter(DontShow = $true)][object]$GroupSink
 )
 
 # Where AppLocker or WDAC puts the console into ConstrainedLanguage, .NET types fail with errors that do not name
@@ -143,6 +151,8 @@ $nan = [double]::NaN
 . (Join-Path $PSScriptRoot 'WorkerPerf.Mask.ps1')
 # the JSON writer of the report data and the writing of the page (shared with the sizing report)
 . (Join-Path $PSScriptRoot 'WorkerPerf.Page.ps1')
+# the comparison of several recordings of a folder
+. (Join-Path $PSScriptRoot 'WorkerPerf.Group.ps1')
 # The level in the spelling of the set (ValidateSet takes any case), as the report data carries it.
 if ($Mask) {
     if ($Mask -eq 'Alles') { $Mask = 'Alles' } else { $Mask = 'Personen' }
@@ -647,6 +657,36 @@ function Complete-Report($Data, [string]$Done, [string[]]$Details = @()) {
 $timer = [Diagnostics.Stopwatch]::StartNew()
 if (-not (Test-Path -LiteralPath $Path -PathType Container)) { throw "Aufzeichnungsordner '$Path' nicht gefunden." }
 $Path = (Resolve-Path -LiteralPath $Path).Path
+if (-not (Test-WorkerPerfGroupRun $Path)) {
+    # a folder with recordings: one of them gives its report as always, several are compared
+    $groupThresholds = $ThresholdFile
+    if (-not $groupThresholds) { $groupThresholds = Join-Path $PSScriptRoot 'thresholds.json' }
+    $groupSettings = Read-WorkerPerfGroupSettings $groupThresholds
+    $groupRuns = @(Find-WorkerPerfGroupRuns -Path $Path -GapMs $groupSettings.GapMs)
+    if ($groupRuns.Count -eq 0) { throw "Ordner '$Path' enthaelt keine Aufzeichnung (meta.json fehlt), auch nicht eine Ebene tiefer." }
+    $groupUsed = @($groupRuns | Where-Object { $_.Reason -eq '' })
+    # without a measurement: a single quick run gives its health report, a single damaged recording its own message
+    if ($groupUsed.Count -eq 0 -and $groupRuns.Count -gt 1) { throw "Ordner '$Path' enthaelt $($groupRuns.Count) Aufzeichnungen, aber keine mit einer lesbaren Messung." }
+    $groupReasons = @{ quick = 'Schnelllauf ohne Messung'; meta = 'meta.json fehlt oder ist nicht lesbar'; ticks = 'keine lesbare Messung (ticks.csv)' }
+    if ($groupRuns.Count -gt 1) { foreach ($r in $groupRuns) { if ($r.Reason) { Write-Host ('Ausgelassen: {0} ({1})' -f $r.Folder, $groupReasons[$r.Reason]) } } }
+    if ($groupUsed.Count -gt 1) {
+        $refused = New-Object System.Collections.Generic.List[string]
+        foreach ($name in 'FocusUser', 'ReportedTime', 'TopProcesses') { if ($PSBoundParameters.ContainsKey($name)) { $refused.Add('-' + $name) } }
+        if ($refused.Count -gt 0) { throw ('{0} gilt nur fuer eine Aufzeichnung; im Ordner liegen {1}. Bitte -Path auf eine von ihnen setzen.' -f [string]::Join(', ', $refused.ToArray()), $groupUsed.Count) }
+        $groupFiles = [ordered]@{}
+        foreach ($name in 'ThresholdFile', 'RoleFile', 'GuidanceFile', 'SizingFile', 'AppsFile', 'HealthFile') {
+            if ($PSBoundParameters.ContainsKey($name) -and $PSBoundParameters[$name]) { $groupFiles[$name] = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath([string]$PSBoundParameters[$name]) }
+        }
+        if (-not $OutFile) { $OutFile = Join-Path $Path 'report.html' }
+        if (-not $RoleFile) { $RoleFile = Join-Path $PSScriptRoot 'roles.json' }
+        if ($MaskMapFile) { $MaskMapFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($MaskMapFile) }
+        New-WorkerPerfGroupReport -ScriptPath $PSCommandPath -Runs $groupRuns -OutFile $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutFile) `
+            -From $From -To $To -Files $groupFiles -ThresholdFile $groupThresholds -RoleFile $RoleFile -Settings $groupSettings -Mask $Mask -MaskMapFile $MaskMapFile
+        return
+    }
+    if ($groupUsed.Count -eq 1) { $Path = [string]$groupUsed[0].Path } else { $Path = [string]$groupRuns[0].Path }
+    Write-Host ('Aufzeichnung: {0}' -f $Path)
+}
 if (-not $OutFile) { $OutFile = Join-Path $Path 'report.html' }
 if (-not $ThresholdFile) { $ThresholdFile = Join-Path $PSScriptRoot 'thresholds.json' }
 if (-not $RoleFile) { $RoleFile = Join-Path $PSScriptRoot 'roles.json' }
@@ -1566,6 +1606,11 @@ $captureInc = @($data['incidents'])
 $beforeInc = @($data['before']['incidents'])
 $allInc = @($captureInc + $beforeInc)
 $factsOf = Add-ReportIncidentGuide -Incidents $allInc -Data $data
+if ($null -ne $GroupSink) {
+    # the comparison of several recordings needs the incidents with their guidance and the figures, not the page
+    $GroupSink.Add(@{ Data = $data; SollIst = $sollIst; Series = $series; Findings = $findings; Model = $model })
+    return
+}
 # rank: 1-based in its own list; the capture's incidents by importance, the lookback's by time
 $order = [int[]]@(Get-WorkerPerfIncidentRanking -Incidents $captureInc)
 $incById = @{}

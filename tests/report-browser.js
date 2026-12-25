@@ -4030,12 +4030,144 @@ async function checkHealthSkip(browser, dir, scheme) {
   await s.page.close();
 }
 
+// ---------- comparison of several recordings ----------
+const groupTag = '<script id="wp-data" type="application/json">';
+// a copy of a comparison with changed data
+function groupCopy(dir, from, to, change) {
+  const src = fs.readFileSync(path.join(dir, from), 'utf8'), i = src.indexOf(groupTag) + groupTag.length, j = src.indexOf('</script>', i), d = JSON.parse(src.slice(i, j));
+  change(d); const file = path.join(dir, to); fs.writeFileSync(file, src.slice(0, i) + JSON.stringify(d).replace(/</g, '\\u003c') + src.slice(j)); return file;
+}
+const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+async function checkGroup(browser, dir, scheme) {                   // Vergleich: Lagebild, Zeitachse, Liste, Auswahl
+  const { page, D } = await open(browser, path.join(dir, 'group.html'), scheme);
+  ok(page.errors.length === 0 && page.requests.every((u) => u.startsWith('file:')), 'ohne Skriptfehler und Anfragen: ' + page.errors.join(' | '));
+  const head = await page.locator('header').innerText();
+  ok(head.includes('Vergleich – 3 Server, 3 Aufzeichnungen (simulierte Daten)') && head.includes(hhmm(D.meta.from, 0) + ' bis ' + hhmm(D.meta.to, 0)) && head.includes('50 min auf allen Servern gemessen'), 'Kopf: Server, Zeitraum, Dauer');
+  ok((await page.locator('#bandText').innerText()).includes(D.lagebild.text) && await page.locator('#band.crit #bandText .sym.sev2').count() === 1, 'Lagebild mit Zeichen und Farbe der Schwere');
+  ok(await page.locator('#notes li').count() === D.notes.length, 'alle Hinweise');
+  ok(await page.locator('.lane').count() === 3 && await page.locator('.mark').count() === D.incidents.length, 'eine Zeile je Server, jeder Vorfall eine Marke');
+  // marks of one lane do not cover each other and lie inside the axis
+  const bad = await page.evaluate(() => [...document.querySelectorAll('.lane .tl-track')].filter((t) => { const T = t.getBoundingClientRect(), m = [...t.querySelectorAll('.mark')].map((x) => x.getBoundingClientRect());
+    return m.some((a, i) => a.left < T.left - 1 || a.right > T.right + 1 || a.bottom > T.bottom + 1 || m.some((b, k) => k > i && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5)); }).length);
+  ok(bad === 0, 'Marken ueberdecken sich nicht');
+  ok(await page.locator('.rel').count() === D.relations.length, 'Liste: jeder Zusammenhang');
+  // chosen at the start: the first; the list, the marks and the address go together
+  const chosenIs = async (k, how) => {
+    const r = D.relations[k], t = await page.locator('#detail').innerText(), on = await page.locator('.mark.on').evaluateAll((m) => m.map((x) => +x.dataset.id).sort((a, b) => a - b));
+    ok(t.includes(r.label + ' ' + r.title) && t.includes(r.certainty) && t.includes(r.reason) && t.includes(r.check), how + ': Titel, Sicherheit, Beleg und erster Schritt');
+    ok(JSON.stringify(on) === JSON.stringify(r.times.flatMap((x) => x.ids).sort((a, b) => a - b)), how + ': genau seine Vorfaelle sind hervorgehoben');
+    ok(await page.locator('.rel[aria-current="true"]').count() === 1 && await page.locator(`.rel[data-rel="${k}"][aria-current="true"]`).count() === 1, how + ': in der Liste gewaehlt');
+  };
+  await chosenIs(0, 'am Anfang');
+  const share = D.relations[0], rows = await page.locator('#detail table.times tbody tr').allInnerTexts();
+  ok(rows.length === 3 && rows.every((x) => x.includes('82 ms')) && rows[2].includes('VDA03'), 'Tabelle: Zeit, Server, Wert');
+  await page.locator('.rel[data-rel="3"]').click(); await chosenIs(3, 'Klick in der Liste');
+  ok(new URL(page.url()).hash === '#' + D.relations[3].label, 'Adresse nennt den Zusammenhang');
+  await page.keyboard.press('ArrowDown'); await chosenIs(4, 'Pfeiltaste');
+  await page.locator('[data-go="1"]').click(); await chosenIs(5, 'Naechster');
+  ok(await page.evaluate(() => document.activeElement.dataset.go) === '1', 'der Knopf behaelt den Fokus');
+  // a mark: its relation, pressed again the next one it takes part in; the arrow keys go from mark to mark
+  const two = D.incidents.find((i) => D.relations.filter((r) => r.times.some((t) => t.ids.includes(i.id))).length === 2), its = D.relations.map((r, k) => [r, k]).filter(([r]) => r.times.some((t) => t.ids.includes(two.id))).map(([, k]) => k);
+  await page.locator(`.mark[data-id="${two.id}"]`).click(); await chosenIs(its[0], 'Klick auf eine Marke'); await page.locator(`.mark[data-id="${two.id}"]`).click(); await chosenIs(its[1], 'noch ein Klick');
+  ok(await page.locator('.mark[tabindex="0"]').count() === 1, 'die Zeitachse ist ein Halt der Tabulatortaste');
+  await page.locator(`.mark[data-id="${two.id}"]`).focus(); const lane = () => page.evaluate(() => [document.activeElement.className.includes('mark'), document.activeElement.parentElement.dataset.lane, document.activeElement.dataset.id]);
+  const a = await lane(); await page.keyboard.press('ArrowRight'); const b = await lane(); await page.keyboard.press('ArrowDown'); const c = await lane();
+  ok(b[0] && b[1] === a[1] && b[2] !== a[2] && c[0] && +c[1] === +a[1] + 1, 'Pfeiltasten auf der Zeitachse');
+  await page.keyboard.press('Enter'); ok(await page.locator(`.mark.on[data-id="${c[2]}"]`).count() === 1, 'Eingabetaste waehlt');
+  // an incident without a relation
+  const one = D.incidents.find((i) => i.id === D.singles[0]);
+  await page.locator(`.mark[data-id="${one.id}"]`).click();
+  const t1 = await page.locator('#detail').innerText(); ok(t1.includes(one.title) && t1.includes('einzelner Vorfall ohne Zusammenhang') && await page.locator('.rel[aria-current="true"]').count() === 0, 'einzelner Vorfall');
+  ok((await page.locator('#singles').innerText()).includes(one.title), 'einzelne Vorfaelle je Server');
+  ok(await page.locator('#figures tbody tr').count() === 3 && (await page.locator('#figures').innerText()).includes('Soll: unter 75 %'), 'Server im Vergleich mit Soll');
+  const runs = await page.locator('#runs').innerText(); ok(D.runs.every((r) => runs.includes(r.folder) && runs.includes(r.command)) && D.skipped.every((s) => runs.includes(s.folder) && runs.includes(s.text)), 'Aufzeichnungen, Befehle, Ausgelassenes');
+  // the address leads back to the choice
+  await page.goto('file://' + path.join(dir, 'group.html') + '#' + share.label); await page.reload(); await chosenIs(0, 'Adresse');
+  // colours of text on their ground
+  const inks = await page.evaluate(() => ['.sub', '#notes li', '.rel-foot', '.goal', '.tl-tick', '.sure', 'footer'].map((q) => { const e = document.querySelector(q); let g = e; while (getComputedStyle(g).backgroundColor === 'rgba(0, 0, 0, 0)') g = g.parentElement; return [q, getComputedStyle(e).color, getComputedStyle(g).backgroundColor]; }));
+  for (const [q, f, g] of inks) ok(contrast(f, g) >= 4.5, 'Kontrast ' + q + ' ' + contrast(f, g).toFixed(2));
+  await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(100);
+  ok(await noOverflow(page), 'Telefon: nichts ragt hinaus');
+  await page.locator('.rel[data-rel="5"]').click(); await page.waitForTimeout(100);
+  ok(await page.evaluate(() => { const r = document.getElementById('detail').getBoundingClientRect(); return r.top > -20 && r.top < innerHeight / 2; }), 'Telefon: die Wahl zeigt sich');
+  await page.setViewportSize({ width: 768, height: 1000 }); ok(await noOverflow(page), 'Tablett: nichts ragt hinaus');
+  await page.close();
+}
+async function checkGroupCourse(browser, dir, scheme) {             // Verlauf eines Servers: eine Zeile je Tag, gleiche Uhrzeit untereinander
+  const { page, D } = await open(browser, path.join(dir, 'group-course.html'), scheme);
+  ok(page.errors.length === 0, 'ohne Skriptfehler: ' + page.errors.join(' | '));
+  ok((await page.locator('h1').innerText()) === 'Verlauf – VDA01, 2 Aufzeichnungen (simulierte Daten)' && (await page.locator('.tl-name').allInnerTexts()).filter(Boolean).join() === '24.12.2026,25.12.2026,26.12.2026', 'Kopf und Zeilen');
+  ok((await page.locator('#figures h2').innerText()) === 'Tage im Vergleich' && await page.locator('#detail th', { hasText: 'Server' }).count() === 0, 'ohne Spalte Server');
+  // the state of the second recording runs over midnight: a mark on both days
+  const long = D.incidents.filter((i) => i.chronic).pop();
+  ok(await page.locator(`.mark[data-id="${long.id}"]`).count() === 2, 'ueber Mitternacht: an beiden Tagen');
+  // every mark lies in the measured part of its line
+  const out = await page.evaluate(() => [...document.querySelectorAll('.lane .tl-track')].flatMap((t) => { const g = [...t.querySelectorAll('.tl-gap')].map((x) => x.getBoundingClientRect()); return [...t.querySelectorAll('.mark')].filter((m) => { const r = m.getBoundingClientRect(); return g.some((x) => r.left + 1 > x.left && r.left + 1 < x.right); }).map((m) => m.title); }));
+  ok(out.length === 0, 'Marken beginnen in der gemessenen Zeit: ' + out.join(' | '));
+  ok((await page.locator('#legend').innerText()).includes('nicht gemessen') && (await page.locator('#more').innerText()).includes('New-WorkerPerfSizingReport.ps1'), 'Legende, Befehl fuer die Groesse');
+  // two days with the same hours: their marks stand under each other
+  const file = groupCopy(dir, 'group-course.html', 'group-same.html', (d) => {
+    const day = 86400000, seg = d.segments[0], first = d.incidents.filter((i) => i.start < seg.to), max = Math.max(...d.incidents.map((i) => i.id));
+    d.segments = [seg, { ...seg, from: seg.from + day, to: seg.to + day }]; d.lanes = d.lanes.slice(0, 2);
+    d.incidents = first.concat(first.map((i) => ({ ...i, id: i.id + max, start: i.start + day, end: i.end + day }))); d.relations = []; d.singles = d.incidents.map((i) => i.id);
+  });
+  const s = await open(browser, file, scheme);
+  const lefts = await s.page.locator('.lane .tl-track').evaluateAll((l) => l.map((t) => [...t.querySelectorAll('.mark')].map((m) => m.style.left).join()));
+  ok(s.page.errors.length === 0 && lefts.length === 2 && lefts[0] === lefts[1] && lefts[0].length > 0, 'gleiche Uhrzeiten untereinander');
+  ok(await s.page.locator('#listNone').isVisible() && !(await s.page.locator('#detail').isVisible()), 'ohne Zusammenhang: ein Satz statt einer leeren Liste');
+  await s.page.close(); await page.close();
+}
+async function checkGroupStates(browser, dir, scheme) {             // Vergleich: nichts gefunden, viele Server und Vorfaelle, lange Namen, Luecken, maskiert
+  const none = await open(browser, groupCopy(dir, 'group.html', 'group-none.html', (d) => { d.incidents = []; d.relations = []; d.singles = []; d.notes = []; d.lagebild = { state: 'green', symbol: '●', word: 'unauffällig', text: 'Keine Vorfälle.' }; }), scheme);
+  ok(none.page.errors.length === 0 && await none.page.locator('#band.good').count() === 1 && !(await none.page.locator('#singles').isVisible()) && !(await none.page.locator('#notes').isVisible()), 'ohne Vorfaelle');
+  await none.page.close();
+  const name = 'SEHRLANGERSERVERNAMEOHNETRENNUNG' + 'X'.repeat(60) + '<b>&"';
+  const big = await open(browser, groupCopy(dir, 'group.html', 'group-big.html', (d) => {
+    const n = d.incidents.length, h = 3600000; d.servers = []; d.lanes = d.lanes.slice(0, 1); const lane = d.lanes[0], inc = []; d.lanes = [];
+    for (let s = 0; s < 12; s++) { d.servers.push({ name: name + s, cores: 8, ramGB: 64 }); d.lanes.push({ ...lane, label: name + s, server: s }); for (let k = 0; k < 40; k++) inc.push({ ...d.incidents[k % n], id: s * 40 + k + 1, server: s, start: d.meta.from + k * 60000, end: d.meta.from + k * 60000 + 90000, title: name }); }
+    d.incidents = inc; d.segments = [0, 1, 2].map((k) => ({ from: d.meta.from + k * 30 * h, to: d.meta.from + k * 30 * h + h, offsetMin: 0 })); d.meta.to = d.segments[2].to;
+    d.relations = d.relations.map((r, k) => ({ ...r, title: name, common: [name], check: name, servers: [0, 1], times: [{ ...r.times[0], servers: [0, 1], ids: [k + 1, k + 41] }], values: [], also: [2, 3, 4, 5, 6, 7].map((x) => x + 80) }));
+    d.singles = inc.slice(100).map((i) => i.id); d.runs.forEach((r) => { r.folder = name; r.server = name; r.command = name; });
+  }), scheme);
+  ok(big.page.errors.length === 0 && await big.page.locator('.mark.bare').count() === 480, 'viele Vorfaelle: Marken ohne Text');
+  ok(await big.page.locator('.lane').first().locator('.tl-gap').count() === 2 && (await big.page.locator('#legend').innerText()).includes('nicht auf allen Servern gemessen'), 'Luecken zwischen den Abschnitten');
+  ok(await big.page.locator('#detail details').count() === 1 && await big.page.locator('#detail b b').count() === 0, 'viele weitere Vorfaelle eingeklappt; Namen bleiben Text');
+  for (const w of [1400, 900, 390]) { await big.page.setViewportSize({ width: w, height: 900 }); await big.page.waitForTimeout(80); ok(await noOverflow(big.page), 'lange Namen bei ' + w); }
+  const labels = await big.page.locator('.tl-tick').evaluateAll((l) => l.map((x) => x.getBoundingClientRect())); ok(labels.every((r, k) => !k || r.left >= labels[k - 1].right - 1), 'Zeiten ueberdecken sich nicht');
+  await big.page.close();
+  const m = await open(browser, path.join(dir, 'group-masked.html'), scheme), t = await m.page.locator('body').innerText();
+  ok(m.page.errors.length === 0 && t.includes('Namen ersetzt (Maskierung: Alles)') && !/VDA0|fs01|ora01/i.test(t) && !(await m.page.locator('#anonLabel').isVisible()), 'maskiert: kein Name, keine Wahl');
+  await m.page.close();
+  const u = await open(browser, path.join(dir, 'group-skip.html'), scheme);
+  await u.page.locator(`.rel[data-rel="${u.D.relations.findIndex((r) => r.others.some((o) => o.kind === 'unmeasured'))}"]`).click();
+  ok((await u.page.locator('#detail').innerText()).includes('nicht gemessen') && (await u.page.locator('#figures').innerText()).includes('nicht gemessen'), 'nicht gemessen beim Server und in den Zahlen');
+  await u.page.close();
+}
+async function checkGroupCopy(browser, dir, scheme) {               // Vergleich: Kopieren und Druck
+  const { page, D } = await open(browser, path.join(dir, 'group.html'), scheme);
+  await page.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t) => { window.__copied.push(t); return Promise.resolve(); } } }); });
+  const last = () => page.evaluate(() => window.__copied[window.__copied.length - 1]);
+  await page.locator('#copyAll').click(); ok(await last() === D.copy.named, 'alles kopieren');
+  await page.locator('[data-copy]').click(); ok(await last() === D.relations[0].copy.named, 'einen kopieren');
+  await page.locator('#anon').check(); await page.locator('#copyAll').click(); ok(await last() === D.copy.anonymous, 'ohne Namen');
+  await page.locator('[data-copy]').click(); ok(await last() === D.relations[0].copy.anonymous, 'einen ohne Namen');
+  await page.locator('[data-cmd="1"]').click(); ok(await last() === D.runs[1].command, 'Befehl kopieren');
+  await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }); document.execCommand = () => false; });
+  await page.locator('#copyAll').click(); ok(await page.locator('#copyFallback').isVisible() && await page.locator('#copyFallback textarea').inputValue() === D.copy.anonymous.replace(/\r\n/g, '\n'), 'ohne Zwischenablage: Text im Fenster');
+  await page.locator('#copyFallback button').click(); ok(!(await page.locator('#copyFallback').isVisible()), 'Fenster schliesst');
+  await page.emulateMedia({ media: 'print' }); await page.waitForTimeout(80);
+  const paper = await page.locator('body').innerText();
+  ok(D.relations.every((r) => paper.includes(r.label + ' ' + r.title) && paper.includes(r.check)), 'Druck: jeder Zusammenhang ausgeschrieben');
+  ok(!(await page.locator('#cols').isVisible()) && !(await page.locator('button.btn').first().isVisible()) && await page.locator('.mark').first().isVisible(), 'Druck: Zeitachse ja, Knoepfe nein');
+  await page.close();
+}
+
 // every check function with the colour scheme of the system, then those that need one scheme only
 // (the page does not follow the colour scheme of the system, checkViews asserts that for both: the checks of single states of
 // the incident view, of copying, of printing and of the points carried from the review run once)
-const PER_SCHEME = [checkClasses, checkSizing, checkNavigation, checkOneView, checkOverview, checkList, checkFind, checkHealth, checkHealthLinks, checkHealthOnly, checkHealthSkip, checkGuidedStates, checkOpens, checkIncidentView, checkIncidentContent, checkRange, checkPage, checkFindings, checkFinalFix, checkEvents,
+const PER_SCHEME = [checkClasses, checkSizing, checkGroup, checkGroupCourse, checkGroupStates, checkNavigation, checkOneView, checkOverview, checkList, checkFind, checkHealth, checkHealthLinks, checkHealthOnly, checkHealthSkip, checkGuidedStates, checkOpens, checkIncidentView, checkIncidentContent, checkRange, checkPage, checkFindings, checkFinalFix, checkEvents,
   checkEventDetails, checkCacheIncident, checkNarrow, checkFix1, checkFix2, checkLongNames, checkMask, checkMaskedPersonen, checkFinalWave, checkSkip];
-const ONCE = [checkSizingPrint, checkSizingWording, checkColourMath, checkAddress, checkIncidentStates, checkTerms, checkCopy, checkIncidentNav, checkIncidentLayout, checkReported, checkMotion, checkPrint, checkCarried, checkMaskedPage, checkFixWave, checkValues, checkValuesFix, checkWording, checkFocusFix, checkFinalFixB];
+const ONCE = [checkGroupCopy, checkSizingPrint, checkSizingWording, checkColourMath, checkAddress, checkIncidentStates, checkTerms, checkCopy, checkIncidentNav, checkIncidentLayout, checkReported, checkMotion, checkPrint, checkCarried, checkMaskedPage, checkFixWave, checkValues, checkValuesFix, checkWording, checkFocusFix, checkFinalFixB];
 // the colour functions serve other scripts too (require): the checks run only when this file is called
 module.exports = { deltaE2000, simulateCvd, contrast, labOf, colourDiff, paletteCheck, windowColours, windowCheck };
 if (require.main === module) (async () => {
