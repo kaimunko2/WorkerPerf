@@ -1,6 +1,6 @@
 # Gemeinsamer Bericht über mehrere Server – Entwurf
 
-Stand: 25.12.2026. Status: wartet auf Freigabe.
+Stand: 25.12.2026. Status: freigegeben.
 
 ## 1. Anliegen
 
@@ -161,11 +161,11 @@ Liegen alle Aufzeichnungen an einem Tag, ist es eine Zeile.
 | `src/New-WorkerPerfReport.ps1` | erkennt am Anfang den Fall; bei einer Aufzeichnung unverändert weiter |
 | `src/WorkerPerf.Group.ps1` | Aufzeichnungen finden, Zeitraum, Merkmale, Zusammenhänge, Rhythmus, Berichtsdaten |
 | `src/group-template.html` | die Seite |
-| `src/WorkerPerf.Sizing.ps1` | `Get-WorkerPerfRunAnalysis` liefert auf Wunsch auch Vorfälle aus Ereignissen und Cache-Laufwerk |
 | `src/thresholds.json` | Block `group`: 30 s, 60 s, 10 min, 2 min, 5 min, 10 % |
 | `pages/gemeinsam.html` | Demo mit drei simulierten Servern, einer davon mit zwei Aufzeichnungen |
 
-Die Aufzeichnungen werden nacheinander ausgewertet; behalten werden nur Vorfälle, Kennzahlen und verdichtete Kurven. Der
+Das Skript wertet jede Aufzeichnung mit dem vorhandenen Weg des Einzelberichts aus und übernimmt dessen Vorfälle; so können
+beide nicht auseinanderlaufen. Behalten werden nur Vorfälle und Kennzahlen. Der
 Speicherbedarf bleibt so bei dem einer einzelnen Auswertung. Der Bericht einer Aufzeichnung, der
 Größenbericht und der Collector ändern sich nicht.
 
